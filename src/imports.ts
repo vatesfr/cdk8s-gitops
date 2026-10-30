@@ -1,0 +1,81 @@
+import * as fs from "fs";
+import * as path from "path";
+import { parse, stringify } from "yaml";
+import { formatChartsYaml, loadChartsYaml } from "./charts-yaml";
+import { ProjectConfig } from "./config";
+
+// Writes the `imports` of cdk8s.yaml, for `cdk8s import` to generate the typed constructs:
+//   - k8s at the k8sApiVersion of charts.yaml
+//   - the CRDs synthesized into <crdSourceDir>/<app>-crds/ (CRDs of the vendored charts)
+//   - the CRDs vendored for import only: Cluster API components (<vendor>/capi/) and the
+//     crdImports of charts.yaml (<vendor>/crds/), created at runtime by an operator
+// Each CRD is imported under the alias of its plural name (stable across versions: a bump
+// changes the generated code, not cdk8s.yaml).
+
+const CRD_FILE = /^.+-crds\/CustomResourceDefinition\.([^.]*)\..+\.k8s\.yaml$/;
+
+function* walk(dir: string): Generator<string> {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      yield* walk(full);
+    } else {
+      yield full;
+    }
+  }
+}
+
+// `<plural>:=<file>` for each CRD of the <app>-crds/ directories of `dist`
+export function collectLocalCrds(dist: string): string[] {
+  const imports: string[] = [];
+  const seen = new Set<string>();
+  if (!fs.existsSync(dist)) {
+    return imports;
+  }
+  for (const file of [...walk(dist)].sort()) {
+    const match = CRD_FILE.exec(file);
+    // A CRD can be rendered by more than one app: keep the first one
+    if (!match || seen.has(match[1])) {
+      continue;
+    }
+    seen.add(match[1]);
+    imports.push(`${match[1]}:=${file}`);
+  }
+  return imports;
+}
+
+// `<name>:=<file>` for each <name>.yaml of a vendor directory (the .source markers ignored)
+export function collectVendoredCrds(dir: string): string[] {
+  if (!fs.existsSync(dir)) {
+    return [];
+  }
+  return fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith(".yaml"))
+    .sort()
+    .map((f) => `${f.replace(/\.yaml$/, "")}:=${path.join(dir, f)}`);
+}
+
+export function cdk8sImports(config: ProjectConfig): string[] {
+  const charts = loadChartsYaml(config.chartsFile);
+  if (!charts.k8sApiVersion) {
+    throw new Error(`k8sApiVersion missing in ${config.chartsFile}`);
+  }
+  return [
+    `k8s@${charts.k8sApiVersion}`,
+    ...collectLocalCrds(config.crdSourceDir),
+    ...collectVendoredCrds(path.join(config.vendorDir, "capi")),
+    ...collectVendoredCrds(path.join(config.vendorDir, "crds"))
+  ];
+}
+
+export function updateImports(config: ProjectConfig): void {
+  formatChartsYaml(config.chartsFile);
+  const cdk8sFile = path.resolve(config.cdk8sFile);
+  if (!fs.existsSync(cdk8sFile)) {
+    throw new Error(`${cdk8sFile} not found. Run 'cdk8s init' first.`);
+  }
+  const cdk8s = parse(fs.readFileSync(cdk8sFile, "utf8")) ?? {};
+  cdk8s.imports = cdk8sImports(config);
+  fs.writeFileSync(cdk8sFile, stringify(cdk8s));
+}

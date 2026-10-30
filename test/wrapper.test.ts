@@ -1,0 +1,157 @@
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import { App, ApiObject, JsonPatch, Testing } from "cdk8s";
+import {
+  Chart,
+  Helm,
+  applyChartNamespace,
+  helmObject,
+  moveCrds,
+  splitCollidingFiles,
+  toYamlString
+} from "../src/wrapper";
+
+const CHART = path.resolve(__dirname, "fixtures/chart");
+
+function generateName(name: string | undefined, kind = "Deployment"): string {
+  const chart = new Chart(new App(), "chart");
+  const apiObject = new ApiObject(chart, "obj", {
+    apiVersion: "v1",
+    kind,
+    metadata: name ? { name } : undefined
+  });
+  return chart.generateObjectName(apiObject);
+}
+
+describe("Chart.generateObjectName", () => {
+  test("lowercases and removes invalid characters", () => {
+    expect(generateName("My_Deployment!")).toBe("mydeployment");
+  });
+
+  test("strips the <kind>- prefix", () => {
+    expect(generateName("deployment-my-app")).toBe("my-app");
+  });
+
+  test("only strips the prefix when it is an exact match", () => {
+    expect(generateName("deploymentmy-app")).toBe("deploymentmy-app");
+  });
+
+  test("falls back to node.id when metadata.name is missing", () => {
+    expect(generateName(undefined)).toBe("obj");
+  });
+
+  test("limits the name to 63 characters", () => {
+    expect(generateName("a".repeat(100))).toHaveLength(63);
+  });
+});
+
+describe("toYamlString", () => {
+  test("converts a plain object to a YAML string", () => {
+    expect(toYamlString({ apiVersion: "v1alpha1", kind: "KubeProxyConfig", enabled: false })).toBe(
+      "apiVersion: v1alpha1\nkind: KubeProxyConfig\nenabled: false\n"
+    );
+  });
+
+  test("keeps special keys such as $patch unquoted", () => {
+    expect(toYamlString({ kind: "KubeFlannelCNIConfig", $patch: "delete" })).toBe(
+      "kind: KubeFlannelCNIConfig\n$patch: delete\n"
+    );
+  });
+});
+
+describe("moveCrds", () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "crds-test-"));
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(`${dir}-crds`, { recursive: true, force: true });
+  });
+
+  test("moves the CRDs to <outdir>-crds", () => {
+    fs.writeFileSync(path.join(dir, "CustomResourceDefinition.foo.k8s.yaml"), "crd");
+    fs.writeFileSync(path.join(dir, "Deployment.bar.k8s.yaml"), "dep");
+
+    moveCrds(dir);
+
+    expect(fs.readdirSync(`${dir}-crds`)).toEqual(["CustomResourceDefinition.foo.k8s.yaml"]);
+    expect(fs.readdirSync(dir)).toEqual(["Deployment.bar.k8s.yaml"]);
+  });
+
+  test("does nothing when there are no CRDs, or only CRDs", () => {
+    fs.writeFileSync(path.join(dir, "CustomResourceDefinition.foo.k8s.yaml"), "crd");
+    moveCrds(dir);
+    expect(fs.existsSync(`${dir}-crds`)).toBe(false);
+  });
+});
+
+describe("splitCollidingFiles", () => {
+  test("same kind and name in two namespaces: one file each, with the namespace", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "split-test-"));
+    const secret = (namespace: string) => ({
+      apiVersion: "v1",
+      kind: "Secret",
+      metadata: { name: "pull", namespace }
+    });
+    fs.writeFileSync(path.join(dir, "Secret.pull.k8s.yaml"), "overwritten");
+
+    splitCollidingFiles(dir, [secret("a"), secret("b")]);
+
+    expect(fs.readdirSync(dir).sort()).toEqual([
+      "Secret.a.pull.k8s.yaml",
+      "Secret.b.pull.k8s.yaml"
+    ]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("twice the same object in a namespace fails", () => {
+    const obj = { kind: "Secret", metadata: { name: "pull", namespace: "a" } };
+    expect(() => splitCollidingFiles(os.tmpdir(), [obj, obj])).toThrow(/Duplicate Secret.pull/);
+  });
+});
+
+// The Helm wrapper reads charts.yaml (k8sApiVersion) from the project directory
+describe("Helm", () => {
+  const cwd = process.cwd();
+  beforeAll(() => process.chdir(path.resolve(__dirname, "fixtures/project")));
+  afterAll(() => process.chdir(cwd));
+
+  function render() {
+    const chart = new Chart(Testing.app(), "chart");
+    const helm = new Helm(chart, "demo", { chart: CHART, namespace: "demo" });
+    return { chart, helm };
+  }
+
+  test("renders the APIs gated on the capabilities of the cluster (HELM_API_VERSIONS)", () => {
+    const { chart } = render();
+    expect(
+      Testing.synth(chart)
+        .map((o) => o.kind)
+        .sort()
+    ).toEqual(["Deployment", "PodDisruptionBudget", "ServiceAccount"]);
+  });
+
+  test("applyChartNamespace sets the namespace of the namespaced objects", () => {
+    const { chart, helm } = render();
+    applyChartNamespace(helm, "demo");
+    expect(Testing.synth(chart).every((o) => o.metadata.namespace === "demo")).toBe(true);
+  });
+
+  test("helmObject patches an object rendered by the chart", () => {
+    const { chart, helm } = render();
+    helmObject(helm, "Deployment", "demo-web").addJsonPatch(JsonPatch.add("/spec/replicas", 2));
+    const deployment = Testing.synth(chart).find((o) => o.kind === "Deployment");
+    expect(deployment.spec.replicas).toBe(2);
+  });
+
+  test("helmObject throws when the chart does not render it", () => {
+    const { helm } = render();
+    expect(() => helmObject(helm, "Deployment", "renamed")).toThrow(
+      /Deployment renamed not rendered by the Helm chart demo/
+    );
+  });
+});

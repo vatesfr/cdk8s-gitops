@@ -1,0 +1,78 @@
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import { kubeMinorVersion } from "../src/charts-yaml";
+import { DEFAULT_CONFIG } from "../src/config";
+import { cdk8sImports, collectLocalCrds, collectVendoredCrds } from "../src/imports";
+
+function tmpdir(): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), "imports-test-"));
+}
+
+describe("collectVendoredCrds", () => {
+  test("[] when the directory does not exist", () => {
+    expect(collectVendoredCrds(path.join(tmpdir(), "missing"))).toEqual([]);
+  });
+
+  test("one import per .yaml file, named after the file (.source markers ignored)", () => {
+    const dir = tmpdir();
+    fs.writeFileSync(path.join(dir, "capi.yaml"), "x");
+    fs.writeFileSync(path.join(dir, "capi.yaml.source"), "https://example.com/capi");
+    fs.writeFileSync(path.join(dir, "README.md"), "x");
+    expect(collectVendoredCrds(dir)).toEqual([`capi:=${path.join(dir, "capi.yaml")}`]);
+  });
+});
+
+describe("collectLocalCrds", () => {
+  test("the CRDs of the -crds directories, once each", () => {
+    const dir = tmpdir();
+    for (const app of ["a-crds", "b-crds", "c"]) {
+      fs.mkdirSync(path.join(dir, app));
+    }
+    fs.writeFileSync(
+      path.join(dir, "a-crds", "CustomResourceDefinition.foo.example.com.k8s.yaml"),
+      ""
+    );
+    fs.writeFileSync(
+      path.join(dir, "b-crds", "CustomResourceDefinition.foo.example.com.k8s.yaml"),
+      ""
+    );
+    fs.writeFileSync(
+      path.join(dir, "b-crds", "CustomResourceDefinition.bar.example.com.k8s.yaml"),
+      ""
+    );
+    // not a -crds directory
+    fs.writeFileSync(path.join(dir, "c", "CustomResourceDefinition.baz.example.com.k8s.yaml"), "");
+
+    expect(collectLocalCrds(dir).map((i) => i.split(":=")[0])).toEqual(["foo", "bar"]);
+  });
+});
+
+test("cdk8sImports: k8s at the version of charts.yaml first, then the CRDs", () => {
+  const dir = tmpdir();
+  fs.writeFileSync(path.join(dir, "charts.yaml"), "k8sApiVersion: 1.37.0\n");
+  fs.mkdirSync(path.join(dir, "vendor", "crds"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "vendor", "crds", "pools.yaml"), "x");
+  const config = {
+    ...DEFAULT_CONFIG,
+    chartsFile: path.join(dir, "charts.yaml"),
+    vendorDir: path.join(dir, "vendor"),
+    crdSourceDir: path.join(dir, "missing")
+  };
+  expect(cdk8sImports(config)).toEqual([
+    "k8s@1.37.0",
+    `pools:=${path.join(dir, "vendor", "crds", "pools.yaml")}`
+  ]);
+});
+
+describe("kubeMinorVersion", () => {
+  test("keeps major.minor", () => {
+    expect(kubeMinorVersion("1.37.0")).toBe("1.37");
+    expect(kubeMinorVersion("v1.37")).toBe("1.37");
+  });
+
+  test("rejects a missing or invalid version", () => {
+    expect(() => kubeMinorVersion(undefined)).toThrow();
+    expect(() => kubeMinorVersion("latest")).toThrow();
+  });
+});
