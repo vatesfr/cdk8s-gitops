@@ -1,7 +1,14 @@
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { checkImage, distImages, findImages, parseImageRef } from "../src/check-images";
+import {
+  bearerChallenge,
+  checkImage,
+  distImages,
+  dockerAuths,
+  findImages,
+  parseImageRef
+} from "../src/check-images";
 
 describe("parseImageRef", () => {
   test.each([
@@ -108,7 +115,7 @@ describe("checkImage", () => {
   test("missing tag", async () => {
     const { fetchFn } = registry();
     expect(await checkImage("registry.example/repo:v2", fetchFn)).toBe(
-      "registry.example/repo:v2: not found in registry.example (or private)"
+      "registry.example/repo:v2: not found in registry.example, or private: credentials in the Docker config"
     );
   });
 
@@ -117,5 +124,68 @@ describe("checkImage", () => {
       throw new Error("getaddrinfo ENOTFOUND");
     }) as typeof fetch;
     expect(await checkImage("registry.example/repo:v1", fetchFn)).toMatch(/cannot reach/);
+  });
+});
+
+describe("private registries", () => {
+  const response = (status: number, headers: Record<string, string> = {}, body?: object) =>
+    new Response(body ? JSON.stringify(body) : null, { status, headers });
+  const basic = Buffer.from("bot:secret").toString("base64");
+
+  // Gitea: two challenges, a token only with the credentials, `private:v1` only
+  const fetchFn = (async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    const auth = (init?.headers as Record<string, string> | undefined)?.Authorization;
+    if (url.startsWith("https://git.example/v2/token")) {
+      return auth === `Basic ${basic}` ? response(200, {}, { token: "t" }) : response(401);
+    }
+    if (auth !== "Bearer t") {
+      return response(401, {
+        "www-authenticate":
+          'Bearer realm="https://git.example/v2/token",service="container_registry",scope="*", Basic realm="Gitea Container Registry"'
+      });
+    }
+    return response(url.endsWith("/v2/org/private/manifests/v1") ? 200 : 404);
+  }) as typeof fetch;
+
+  test("the Bearer challenge, not the realm of the Basic one", () => {
+    expect(
+      bearerChallenge(
+        'Bearer realm="https://git.example/v2/token",service="container_registry",scope="*", Basic realm="Gitea Container Registry"'
+      )
+    ).toEqual({ realm: "https://git.example/v2/token", service: "container_registry", scope: "*" });
+    expect(bearerChallenge('Basic realm="x"')).toBeUndefined();
+  });
+
+  test("a private image, with the credentials of its registry", async () => {
+    expect(await checkImage("git.example/org/private:v1", fetchFn, { "git.example": basic })).toBe(
+      undefined
+    );
+    expect(await checkImage("git.example/org/private:v2", fetchFn, { "git.example": basic })).toBe(
+      "git.example/org/private:v2: not found in git.example"
+    );
+  });
+
+  test("without credentials: not found, or private", async () => {
+    expect(await checkImage("git.example/org/private:v1", fetchFn)).toMatch(/or private/);
+  });
+
+  test("dockerAuths: the auths of the Docker config, by registry host", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "docker-test-"));
+    fs.writeFileSync(
+      path.join(dir, "config.json"),
+      JSON.stringify({
+        auths: {
+          "git.example": { auth: basic },
+          "https://index.docker.io/v1/": { username: "u", password: "p" },
+          "ghcr.io": {}
+        }
+      })
+    );
+    expect(dockerAuths(dir)).toEqual({
+      "git.example": basic,
+      "registry-1.docker.io": Buffer.from("u:p").toString("base64")
+    });
+    expect(dockerAuths(path.join(dir, "missing"))).toEqual({});
   });
 });

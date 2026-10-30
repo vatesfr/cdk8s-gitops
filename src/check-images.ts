@@ -1,4 +1,5 @@
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import { parseAllDocuments } from "yaml";
 
@@ -8,8 +9,9 @@ import { parseAllDocuments } from "yaml";
 // read from the synthesized manifests (CRDs excepted), in both forms found there:
 //   image: <registry>/<name>:<tag>                  containers (Helm charts, plain resources)
 //   image: { repository: <name>, tag: <tag> }       custom resources (e.g. VictoriaMetrics)
-// The check asks the registry for the manifest (HEAD, anonymous token): nothing is pulled,
-// and HEAD requests do not count against the Docker Hub pull rate limit.
+// The check asks the registry for the manifest (HEAD): nothing is pulled, and HEAD requests
+// do not count against the Docker Hub pull rate limit. Anonymously, or with the credentials
+// of the registry in the Docker config (private images, see dockerAuths).
 
 export interface ImageRef {
   // Registry host, as contacted (Docker Hub: registry-1.docker.io)
@@ -113,17 +115,59 @@ const MANIFEST_TYPES = [
   "application/vnd.docker.distribution.manifest.v2+json"
 ].join(", ");
 
-// Anonymous pull token, from the `WWW-Authenticate: Bearer realm=...,service=...` header
-// of a 401 (the registry token flow).
-async function anonymousToken(
-  challenge: string,
+// The credentials of the registries, as `docker login` stores them: the `auths` of
+// $DOCKER_CONFIG/config.json (default ~/.docker/config.json), registry host -> base64 of
+// "user:password". Credential helpers (credsStore) are not supported.
+export type RegistryAuths = Record<string, string>;
+
+export function dockerAuths(
+  configDir = process.env.DOCKER_CONFIG ?? path.join(os.homedir(), ".docker")
+): RegistryAuths {
+  const file = path.join(configDir, "config.json");
+  if (!fs.existsSync(file)) {
+    return {};
+  }
+  const auths: Record<string, { auth?: string; username?: string; password?: string }> =
+    JSON.parse(fs.readFileSync(file, "utf8")).auths ?? {};
+  const result: RegistryAuths = {};
+  for (const [key, entry] of Object.entries(auths)) {
+    // a host, or a URL (https://index.docker.io/v1/ for Docker Hub)
+    let host = key.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+    if (host === "index.docker.io" || host === "docker.io") {
+      host = "registry-1.docker.io";
+    }
+    const auth =
+      entry.auth ??
+      (entry.username !== undefined
+        ? Buffer.from(`${entry.username}:${entry.password ?? ""}`).toString("base64")
+        : undefined);
+    if (auth) {
+      result[host] = auth;
+    }
+  }
+  return result;
+}
+
+// The parameters of the Bearer challenge of a `WWW-Authenticate` header. A registry can send
+// several challenges (Gitea: Bearer and Basic, joined by fetch with ", "): only the Bearer one.
+export function bearerChallenge(header: string): Record<string, string> | undefined {
+  const bearer = /Bearer\s+((?:\w+="[^"]*"(?:\s*,\s*)?)+)/i.exec(header);
+  if (!bearer) {
+    return undefined;
+  }
+  return Object.fromEntries([...bearer[1].matchAll(/(\w+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+}
+
+// A pull token from the realm of the Bearer challenge of a 401 (the registry token flow):
+// anonymous, or with the Basic credentials of the registry.
+async function pullToken(
+  header: string,
   repository: string,
-  fetchFn: typeof fetch
+  fetchFn: typeof fetch,
+  basic?: string
 ): Promise<string | undefined> {
-  const params = Object.fromEntries(
-    [...challenge.matchAll(/(\w+)="([^"]*)"/g)].map((m) => [m[1], m[2]])
-  );
-  if (!/^Bearer /i.test(challenge) || !params.realm) {
+  const params = bearerChallenge(header);
+  if (!params?.realm) {
     return undefined;
   }
   const url = new URL(params.realm);
@@ -131,7 +175,7 @@ async function anonymousToken(
     url.searchParams.set("service", params.service);
   }
   url.searchParams.set("scope", `repository:${repository}:pull`);
-  const res = await fetchFn(url);
+  const res = await fetchFn(url, basic ? { headers: { Authorization: `Basic ${basic}` } } : {});
   if (!res.ok) {
     return undefined;
   }
@@ -142,28 +186,30 @@ async function anonymousToken(
 // Returns why `image` cannot be pulled, or undefined when it exists.
 export async function checkImage(
   image: string,
-  fetchFn: typeof fetch = fetch
+  fetchFn: typeof fetch = fetch,
+  auths: RegistryAuths = {}
 ): Promise<string | undefined> {
   const { registry, repository, reference } = parseImageRef(image);
   const url = `https://${registry}/v2/${repository}/manifests/${reference}`;
-  const head = (token?: string) =>
+  const basic = auths[registry];
+  const head = (authorization?: string) =>
     fetchFn(url, {
       method: "HEAD",
       headers: {
         Accept: MANIFEST_TYPES,
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
+        ...(authorization ? { Authorization: authorization } : {})
       }
     });
   try {
     let res = await head();
     if (res.status === 401) {
-      const token = await anonymousToken(
-        res.headers.get("www-authenticate") ?? "",
-        repository,
-        fetchFn
-      );
+      const header = res.headers.get("www-authenticate") ?? "";
+      const token = await pullToken(header, repository, fetchFn, basic);
       if (token) {
-        res = await head(token);
+        res = await head(`Bearer ${token}`);
+      } else if (basic && /(^|,\s*)Basic\b/i.test(header)) {
+        // a registry with Basic authentication only
+        res = await head(`Basic ${basic}`);
       }
     }
     if (res.ok) {
@@ -171,7 +217,8 @@ export async function checkImage(
     }
     // Docker Hub answers 401 for a repository that does not exist
     if (res.status === 404 || res.status === 401) {
-      return `${image}: not found in ${registry} (or private)`;
+      const why = basic ? "" : ", or private: credentials in the Docker config";
+      return `${image}: not found in ${registry}${why}`;
     }
     return `${image}: ${registry} answered HTTP ${res.status}`;
   } catch (err) {
@@ -183,13 +230,14 @@ export async function checkImage(
 // errors, empty when every image exists.
 export async function checkImages(
   distDir: string,
-  fetchFn: typeof fetch = fetch
+  fetchFn: typeof fetch = fetch,
+  auths: RegistryAuths = dockerAuths()
 ): Promise<{ images: string[]; errors: string[] }> {
   const images = distImages(distDir);
   const errors: string[] = [];
   for (let i = 0; i < images.length; i += 8) {
     const results = await Promise.all(
-      images.slice(i, i + 8).map((image) => checkImage(image, fetchFn))
+      images.slice(i, i + 8).map((image) => checkImage(image, fetchFn, auths))
     );
     errors.push(...results.filter((r): r is string => r !== undefined));
   }
