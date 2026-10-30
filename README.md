@@ -153,6 +153,12 @@ mise run install   # npm ci
 mise run ci        # format, lint, build, test (the tests render a local chart: helm)
 ```
 
+## Releasing
+
+1. In a pull request: the new version in `package.json` (`npm version <x.y.z> --no-git-tag-version`) and its entry in `CHANGELOG.md`.
+2. Once merged, tag the merge commit: `git tag v<x.y.z> && git push origin v<x.y.z>`.
+3. The `Publish` workflow checks that the tag is the version of `package.json`, runs the checks and publishes the package (Actions secret `NPM_PUBLISH_TOKEN`).
+
 ## License
 
 To be decided.
