@@ -16,8 +16,8 @@ GitOps with [cdk8s](https://cdk8s.io): the Kubernetes manifests of a cluster are
 | `cdk8s-gitops vendor` | download `charts.yaml` into `vendor/`, generate `src/config-vendor.ts` (one constant per source) and the types of the Helm values |
 | `cdk8s-gitops update-imports` | write the imports of `cdk8s.yaml`, then `cdk8s import` |
 | `cdk8s-gitops check-synth` | fail if the committed manifests differ from a synth from scratch |
-| `cdk8s-gitops kubeconform` | validate the manifests offline (Kubernetes schemas and the [CRDs-catalog](https://github.com/datreeio/CRDs-catalog)) |
-| `cdk8s-gitops check-images` | fail if an image of the manifests does not exist in its registry (anonymous `HEAD` of the manifest, nothing pulled) |
+| `cdk8s-gitops kubeconform` | validate the manifests offline: Kubernetes schemas, and for custom resources the schemas of the CRDs of the project (synthesized `<app>-crds/`, vendored `capi/` and `crds/`: the versions the cluster runs), else the [CRDs-catalog](https://github.com/datreeio/CRDs-catalog) |
+| `cdk8s-gitops check-images` | fail if an image of the manifests does not exist in its registry (`HEAD` of the manifest, nothing pulled): anonymously, or with the credentials of the Docker config for private images |
 
 ## Installation
 
@@ -115,6 +115,13 @@ app.synth();
 npx cdk8s-gitops check-synth && npx cdk8s-gitops kubeconform && npx cdk8s-gitops check-images
 ```
 
+**Private images** (`check-images`): the credentials of their registry, as `docker login` stores them in `$DOCKER_CONFIG/config.json` (default `~/.docker/config.json`, `auths`; credential helpers are not supported). In a CI, from a secret holding a read-only token:
+
+```bash
+mkdir -p ~/.docker && printf '{"auths":{"%s":{"auth":"%s"}}}' git.example.com \
+  "$(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_TOKEN" | base64 -w0)" > ~/.docker/config.json
+```
+
 After a change of `charts.yaml`: `npm run vendor && npm run synth && npm run update-imports && npm run synth` (the CRDs of a new chart are synthesized, then imported).
 
 ## Configuration
@@ -161,4 +168,4 @@ mise run ci        # format, lint, build, test (the tests render a local chart: 
 
 ## License
 
-To be decided.
+[Apache-2.0](LICENSE)
