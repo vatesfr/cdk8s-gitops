@@ -1,0 +1,34 @@
+name: Publish
+
+# A version tag (vX.Y.Z, the version of package.json) publishes the package to the npm
+# registry of git.vates.tech, after the checks of the CI. Token: the Actions secret
+# NPM_PUBLISH_TOKEN (package: read and write).
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: jdx/mise-action@v5
+
+      - name: The tag is the version of package.json
+        run: |
+          version="v$(node -p 'require("./package.json").version')"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME, but package.json has $version" >&2
+            exit 1
+          fi
+
+      - run: mise run install
+      - run: mise run ci
+
+      - name: Publish
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN }}
+        run: |
+          npm config set //git.vates.tech/api/packages/vates/npm/:_authToken "$NPM_TOKEN"
+          npm publish
