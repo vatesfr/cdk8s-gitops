@@ -3,6 +3,7 @@ export * from "./check-images";
 export * from "./checks";
 export * from "./config";
 export * from "./crd-schemas";
+export * from "./flux";
 export * from "./helm-values-types";
 export * from "./imports";
 export * from "./secrets";
