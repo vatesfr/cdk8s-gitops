@@ -235,6 +235,16 @@ new FluxKustomizations(app, "flux", {
 app.synth();
 ```
 
+**A repository bootstrapped by `flux bootstrap`** already has its GitRepository and its root Kustomization (`flux-system`, often path `./`): `existingSource` uses them, no GitRepository nor root is generated (`name`, `url`, `ref`, `secretRef` and `fluxDir` are then not given). The bootstrap Kustomization must apply the directory of this chart; with path `./`, a `kustomization.yaml` in the parent of the synthesized apps listing only the files of this chart keeps it from applying the apps themselves (Flux applies the `kustomization.yaml` of a directory instead of its files).
+
+```ts
+new FluxKustomizations(app, "flux", {
+  existingSource: "flux-system",
+  distPath: "cdk8s-dist/prod",
+  apps: fluxApps("../cdk8s-dist/prod", APPS)
+});
+```
+
 A `dependsOn` not in the list fails the synth. Defaults: namespace `flux-system`, `namespacesDir` `namespaces`, `sopsSecret` `sops-age` (the age private key of the cluster), timeout `5m0s`. Bootstrapping a cluster: install Flux, create the Secrets of `secretRef` and `sopsSecret`, apply the directory of `fluxDir` once.
 
 ## Configuration

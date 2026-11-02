@@ -35,27 +35,37 @@ export interface FluxApp {
 export type GitRef =
   { readonly branch: string } | { readonly semver: string } | { readonly tag: string };
 
-export interface FluxKustomizationsProps {
-  // Name of the GitRepository and of the root Kustomization
-  readonly name: string;
+// Where the Kustomizations take the repository from:
+// - a GitRepository of this chart (`name`), checked out on distPath and secretsPath only, and
+//   a root Kustomization of the same name applying fluxDir (this chart, itself included);
+// - or an existing GitRepository (`existingSource`), e.g. the flux-system of `flux
+//   bootstrap`: no GitRepository nor root here, the Kustomization of that bootstrap applies
+//   the directory of this chart.
+export type FluxSource =
+  | {
+      readonly name: string;
+      // The git repository, and the Secret of its credentials (in `namespace`)
+      readonly url: string;
+      readonly ref: GitRef;
+      readonly secretRef?: string;
+      // Directory of this chart in distPath: what the root Kustomization applies
+      readonly fluxDir: string;
+    }
+  | { readonly existingSource: string };
+
+export type FluxKustomizationsProps = FluxSource & {
   readonly namespace?: string;
-  // The git repository, and the Secret of its credentials (in `namespace`)
-  readonly url: string;
-  readonly ref: GitRef;
-  readonly secretRef?: string;
   // Paths in the repository: the synthesized manifests of the environment
   // (cdk8s-dist/prod) and its sops-encrypted Secrets (cdk8s-secrets/prod, optional)
   readonly distPath: string;
   readonly secretsPath?: string;
-  // Directory of this chart in distPath: what the root Kustomization applies
-  readonly fluxDir: string;
   readonly apps: readonly FluxApp[];
   // The app every other one depends on (its Namespaces), if present
   readonly namespacesDir?: string;
   // The Secret holding the age private key decrypting secretsPath (in `namespace`, created
   // by hand: never committed)
   readonly sopsSecret?: string;
-}
+};
 
 // Kustomization of secretsPath
 export const SECRETS_KUSTOMIZATION = "secrets";
@@ -77,37 +87,39 @@ export class FluxKustomizations extends Chart {
     super(scope, id);
 
     const namespace = props.namespace ?? "flux-system";
-    const name = props.name;
     const namespacesDir = props.namespacesDir ?? "namespaces";
-    const sourceRef = { kind: "GitRepository", name };
+    const sourceName = "existingSource" in props ? props.existingSource : props.name;
+    const sourceRef = { kind: "GitRepository", name: sourceName };
     const repoPath = (p: string): string => `./${path.posix.normalize(p)}`;
 
-    new ApiObject(this, `${id}-gitrepo`, {
-      apiVersion: "source.toolkit.fluxcd.io/v1",
-      kind: "GitRepository",
-      metadata: { name, namespace },
-      spec: {
-        sparseCheckout: [props.distPath, ...(props.secretsPath ? [props.secretsPath] : [])],
-        interval: SOURCE_INTERVAL,
-        ref: props.ref,
-        secretRef: props.secretRef ? { name: props.secretRef } : undefined,
-        url: props.url
-      }
-    });
+    if (!("existingSource" in props)) {
+      new ApiObject(this, `${id}-gitrepo`, {
+        apiVersion: "source.toolkit.fluxcd.io/v1",
+        kind: "GitRepository",
+        metadata: { name: sourceName, namespace },
+        spec: {
+          sparseCheckout: [props.distPath, ...(props.secretsPath ? [props.secretsPath] : [])],
+          interval: SOURCE_INTERVAL,
+          ref: props.ref,
+          secretRef: props.secretRef ? { name: props.secretRef } : undefined,
+          url: props.url
+        }
+      });
 
-    // Root: applies the directory of this chart, i.e. the GitRepository, itself and the
-    // children below. Pruned: removing an app deletes its Kustomization, hence its resources
-    // (except those never pruned: CRDs, the apps with prune false).
-    new ApiObject(this, `${id}-kustomize`, {
-      ...KUSTOMIZATION,
-      metadata: { name, namespace },
-      spec: {
-        interval: INTERVAL,
-        path: repoPath(`${props.distPath}/${props.fluxDir}`),
-        prune: true,
-        sourceRef
-      }
-    });
+      // Root: applies the directory of this chart, i.e. the GitRepository, itself and the
+      // children below. Pruned: removing an app deletes its Kustomization, hence its
+      // resources (except those never pruned: CRDs, the apps with prune false).
+      new ApiObject(this, `${id}-kustomize`, {
+        ...KUSTOMIZATION,
+        metadata: { name: sourceName, namespace },
+        spec: {
+          interval: INTERVAL,
+          path: repoPath(`${props.distPath}/${props.fluxDir}`),
+          prune: true,
+          sourceRef
+        }
+      });
+    }
 
     const hasNamespaces = props.apps.some((a) => a.dir === namespacesDir);
     const known = new Set([
