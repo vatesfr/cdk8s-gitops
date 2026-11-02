@@ -6,7 +6,7 @@ import { FluxApp, FluxKustomizations, FluxKustomizationsProps, fluxApps } from "
 
 const app = (dir: string, extra: Partial<FluxApp> = {}): FluxApp => ({ dir, ...extra });
 
-const PROPS: Omit<FluxKustomizationsProps, "apps"> = {
+const PROPS = {
   name: "fluxcd-config",
   url: "https://git.example.com/org/cluster.git",
   ref: { branch: "main" },
@@ -14,7 +14,7 @@ const PROPS: Omit<FluxKustomizationsProps, "apps"> = {
   distPath: "cdk8s-dist/prod",
   secretsPath: "cdk8s-secrets/prod",
   fluxDir: "fluxcd-git"
-};
+} as const;
 
 function synth(apps: FluxApp[], props: Partial<FluxKustomizationsProps> = {}) {
   return Testing.synth(new FluxKustomizations(Testing.app(), "flux", { ...PROPS, ...props, apps }));
@@ -144,6 +144,33 @@ describe("FluxKustomizations", () => {
     const specs = new Map(objects.map((o) => [o.metadata.name, o.spec]));
     expect(deps(specs.get("a"))).toEqual(["ns"]);
     expect(specs.get("secrets").decryption.secretRef.name).toBe("age-key");
+  });
+});
+
+describe("FluxKustomizations with an existing source (flux bootstrap)", () => {
+  const objects = Testing.synth(
+    new FluxKustomizations(Testing.app(), "flux", {
+      existingSource: "flux-system",
+      distPath: "cdk8s-dist/prod",
+      apps: [
+        { dir: "namespaces", prune: false },
+        { dir: "a", hasCrds: true }
+      ]
+    })
+  );
+
+  test("no GitRepository nor root: the Kustomizations of the apps only", () => {
+    expect(objects.map((o) => o.kind)).toEqual(Array(3).fill("Kustomization"));
+    expect(objects.map((o) => o.metadata.name).sort()).toEqual(["a", "a-crds", "namespaces"]);
+  });
+
+  test("they take the repository from the existing GitRepository", () => {
+    for (const o of objects) {
+      expect(o.spec.sourceRef).toEqual({ kind: "GitRepository", name: "flux-system" });
+    }
+    const a = objects.find((o) => o.metadata.name === "a");
+    expect(a.spec.path).toBe("./cdk8s-dist/prod/a");
+    expect(deps(a.spec)).toEqual(["namespaces", "a-crds"]);
   });
 });
 
