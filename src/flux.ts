@@ -1,0 +1,178 @@
+import * as fs from "fs";
+import * as path from "path";
+import { ApiObject } from "cdk8s";
+import { Construct } from "constructs";
+import { Chart } from "./wrapper";
+
+// The Flux of a cluster deploying the synthesized manifests of an environment: a
+// GitRepository and one Kustomization per app directory, layered so that what a directory
+// needs is ready before it is applied:
+//   <dir>-crds    the CRDs of an app                    (no dependency, never pruned)
+//   namespaces    the Namespaces                        (when an app has this dir)
+//   secrets       the sops-encrypted Secrets            (after namespaces)
+//   <dir>         an app                                (after namespaces, its CRDs, its dependsOn)
+// All of them wait for their resources to be ready (wait: true), so a dependent app starts
+// only once, e.g., the cert-manager webhook answers.
+
+// An app directory of the environment, as Flux deploys it
+export interface FluxApp {
+  // Directory in the environment, also the name of its Kustomization
+  readonly dir: string;
+  // Kustomizations that must be ready first: other app dirs, <dir>-crds, "secrets"
+  readonly dependsOn?: readonly string[];
+  // Whether the synth produced a <dir>-crds/ directory (see fluxApps)
+  readonly hasCrds?: boolean;
+  // Whether Flux deletes the resources removed from the directory (default true): false
+  // for what must never be deleted by a mistake (the CNI, Flux itself, the Namespaces)
+  readonly prune?: boolean;
+  // How long Flux waits for the resources to be ready (default DEFAULT_TIMEOUT), e.g.
+  // longer for a DaemonSet rolled out node by node
+  readonly timeout?: string;
+}
+
+// What the Flux of the cluster follows: a branch (every merge is deployed), the highest
+// version tag matching a semver range, or a fixed tag
+export type GitRef =
+  { readonly branch: string } | { readonly semver: string } | { readonly tag: string };
+
+export interface FluxKustomizationsProps {
+  // Name of the GitRepository and of the root Kustomization
+  readonly name: string;
+  readonly namespace?: string;
+  // The git repository, and the Secret of its credentials (in `namespace`)
+  readonly url: string;
+  readonly ref: GitRef;
+  readonly secretRef?: string;
+  // Paths in the repository: the synthesized manifests of the environment
+  // (cdk8s-dist/prod) and its sops-encrypted Secrets (cdk8s-secrets/prod, optional)
+  readonly distPath: string;
+  readonly secretsPath?: string;
+  // Directory of this chart in distPath: what the root Kustomization applies
+  readonly fluxDir: string;
+  readonly apps: readonly FluxApp[];
+  // The app every other one depends on (its Namespaces), if present
+  readonly namespacesDir?: string;
+  // The Secret holding the age private key decrypting secretsPath (in `namespace`, created
+  // by hand: never committed)
+  readonly sopsSecret?: string;
+}
+
+// Kustomization of secretsPath
+export const SECRETS_KUSTOMIZATION = "secrets";
+export const DEFAULT_TIMEOUT = "5m0s";
+const SOURCE_INTERVAL = "1m0s";
+const INTERVAL = "30m0s";
+const RETRY_INTERVAL = "1m0s";
+
+const KUSTOMIZATION = { apiVersion: "kustomize.toolkit.fluxcd.io/v1", kind: "Kustomization" };
+
+// The apps, with hasCrds from the synthesized manifests of the environment (distDir: the
+// local directory, e.g. ../cdk8s-dist/prod): to call once the apps are synthesized.
+export function fluxApps(distDir: string, apps: readonly FluxApp[]): FluxApp[] {
+  return apps.map((a) => ({ ...a, hasCrds: fs.existsSync(path.join(distDir, `${a.dir}-crds`)) }));
+}
+
+export class FluxKustomizations extends Chart {
+  constructor(scope: Construct, id: string, props: FluxKustomizationsProps) {
+    super(scope, id);
+
+    const namespace = props.namespace ?? "flux-system";
+    const name = props.name;
+    const namespacesDir = props.namespacesDir ?? "namespaces";
+    const sourceRef = { kind: "GitRepository", name };
+    const repoPath = (p: string): string => `./${path.posix.normalize(p)}`;
+
+    new ApiObject(this, `${id}-gitrepo`, {
+      apiVersion: "source.toolkit.fluxcd.io/v1",
+      kind: "GitRepository",
+      metadata: { name, namespace },
+      spec: {
+        sparseCheckout: [props.distPath, ...(props.secretsPath ? [props.secretsPath] : [])],
+        interval: SOURCE_INTERVAL,
+        ref: props.ref,
+        secretRef: props.secretRef ? { name: props.secretRef } : undefined,
+        url: props.url
+      }
+    });
+
+    // Root: applies the directory of this chart, i.e. the GitRepository, itself and the
+    // children below. Pruned: removing an app deletes its Kustomization, hence its resources
+    // (except those never pruned: CRDs, the apps with prune false).
+    new ApiObject(this, `${id}-kustomize`, {
+      ...KUSTOMIZATION,
+      metadata: { name, namespace },
+      spec: {
+        interval: INTERVAL,
+        path: repoPath(`${props.distPath}/${props.fluxDir}`),
+        prune: true,
+        sourceRef
+      }
+    });
+
+    const hasNamespaces = props.apps.some((a) => a.dir === namespacesDir);
+    const known = new Set([
+      ...(props.secretsPath ? [SECRETS_KUSTOMIZATION] : []),
+      ...props.apps.flatMap((a) => (a.hasCrds ? [a.dir, `${a.dir}-crds`] : [a.dir]))
+    ]);
+    const child = (
+      childName: string,
+      childPath: string,
+      dependsOn: readonly string[],
+      prune: boolean,
+      extra: Record<string, unknown> = {},
+      timeout = DEFAULT_TIMEOUT
+    ) => {
+      for (const dep of dependsOn) {
+        if (!known.has(dep)) {
+          throw new Error(`Kustomization ${childName}: unknown dependsOn "${dep}"`);
+        }
+      }
+      new ApiObject(this, `${id}-${childName}`, {
+        ...KUSTOMIZATION,
+        metadata: { name: childName, namespace },
+        spec: {
+          interval: INTERVAL,
+          retryInterval: RETRY_INTERVAL,
+          timeout,
+          path: repoPath(childPath),
+          prune,
+          wait: true,
+          dependsOn: dependsOn.length > 0 ? dependsOn.map((n) => ({ name: n })) : undefined,
+          sourceRef,
+          ...extra
+        }
+      });
+    };
+
+    for (const app of props.apps) {
+      const appPath = `${props.distPath}/${app.dir}`;
+      if (app.hasCrds) {
+        // never pruned: deleting a CRD deletes every resource of its kind
+        child(`${app.dir}-crds`, `${appPath}-crds`, [], false);
+      }
+      child(
+        app.dir,
+        appPath,
+        [
+          ...(hasNamespaces && app.dir !== namespacesDir ? [namespacesDir] : []),
+          ...(app.hasCrds ? [`${app.dir}-crds`] : []),
+          ...(app.dependsOn ?? [])
+        ],
+        app.prune ?? true,
+        {},
+        app.timeout
+      );
+    }
+
+    // If the sops Secret is missing, only this Kustomization (and the apps depending on it)
+    // is blocked.
+    if (props.secretsPath) {
+      child(SECRETS_KUSTOMIZATION, props.secretsPath, hasNamespaces ? [namespacesDir] : [], true, {
+        decryption: {
+          provider: "sops",
+          secretRef: { name: props.sopsSecret ?? "sops-age" }
+        }
+      });
+    }
+  }
+}

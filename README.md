@@ -4,7 +4,9 @@ GitOps with [cdk8s](https://cdk8s.io): the Kubernetes manifests of a cluster are
 
 - **vendored sources**: Helm charts, Git paths, manifests, CRDs, Grafana dashboards, alerting rules, declared with their version in `charts.yaml` and downloaded into `vendor/` (committed: the synth needs no network, a version bump is a diff);
 - **typed constructs**: the Kubernetes API at the version of the cluster, the CRDs of the vendored charts, the types of the Helm values (from `values.schema.json`);
-- **checks for the CI**: the committed manifests are exactly what the code generates, they match the Kubernetes and CRD schemas, their images exist.
+- **checks for the CI**: the committed manifests are exactly what the code generates, they match the Kubernetes and CRD schemas, their images exist;
+- **secrets with sops**: the Secrets are cdk8s code too, kept in git encrypted (age), synthesized into encrypted manifests the GitOps engine decrypts, never committed in clear (CI check, pre-commit hook);
+- **Flux**: one `Kustomization` per app directory, in dependency order, generated from the list of apps.
 
 ## What is in it
 
@@ -18,6 +20,9 @@ GitOps with [cdk8s](https://cdk8s.io): the Kubernetes manifests of a cluster are
 | `cdk8s-gitops check-synth` | fail if the committed manifests differ from a synth from scratch |
 | `cdk8s-gitops kubeconform` | validate the manifests offline: Kubernetes schemas, and for custom resources the schemas of the CRDs of the project (synthesized `<app>-crds/`, vendored `capi/` and `crds/`: the versions the cluster runs), else the [CRDs-catalog](https://github.com/datreeio/CRDs-catalog) |
 | `cdk8s-gitops check-images` | fail if an image of the manifests does not exist in its registry (`HEAD` of the manifest, nothing pulled): anonymously, or with the credentials of the Docker config for private images |
+| `cdk8s-gitops secrets` | `encrypt`, `decrypt` the code of the secrets with sops, `check` that nothing is committed in clear (see [Secrets](#secrets-sops)) |
+| `SharedSecret`, `RegistryPullSecret` | the same Secret in several namespaces; an image pull Secret (`dockerConfigJson`) |
+| `FluxKustomizations`, `fluxApps` | the Flux of an environment: its `GitRepository` and one `Kustomization` per app directory (see [Flux](#flux)) |
 
 ## Installation
 
@@ -31,7 +36,7 @@ The package is published to the npm registry of git.vates.tech. In the cdk8s pro
 npm install --save-dev @vates/cdk8s-gitops
 ```
 
-`cdk8s` and `constructs` are peer dependencies: the ones of the project. The commands need `helm` (vendor, synth), `git` and `curl` (vendor), `kubeconform` (kubeconform).
+`cdk8s` and `constructs` are peer dependencies: the ones of the project. The commands need `helm` (vendor, synth), `git` and `curl` (vendor), `kubeconform` (kubeconform), `sops` (secrets).
 
 ## Usage
 
@@ -124,6 +129,114 @@ mkdir -p ~/.docker && printf '{"auths":{"%s":{"auth":"%s"}}}' git.example.com \
 
 After a change of `charts.yaml`: `npm run vendor && npm run synth && npm run update-imports && npm run synth` (the CRDs of a new chart are synthesized, then imported).
 
+## Secrets (sops)
+
+The Secrets are written as cdk8s code, in clear in `src/secrets/` (**gitignored**), and committed encrypted with [sops](https://github.com/getsops/sops) and [age](https://age-encryption.org):
+
+```
+cdk8s/src/secrets/<app>.ts          the code, in clear: gitignored, never committed
+cdk8s/secrets/<app>.ts.sops         the same code, encrypted (whole file): to share it
+cdk8s-secrets/<env>/<app>/          the Secrets it synthesizes, encrypted (values only): deployed
+```
+
+A file of `src/secrets/` whose default export is a `Chart` class is an app, synthesized for every environment of the project (`ENVIRONMENTS`, exported by `src/environments.ts`: objects with a `name`), which it receives as third argument; any other file (a helper) is only encrypted:
+
+```ts
+import { Construct } from "constructs";
+import { Chart, SharedSecret } from "@vates/cdk8s-gitops";
+import { Environment } from "../environments";
+
+export default class DatabaseSecrets extends Chart {
+  constructor(scope: Construct, id: string, env: Environment) {
+    super(scope, id);
+    new SharedSecret(this, "db", {
+      name: "db",
+      namespaces: ["app", "backup"],
+      stringData: { password: env.name === "prod" ? "..." : "..." }
+    });
+  }
+}
+```
+
+```bash
+npm run build && npx cdk8s-gitops secrets encrypt   # after a change of src/secrets/ (--prune: delete what was removed)
+npx cdk8s-gitops secrets decrypt                    # after a pull (--force: discard local changes)
+npx cdk8s-gitops secrets check                      # CI: nothing in clear (no key needed)
+npx cdk8s-gitops secrets check --staged             # pre-commit hook: the same, on the staged files
+```
+
+`encrypt` re-encrypts only what changed (sops is not deterministic): encrypting twice gives no diff. It synthesizes first, so a failing app encrypts nothing; the plain manifests only exist in a private temporary directory.
+
+`.sops.yaml`, at the root of the repository, gives the age recipients: the people (their age or ssh-ed25519 public keys) for the code, the people and the key of the cluster for the manifests of its environment, of which only the values are encrypted (metadata stays readable in the diffs):
+
+```yaml
+keys:
+  - &cluster_prod age1...   # private key: the sops-age Secret of the cluster, created by hand
+  - &team age1...
+creation_rules:
+  - path_regex: cdk8s-secrets/prod/.*\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    age: [*cluster_prod, *team]
+  - path_regex: cdk8s/secrets/.*\.sops$
+    age: [*team]
+```
+
+After a change of the recipients, `secrets encrypt` re-encrypts every file. `check` fails on:
+
+- an age private key, anywhere;
+- a file of `src/secrets/` committed;
+- an encrypted file that is not (no `sops.mac`), a value left in clear, or encrypted for other recipients than `.sops.yaml`;
+- a `Secret` in clear in any YAML file (except the vendored Helm templates);
+- a `KubeSecret`, `SharedSecret` or `RegistryPullSecret` in the code (`src/`) out of `src/secrets/`, `src/secrets.example/` (examples with fake values) and `src/imports/`: it would be synthesized in clear;
+- a `.sops.yaml` that sops cannot load.
+
+The pre-commit hook, e.g. `.githooks/pre-commit` (`git config core.hooksPath .githooks`):
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)/cdk8s"
+exec npx cdk8s-gitops secrets check --staged
+```
+
+## Flux
+
+`FluxKustomizations` is the Flux of an environment, synthesized with the apps, into the directory its root `Kustomization` applies:
+
+```
+<dir>-crds    the CRDs of an app (CustomApp moves them there)   no dependency, never pruned
+namespaces    the app of the Namespaces                          (if there is one)
+secrets       the sops-encrypted Secrets, decrypted              after namespaces
+<dir>         an app                                             after namespaces, its CRDs, its dependsOn
+```
+
+Each waits for its resources to be ready (`wait: true`): an app starts once what it depends on works (a webhook answers, a CRD exists). A missing sops Secret blocks `secrets` and the apps depending on it, not the whole cluster. The root is pruned: an app removed from the list is deleted, except what is never pruned (CRDs, apps with `prune: false`).
+
+```ts
+import { CustomApp, FluxKustomizations, fluxApps } from "@vates/cdk8s-gitops";
+
+// after the synth of the apps (fluxApps looks for their <dir>-crds/)
+const app = new CustomApp({ outdir: "../cdk8s-dist/prod/fluxcd-git" });
+new FluxKustomizations(app, "flux", {
+  name: "fluxcd-config",
+  url: "https://git.example.com/org/cluster.git",
+  ref: { branch: "main" }, // or { semver: ">=1.0.0" }, { tag: "v1.2.3" }
+  secretRef: "git-token", // credentials of the repository, created by hand
+  distPath: "cdk8s-dist/prod",
+  secretsPath: "cdk8s-secrets/prod", // optional
+  fluxDir: "fluxcd-git",
+  apps: fluxApps("../cdk8s-dist/prod", [
+    { dir: "namespaces", prune: false },
+    { dir: "cert-manager" },
+    { dir: "grafana", dependsOn: ["cert-manager", "secrets"] },
+    { dir: "cilium", prune: false, timeout: "15m0s" }
+  ])
+});
+app.synth();
+```
+
+A `dependsOn` not in the list fails the synth. Defaults: namespace `flux-system`, `namespacesDir` `namespaces`, `sopsSecret` `sops-age` (the age private key of the cluster), timeout `5m0s`. Bootstrapping a cluster: install Flux, create the Secrets of `secretRef` and `sopsSecret`, apply the directory of `fluxDir` once.
+
 ## Configuration
 
 The paths are relative to the cdk8s project (the working directory of the commands). A project changes them in the `cdk8s-gitops` field of its `package.json`; an unknown key fails.
@@ -138,6 +251,11 @@ The paths are relative to the cdk8s project (the working directory of the comman
 | `crdSourceDir` | `../cdk8s-dist/prod` | the environment whose `<app>-crds/` are imported |
 | `cdk8sFile` | `cdk8s.yaml` | |
 | `synthCommand` | `npm run synth` | run by `check-synth` |
+| `secretsDir` | `src/secrets` | the code of the secrets, in clear (gitignored) |
+| `encryptedSecretsDir` | `secrets` | the same, encrypted |
+| `secretsDistDir` | `../cdk8s-secrets` | the encrypted Secrets, all environments |
+| `compiledSecretsDir` | `lib/secrets` | `secretsDir` compiled by the build: synthesized by `secrets encrypt`, then deleted |
+| `environmentsModule` | `lib/environments.js` | compiled module exporting `ENVIRONMENTS` |
 
 ```json
 { "cdk8s-gitops": { "crdSourceDir": "../cdk8s-dist/dev" } }
@@ -147,8 +265,6 @@ The paths are relative to the cdk8s project (the working directory of the comman
 
 Extracted from the cdk8s GitOps repositories of Vates, where the rest of the tooling still lives:
 
-- secrets: sops/age encryption of the Secrets of the project, checks of the committed files and of the staged ones (pre-commit hook);
-- Flux: one `Kustomization` per app directory (`dependsOn`, CRDs first, wait), generated from the list of apps;
 - promotion of a commit to an environment (version tags), scaffolding of a new app (`add-chart`);
 - `update-imports`: remove the generated files of an import that no longer exists;
 - a shared Renovate preset (charts.yaml, dashboards, rules, images of `versions.ts`), publication on tag.
@@ -157,7 +273,7 @@ Extracted from the cdk8s GitOps repositories of Vates, where the rest of the too
 
 ```bash
 mise run install   # npm ci
-mise run ci        # format, lint, build, test (the tests render a local chart: helm)
+mise run ci        # format, lint, build, test (the tests render a local chart and encrypt: helm, sops, age)
 ```
 
 ## Releasing

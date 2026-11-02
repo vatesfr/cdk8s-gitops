@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import { checkImages } from "./check-images";
 import { checkSynth, kubeconform } from "./checks";
-import { loadConfig } from "./config";
+import { loadConfig, ProjectConfig } from "./config";
 import { updateImports } from "./imports";
+import { checkSecrets, checkStagedSecrets, decryptSecrets, encryptSecrets } from "./secrets";
 import { vendor } from "./vendor";
 
 // cdk8s-gitops <command>, run in the directory of the cdk8s project (its cdk8s.yaml)
@@ -15,8 +16,51 @@ const USAGE = `Usage: cdk8s-gitops <command>
   check-synth       fail if the synthesized manifests differ from a synth from scratch
   kubeconform       validate the synthesized manifests offline (needs kubeconform)
   check-images      fail if an image of the synthesized manifests is not in its registry
+  secrets encrypt [--prune]
+                    encrypt the code of the secrets and the Secrets it synthesizes, with
+                    sops (the project built first); --prune deletes the encrypted files
+                    with no plain source
+  secrets decrypt [--force]
+                    decrypt the code of the secrets; --force overwrites local changes
+  secrets check [--staged]
+                    fail if a tracked file (--staged: a staged file) has a secret in clear
 
 Paths: the "cdk8s-gitops" field of package.json (see README).`;
+
+function secrets(config: ProjectConfig, args: string[]): number {
+  const [subcommand, ...flags] = args;
+  switch (subcommand) {
+    case "encrypt":
+      encryptSecrets(config, flags.includes("--prune"));
+      return 0;
+    case "decrypt":
+      decryptSecrets(config, flags.includes("--force"));
+      return 0;
+    case "check": {
+      if (flags.includes("--staged")) {
+        const errors = checkStagedSecrets(config);
+        if (errors.length > 0) {
+          console.error(`Commit refused:\n  ${errors.join("\n  ")}`);
+          console.error(
+            "Encrypt with 'cdk8s-gitops secrets encrypt' and stage the encrypted files."
+          );
+          return 1;
+        }
+        return 0;
+      }
+      const { errors, files } = checkSecrets(config);
+      if (errors.length > 0) {
+        console.error(errors.join("\n"));
+        return 1;
+      }
+      console.log(`Secrets OK: nothing in clear (${files} files)`);
+      return 0;
+    }
+    default:
+      console.error(USAGE);
+      return 1;
+  }
+}
 
 async function main(argv: string[]): Promise<number> {
   const [command, ...args] = argv;
@@ -50,6 +94,8 @@ async function main(argv: string[]): Promise<number> {
       console.log(`Images OK: ${images.length} images exist in their registries`);
       return 0;
     }
+    case "secrets":
+      return secrets(config, args);
     default:
       console.error(USAGE);
       return command === undefined || command === "help" ? 0 : 1;

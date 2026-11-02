@@ -1,0 +1,161 @@
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import { Testing } from "cdk8s";
+import { FluxApp, FluxKustomizations, FluxKustomizationsProps, fluxApps } from "../src/flux";
+
+const app = (dir: string, extra: Partial<FluxApp> = {}): FluxApp => ({ dir, ...extra });
+
+const PROPS: Omit<FluxKustomizationsProps, "apps"> = {
+  name: "fluxcd-config",
+  url: "https://git.example.com/org/cluster.git",
+  ref: { branch: "main" },
+  secretRef: "git-token",
+  distPath: "cdk8s-dist/prod",
+  secretsPath: "cdk8s-secrets/prod",
+  fluxDir: "fluxcd-git"
+};
+
+function synth(apps: FluxApp[], props: Partial<FluxKustomizationsProps> = {}) {
+  return Testing.synth(new FluxKustomizations(Testing.app(), "flux", { ...PROPS, ...props, apps }));
+}
+
+function kustomizations(apps: FluxApp[], props: Partial<FluxKustomizationsProps> = {}) {
+  return new Map(
+    synth(apps, props)
+      .filter((o) => o.kind === "Kustomization")
+      .map((o) => [o.metadata.name, o.spec])
+  );
+}
+const deps = (spec: any): string[] => (spec.dependsOn ?? []).map((d: any) => d.name);
+
+describe("FluxKustomizations", () => {
+  const k = kustomizations([
+    app("namespaces", { prune: false }),
+    app("cert-manager", { hasCrds: true }),
+    app("victoria-metrics-operator", { hasCrds: true, dependsOn: ["cert-manager"] }),
+    app("fluxcd", { hasCrds: true, prune: false })
+  ]);
+
+  test("the GitRepository: the environment and its secrets only", () => {
+    const repo = synth([app("namespaces")]).find((o) => o.kind === "GitRepository");
+    expect(repo).toEqual({
+      apiVersion: "source.toolkit.fluxcd.io/v1",
+      kind: "GitRepository",
+      metadata: { name: "fluxcd-config", namespace: "flux-system" },
+      spec: {
+        interval: "1m0s",
+        ref: { branch: "main" },
+        secretRef: { name: "git-token" },
+        sparseCheckout: ["cdk8s-dist/prod", "cdk8s-secrets/prod"],
+        url: "https://git.example.com/org/cluster.git"
+      }
+    });
+  });
+
+  test("root: only the directory of the chart, pruned (removed apps)", () => {
+    expect(k.get("fluxcd-config")).toEqual({
+      interval: "30m0s",
+      path: "./cdk8s-dist/prod/fluxcd-git",
+      prune: true,
+      sourceRef: { kind: "GitRepository", name: "fluxcd-config" }
+    });
+  });
+
+  test("an app waits for the namespaces, its CRDs and its dependsOn", () => {
+    expect(deps(k.get("victoria-metrics-operator"))).toEqual([
+      "namespaces",
+      "victoria-metrics-operator-crds",
+      "cert-manager"
+    ]);
+    expect(deps(k.get("namespaces"))).toEqual([]);
+    expect(k.get("cert-manager")).toEqual({
+      interval: "30m0s",
+      retryInterval: "1m0s",
+      timeout: "5m0s",
+      path: "./cdk8s-dist/prod/cert-manager",
+      prune: true,
+      wait: true,
+      dependsOn: [{ name: "namespaces" }, { name: "cert-manager-crds" }],
+      sourceRef: { kind: "GitRepository", name: "fluxcd-config" }
+    });
+  });
+
+  test("CRDs: no dependency, never pruned", () => {
+    expect(k.get("cert-manager-crds")).toMatchObject({
+      path: "./cdk8s-dist/prod/cert-manager-crds",
+      prune: false
+    });
+    expect(deps(k.get("cert-manager-crds"))).toEqual([]);
+  });
+
+  test("secrets: the only one decrypting, after the namespaces", () => {
+    expect(k.get("secrets")).toMatchObject({
+      path: "./cdk8s-secrets/prod",
+      decryption: { provider: "sops", secretRef: { name: "sops-age" } }
+    });
+    expect(deps(k.get("secrets"))).toEqual(["namespaces"]);
+    const decrypting = [...k].filter(([, spec]) => spec.decryption).map(([name]) => name);
+    expect(decrypting).toEqual(["secrets"]);
+  });
+
+  test("timeout: 5 minutes, unless the app sets its own", () => {
+    expect(k.get("cert-manager").timeout).toBe("5m0s");
+    const slow = kustomizations([app("namespaces"), app("cilium", { timeout: "15m0s" })]);
+    expect(slow.get("cilium").timeout).toBe("15m0s");
+  });
+
+  test("an app can opt out of pruning (Flux itself)", () => {
+    expect(k.get("fluxcd").prune).toBe(false);
+    expect(k.get("namespaces").prune).toBe(false);
+  });
+
+  test("an unknown dependsOn is an error", () => {
+    expect(() => kustomizations([app("namespaces"), app("a", { dependsOn: ["typo"] })])).toThrow(
+      /unknown dependsOn "typo"/
+    );
+  });
+
+  test("without secrets nor namespaces: no secrets Kustomization, no dependency on them", () => {
+    const plain = kustomizations([app("a"), app("b", { dependsOn: ["a"] })], {
+      secretsPath: undefined,
+      secretRef: undefined
+    });
+    expect([...plain.keys()].sort()).toEqual(["a", "b", "fluxcd-config"]);
+    expect(deps(plain.get("a"))).toEqual([]);
+    expect(deps(plain.get("b"))).toEqual(["a"]);
+    expect(() =>
+      kustomizations([app("a", { dependsOn: ["secrets"] })], { secretsPath: undefined })
+    ).toThrow(/unknown dependsOn "secrets"/);
+    const repo = synth([app("a")], { secretsPath: undefined, secretRef: undefined }).find(
+      (o) => o.kind === "GitRepository"
+    );
+    expect(repo.spec.sparseCheckout).toEqual(["cdk8s-dist/prod"]);
+    expect(repo.spec.secretRef).toBeUndefined();
+  });
+
+  test("the namespace, the namespaces app and the sops Secret can be changed", () => {
+    const objects = synth([app("ns"), app("a")], {
+      namespace: "flux",
+      namespacesDir: "ns",
+      sopsSecret: "age-key"
+    });
+    expect(new Set(objects.map((o) => o.metadata.namespace))).toEqual(new Set(["flux"]));
+    const specs = new Map(objects.map((o) => [o.metadata.name, o.spec]));
+    expect(deps(specs.get("a"))).toEqual(["ns"]);
+    expect(specs.get("secrets").decryption.secretRef.name).toBe("age-key");
+  });
+});
+
+describe("fluxApps", () => {
+  test("hasCrds from the <dir>-crds directories of the synthesized environment", () => {
+    const dist = fs.mkdtempSync(path.join(os.tmpdir(), "flux-apps-"));
+    fs.mkdirSync(path.join(dist, "a"));
+    fs.mkdirSync(path.join(dist, "a-crds"));
+    fs.mkdirSync(path.join(dist, "b"));
+    expect(fluxApps(dist, [app("a", { prune: false }), app("b")])).toEqual([
+      { dir: "a", prune: false, hasCrds: true },
+      { dir: "b", hasCrds: false }
+    ]);
+  });
+});
