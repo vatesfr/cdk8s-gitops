@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- `FluxKustomizations`: `existingSource`, the GitRepository of a repository bootstrapped by `flux bootstrap` (`flux-system`): only the Kustomizations of the apps are generated, no GitRepository nor root. `FluxKustomizationsProps` is a union: `name`, `url`, `ref`, `secretRef` and `fluxDir` go together
+
 ## 0.3.0
 
 - `cdk8s-gitops secrets encrypt | decrypt | check [--staged]`: the Secrets as cdk8s code, encrypted with sops (the code file by file, the synthesized Secrets value by value, for every environment), and the checks that nothing is committed in clear (CI, pre-commit hook). Configuration: `secretsDir`, `encryptedSecretsDir`, `secretsDistDir`, `compiledSecretsDir`, `environmentsModule`
