@@ -4,6 +4,7 @@ import * as path from "path";
 import { App, ApiObject, JsonPatch, Testing } from "cdk8s";
 import {
   Chart,
+  DeepPartial,
   Helm,
   applyChartNamespace,
   helmObject,
@@ -23,6 +24,21 @@ function generateName(name: string | undefined, kind = "Deployment"): string {
   });
   return chart.generateObjectName(apiObject);
 }
+
+// type-checked by ts-jest: a key at any level can be left out, a wrong one cannot be set
+describe("DeepPartial", () => {
+  interface Values {
+    image: { repository: string; tag: string };
+    args: string[];
+  }
+
+  test("every key is optional, at every level", () => {
+    const values: DeepPartial<Values> = { image: { tag: "v1" } };
+    // @ts-expect-error not a key of the values
+    const typo: DeepPartial<Values> = { image: { tga: "v1" } };
+    expect([values, typo]).toHaveLength(2);
+  });
+});
 
 describe("Chart.generateObjectName", () => {
   test("lowercases and removes invalid characters", () => {

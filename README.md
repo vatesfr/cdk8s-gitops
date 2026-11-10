@@ -12,7 +12,7 @@ GitOps with [cdk8s](https://cdk8s.io): the Kubernetes manifests of a cluster are
 
 | | |
 | --- | --- |
-| `Helm<Values>` | `cdk8s.Helm` with typed values, the `--kube-version` of `charts.yaml` and the `--api-versions` of a real cluster (`HELM_API_VERSIONS`: `helm template` has no cluster to ask) |
+| `Helm<Values>` | `cdk8s.Helm` with typed values (`Helm<DeepPartial<Values>>`: only the overridden keys), the `--kube-version` of `charts.yaml` and the `--api-versions` of a real cluster (`HELM_API_VERSIONS`: `helm template` has no cluster to ask) |
 | `Chart`, `CustomApp` | stable object names, one file per object (`<Kind>.<name>.k8s.yaml`, `<Kind>.<namespace>.<name>` when two namespaces share a name), the CRDs of an app moved to `<app>-crds/` (applied first, never pruned) |
 | `applyChartNamespace`, `helmObject` | the namespace `helm template` leaves out; patch an object of a chart, failing if a new chart version no longer renders it |
 | `cdk8s-gitops vendor` | download `charts.yaml` into `vendor/`, generate `src/config-vendor.ts` (one constant per source) and the types of the Helm values |
