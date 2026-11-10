@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- `cdk8s-gitops vendor`: the types of the Helm values of a chart without `values.schema.json` are inferred from its `values.yaml`, merged with the ones of its subcharts under their key (alias, else name). An object accepts the keys of its defaults only, an empty object, empty array or `null` anything, the items of an array the merged keys of its elements. `inferValuesSchema`, `chartDefaultValues`
+- `DeepPartial`: the values a chart sets, `Helm<DeepPartial<Values>>`
+
 ## 0.4.0
 
 - `FluxKustomizations`: `existingSource`, the GitRepository of a repository bootstrapped by `flux bootstrap` (`flux-system`): only the Kustomizations of the apps are generated, no GitRepository nor root. `FluxKustomizationsProps` is a union: `name`, `url`, `ref`, `secretRef` and `fluxDir` go together

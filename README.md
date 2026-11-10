@@ -93,6 +93,15 @@ export class CertManager extends Chart {
 }
 ```
 
+**The types of the values** (`src/imports/helm-values/`, by `vendor`) come from the `values.schema.json` of the chart, else are inferred from its `values.yaml` merged with the ones of its subcharts: an object accepts the keys of its defaults only, an empty object, empty array or `null` anything. A schema often marks the keys with a default as required, an inferred type has every key of `values.yaml`: `Helm<DeepPartial<Values>>` sets only the overridden ones, a wrong key is still an error. A value the chart passes through without listing its keys (the spec of a custom resource, free flags) is completed where it is set, with the type of its CRD when there is one:
+
+```ts
+type StackValues = DeepPartial<VictoriaMetricsK8SStackValues> & {
+  vmagent?: { spec?: VmAgentProps["spec"] };
+};
+new Helm<StackValues>(this, "victoria-metrics", { chart: STACK_CHART_DIR, values: { ... } });
+```
+
 `src/main.ts`:
 
 ```ts
