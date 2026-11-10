@@ -3,7 +3,7 @@
 GitOps with [cdk8s](https://cdk8s.io): the Kubernetes manifests of a cluster are written in TypeScript, **synthesized into a directory committed to git** and deployed from there by a GitOps engine (Flux, Argo CD). What goes into the cluster is the reviewed diff of a pull request, and every input of the synth is in the repository:
 
 - **vendored sources**: Helm charts, Git paths, manifests, CRDs, Grafana dashboards, alerting rules, declared with their version in `charts.yaml` and downloaded into `vendor/` (committed: the synth needs no network, a version bump is a diff);
-- **typed constructs**: the Kubernetes API at the version of the cluster, the CRDs of the vendored charts, the types of the Helm values (from `values.schema.json`);
+- **typed constructs**: the Kubernetes API at the version of the cluster, the CRDs of the vendored charts, the types of the Helm values (from `values.schema.json`, else inferred from `values.yaml`: the keys of its defaults only);
 - **checks for the CI**: the committed manifests are exactly what the code generates, they match the Kubernetes and CRD schemas, their images exist;
 - **secrets with sops**: the Secrets are cdk8s code too, kept in git encrypted (age), synthesized into encrypted manifests the GitOps engine decrypts, never committed in clear (CI check, pre-commit hook);
 - **Flux**: one `Kustomization` per app directory, in dependency order, generated from the list of apps.
@@ -12,7 +12,7 @@ GitOps with [cdk8s](https://cdk8s.io): the Kubernetes manifests of a cluster are
 
 | | |
 | --- | --- |
-| `Helm<Values>` | `cdk8s.Helm` with typed values, the `--kube-version` of `charts.yaml` and the `--api-versions` of a real cluster (`HELM_API_VERSIONS`: `helm template` has no cluster to ask) |
+| `Helm<Values>` | `cdk8s.Helm` with typed values (`Helm<DeepPartial<Values>>`: only the overridden keys), the `--kube-version` of `charts.yaml` and the `--api-versions` of a real cluster (`HELM_API_VERSIONS`: `helm template` has no cluster to ask) |
 | `Chart`, `CustomApp` | stable object names, one file per object (`<Kind>.<name>.k8s.yaml`, `<Kind>.<namespace>.<name>` when two namespaces share a name), the CRDs of an app moved to `<app>-crds/` (applied first, never pruned) |
 | `applyChartNamespace`, `helmObject` | the namespace `helm template` leaves out; patch an object of a chart, failing if a new chart version no longer renders it |
 | `cdk8s-gitops vendor` | download `charts.yaml` into `vendor/`, generate `src/config-vendor.ts` (one constant per source) and the types of the Helm values |
