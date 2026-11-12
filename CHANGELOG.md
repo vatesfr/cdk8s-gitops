@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0
+
+- `disablePrune(scope, kinds)`: `kustomize.toolkit.fluxcd.io/prune: disabled` on the objects of `kinds` (`ObjectKind`: API group and kind, any version), which Flux then never deletes, neither when they are removed from the code nor when their Kustomization is deleted: the databases, volumes and clusters of every app, whatever the `prune` of its Kustomization. `PRUNE_ANNOTATION`
+
 ## 0.6.0
 
 - `cdk8s-gitops synth [args]`: `cdk8s synth`, and if it fails, `distDir` restored from git (`git checkout` and `git clean`, the ignored files left as they are). `cdk8s synth` empties its output before running the app: an app that failed left only the apps before it, and a commit of that (a post-upgrade task of Renovate goes on after a failure) deleted the manifests of all the others. `safeSynth`. In the `synth` script of the project: `npm run build && cdk8s-gitops synth`
