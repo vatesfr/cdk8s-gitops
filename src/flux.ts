@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { ApiObject } from "cdk8s";
-import { Construct } from "constructs";
+import { Construct, IConstruct } from "constructs";
 import { Chart } from "./wrapper";
 
 // The Flux of a cluster deploying the synthesized manifests of an environment: a
@@ -187,4 +187,34 @@ export class FluxKustomizations extends Chart {
       });
     }
   }
+}
+
+// A kind of object, by API group ("" for the core group: PersistentVolumeClaim) and kind: the
+// group tells apart the kinds of the same name (the Cluster of CloudNativePG and the one of
+// Cluster API), and stays the same across the versions of the API
+export interface ObjectKind {
+  readonly group: string;
+  readonly kind: string;
+}
+
+// The annotation by which Flux never deletes an object: neither when it is removed from the
+// code, nor when its Kustomization is deleted (prune of the Kustomization or not)
+export const PRUNE_ANNOTATION = "kustomize.toolkit.fluxcd.io/prune";
+
+// Sets PRUNE_ANNOTATION ("disabled") on every object of `scope` (an app, before its synth) of
+// one of `kinds`: what holds data or whose deletion cascades (a database, a volume, a
+// cluster), so that a mistake in the code or a partial synth does not delete it. Deleting one
+// is then done by hand, after removing it from the code. Returns the annotated objects.
+export function disablePrune(scope: IConstruct, kinds: readonly ObjectKind[]): ApiObject[] {
+  const objects = scope.node
+    .findAll()
+    .filter(ApiObject.isApiObject)
+    .filter((obj) => {
+      const group = obj.apiVersion.includes("/") ? obj.apiVersion.split("/")[0] : "";
+      return kinds.some((k) => k.group === group && k.kind === obj.kind);
+    });
+  for (const obj of objects) {
+    obj.metadata.addAnnotation(PRUNE_ANNOTATION, "disabled");
+  }
+  return objects;
 }

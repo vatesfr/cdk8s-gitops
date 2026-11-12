@@ -1,8 +1,16 @@
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { Testing } from "cdk8s";
-import { FluxApp, FluxKustomizations, FluxKustomizationsProps, fluxApps } from "../src/flux";
+import { ApiObject, Testing } from "cdk8s";
+import {
+  FluxApp,
+  FluxKustomizations,
+  FluxKustomizationsProps,
+  PRUNE_ANNOTATION,
+  disablePrune,
+  fluxApps
+} from "../src/flux";
+import { Chart } from "../src/wrapper";
 
 const app = (dir: string, extra: Partial<FluxApp> = {}): FluxApp => ({ dir, ...extra });
 
@@ -184,5 +192,41 @@ describe("fluxApps", () => {
       { dir: "a", prune: false, hasCrds: true },
       { dir: "b", hasCrds: false }
     ]);
+  });
+});
+
+describe("disablePrune", () => {
+  // an app of two charts: the kinds are looked for in every chart of the scope
+  function app() {
+    const scope = Testing.app();
+    const db = new Chart(scope, "db");
+    const capi = new Chart(scope, "capi");
+    return {
+      scope,
+      cnpg: new ApiObject(db, "cnpg", { apiVersion: "postgresql.cnpg.io/v1", kind: "Cluster" }),
+      pvc: new ApiObject(db, "pvc", { apiVersion: "v1", kind: "PersistentVolumeClaim" }),
+      deploy: new ApiObject(db, "deploy", { apiVersion: "apps/v1", kind: "Deployment" }),
+      capi: new ApiObject(capi, "capi", { apiVersion: "cluster.x-k8s.io/v1beta2", kind: "Cluster" })
+    };
+  }
+  const CNPG_CLUSTER = { group: "postgresql.cnpg.io", kind: "Cluster" };
+  const annotations = (obj: ApiObject) => obj.toJson().metadata.annotations;
+
+  test("the objects of the kinds (group and kind, any version) only", () => {
+    const { scope, cnpg, pvc, deploy, capi } = app();
+    const kinds = [CNPG_CLUSTER, { group: "", kind: "PersistentVolumeClaim" }];
+    expect(disablePrune(scope, kinds)).toEqual([cnpg, pvc]);
+    expect(annotations(cnpg)).toEqual({ [PRUNE_ANNOTATION]: "disabled" });
+    expect(annotations(pvc)).toEqual({ [PRUNE_ANNOTATION]: "disabled" });
+    expect(annotations(deploy)).toBeUndefined();
+    // the same kind in another group
+    expect(annotations(capi)).toBeUndefined();
+  });
+
+  test("the other annotations are kept", () => {
+    const { scope, cnpg } = app();
+    cnpg.metadata.addAnnotation("a", "b");
+    disablePrune(scope, [CNPG_CLUSTER]);
+    expect(annotations(cnpg)).toEqual({ a: "b", [PRUNE_ANNOTATION]: "disabled" });
   });
 });

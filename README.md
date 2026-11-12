@@ -24,6 +24,7 @@ GitOps with [cdk8s](https://cdk8s.io): the Kubernetes manifests of a cluster are
 | `cdk8s-gitops secrets` | `encrypt`, `decrypt` the code of the secrets with sops, `check` that nothing is committed in clear (see [Secrets](#secrets-sops)) |
 | `SharedSecret`, `RegistryPullSecret` | the same Secret in several namespaces; an image pull Secret (`dockerConfigJson`) |
 | `FluxKustomizations`, `fluxApps` | the Flux of an environment: its `GitRepository` and one `Kustomization` per app directory (see [Flux](#flux)) |
+| `disablePrune` | the objects of some kinds (databases, volumes, clusters) never deleted by Flux (see [Flux](#flux)) |
 
 ## Installation
 
@@ -256,6 +257,25 @@ new FluxKustomizations(app, "flux", {
 ```
 
 A `dependsOn` not in the list fails the synth. Defaults: namespace `flux-system`, `namespacesDir` `namespaces`, `sopsSecret` `sops-age` (the age private key of the cluster), timeout `5m0s`. Bootstrapping a cluster: install Flux, create the Secrets of `secretRef` and `sopsSecret`, apply the directory of `fluxDir` once.
+
+**Objects Flux never deletes**: `prune: false` on an app keeps everything of its directory; `disablePrune` keeps the objects of some kinds in every app, whatever the `prune` of their Kustomization: what holds data or whose deletion cascades (a database, a volume, a cluster). It sets `kustomize.toolkit.fluxcd.io/prune: disabled` on them, so neither a mistake in the code nor the deletion of their Kustomization deletes them; deleting one is done by hand, after removing it from the code. A kind is a group (`""` for the core group) and a kind, any version:
+
+```ts
+import { CustomApp, disablePrune, ObjectKind } from "@vates/cdk8s-gitops";
+
+const KEPT: ObjectKind[] = [
+  { group: "", kind: "PersistentVolumeClaim" },
+  { group: "postgresql.cnpg.io", kind: "Cluster" },
+  { group: "cluster.x-k8s.io", kind: "Cluster" }
+];
+
+const app = new CustomApp({ outdir: "../cdk8s-dist/prod/my-app" });
+new MyApp(app, "my-app");
+disablePrune(app, KEPT);
+app.synth();
+```
+
+It does not stop a cascade from an object it does not cover (an operator deleting the volumes of its database): keep the parent.
 
 ## Configuration
 
