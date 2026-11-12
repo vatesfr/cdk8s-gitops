@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- `DeepPartial`: the keys under an optional key are optional too. It stopped at an optional key (`{...} | undefined` is not an object), whose required subkeys (the keys with a default of `values.schema.json`) had to be set
+
 ## 0.5.0
 
 - `cdk8s-gitops vendor`: the types of the Helm values of a chart without `values.schema.json` are inferred from its `values.yaml`, merged with the ones of its subcharts under their key (alias, else name). An object accepts the keys of its defaults only, an empty object, empty array or `null` anything, the items of an array the merged keys of its elements. `inferValuesSchema`, `chartDefaultValues`

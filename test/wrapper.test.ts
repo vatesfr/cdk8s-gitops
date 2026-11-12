@@ -30,6 +30,8 @@ describe("DeepPartial", () => {
   interface Values {
     image: { repository: string; tag: string };
     args: string[];
+    // optional, with required subkeys (values.schema.json: required keys with a default)
+    autoscaling?: { enabled: boolean; maxReplicas: number; scaleDown: { podsPerPeriod: number } };
   }
 
   test("every key is optional, at every level", () => {
@@ -37,6 +39,15 @@ describe("DeepPartial", () => {
     // @ts-expect-error not a key of the values
     const typo: DeepPartial<Values> = { image: { tga: "v1" } };
     expect([values, typo]).toHaveLength(2);
+  });
+
+  test("under an optional key too", () => {
+    const values: DeepPartial<Values> = { autoscaling: { scaleDown: {} } };
+    // @ts-expect-error not a key of the values
+    const typo: DeepPartial<Values> = { autoscaling: { maxReplica: 4 } };
+    // @ts-expect-error a number
+    const type: DeepPartial<Values> = { autoscaling: { maxReplicas: "4" } };
+    expect([values, typo, type]).toHaveLength(3);
   });
 });
 
