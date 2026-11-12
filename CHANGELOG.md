@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+
+- `cdk8s-gitops synth [args]`: `cdk8s synth`, and if it fails, `distDir` restored from git (`git checkout` and `git clean`, the ignored files left as they are). `cdk8s synth` empties its output before running the app: an app that failed left only the apps before it, and a commit of that (a post-upgrade task of Renovate goes on after a failure) deleted the manifests of all the others. `safeSynth`. In the `synth` script of the project: `npm run build && cdk8s-gitops synth`
+
 ## 0.5.1
 
 - `DeepPartial`: the keys under an optional key are optional too. It stopped at an optional key (`{...} | undefined` is not an object), whose required subkeys (the keys with a default of `values.schema.json`) had to be set

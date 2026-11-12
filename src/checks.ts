@@ -6,6 +6,35 @@ import { kubeMinorVersion, loadChartsYaml } from "./charts-yaml";
 import { ProjectConfig } from "./config";
 import { CRD_SCHEMA_LOCATION, writeCrdSchemas } from "./crd-schemas";
 
+// `cdk8s-gitops synth`: `cdk8s synth`, which empties its output directory before running
+// the app, and the app synthesizes its apps one by one: one that fails (a missing input, a
+// version check) leaves the apps before it only. Committed as is (a post-upgrade task of
+// Renovate goes on after a failure), that deletes the manifests of all the others. On a
+// failure, distDir is restored from git (the index): the change of the code alone stays,
+// and check-synth fails on it. The ignored files (an environment without a cluster yet)
+// are left as they are. Returns the exit code of the synth.
+export function safeSynth(
+  config: ProjectConfig,
+  command: string[] = ["npx", "cdk8s", "synth"],
+  dir = "."
+): number {
+  const [file, ...args] = command;
+  const synth = spawnSync(file, args, { cwd: dir, stdio: "inherit" });
+  if (synth.status === 0) {
+    return 0;
+  }
+  const restored = [
+    ["checkout", "--", config.distDir],
+    ["clean", "-fdq", "--", config.distDir]
+  ].every((git) => spawnSync("git", git, { cwd: dir, stdio: "inherit" }).status === 0);
+  console.error(
+    restored
+      ? `ERROR: the synth failed: ${config.distDir} restored from git`
+      : `ERROR: the synth failed, ${config.distDir} not restored from git: check it`
+  );
+  return synth.status ?? 1;
+}
+
 // Fails (returns the changed files) when distDir is not exactly what the synth generates
 // from the code: manifests edited by hand, code changed without a synth, or a stale file
 // left behind (the synth starts from an empty distDir).
