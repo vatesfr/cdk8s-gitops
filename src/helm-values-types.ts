@@ -11,6 +11,13 @@ export function toPascal(name: string): string {
     .join("");
 }
 
+// The name of the interface of the values of a chart, as json-schema-to-typescript writes it:
+// it upper-cases a letter after digits ("victoria-metrics-k8s-stack" ->
+// VictoriaMetricsK8SStackValues), which toPascal alone does not
+export function valuesTypeName(chartName: string): string {
+  return `${toPascal(chartName)}Values`.replace(/\d+[a-zA-Z]/g, (m) => m.toUpperCase());
+}
+
 // The schema of a chart without values.schema.json, inferred from the defaults of its
 // values.yaml. An object accepts its keys only: a typo in a key is an error. An empty object,
 // an empty array or null accepts anything: the placeholders of free values (`resources: {}`,
@@ -132,7 +139,7 @@ export async function generateHelmValuesTypes(chartDirs: string[], outDir: strin
     const { schema, source } = found;
 
     const chartName = path.basename(dir).replace(/@.*$/, "");
-    const typeName = `${toPascal(chartName)}Values`;
+    const typeName = valuesTypeName(chartName);
     schema.title = typeName;
 
     let ts: string;

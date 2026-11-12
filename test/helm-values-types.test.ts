@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { chartDefaultValues, inferValuesSchema } from "../src/helm-values-types";
+import { chartDefaultValues, inferValuesSchema, valuesTypeName } from "../src/helm-values-types";
 
 describe("inferValuesSchema", () => {
   test("an object accepts its keys only, typed by their defaults", () => {
@@ -85,4 +85,14 @@ describe("chartDefaultValues", () => {
       monitoring: { create: false }
     });
   });
+});
+
+// the name json-schema-to-typescript writes: `new` imports the types by this name
+test.each([
+  ["cert-manager", "CertManagerValues"],
+  ["victoria-metrics-k8s-stack", "VictoriaMetricsK8SStackValues"],
+  ["flux2", "Flux2Values"],
+  ["cluster-api-operator", "ClusterApiOperatorValues"]
+])("valuesTypeName(%s) is %s", (chart, name) => {
+  expect(valuesTypeName(chart)).toBe(name);
 });

@@ -21,10 +21,14 @@ GitOps with [cdk8s](https://cdk8s.io): the Kubernetes manifests of a cluster are
 | `cdk8s-gitops check-synth` | fail if the committed manifests differ from a synth from scratch |
 | `cdk8s-gitops kubeconform` | validate the manifests offline: Kubernetes schemas, and for custom resources the schemas of the CRDs of the project (synthesized `<app>-crds/`, vendored `capi/` and `crds/`: the versions the cluster runs), else the [CRDs-catalog](https://github.com/datreeio/CRDs-catalog) |
 | `cdk8s-gitops check-images` | fail if an image of the manifests does not exist in its registry (`HEAD` of the manifest, nothing pulled): anonymously, or with the credentials of the Docker config for private images |
+| `cdk8s-gitops check-vendor` | fail if `vendor/` or `src/config-vendor.ts` is not what `charts.yaml` declares: a revision bumped without `vendor` (see [Checks](#checks)) |
+| `cdk8s-gitops check-versions` | fail if a version of `src/versions.ts` is not updated by Renovate, or if kubectl (`mise.toml`) does not target the minor of `k8sApiVersion` (see [Checks](#checks)) |
+| `cdk8s-gitops new` | scaffold an app: its chart, its namespace, its registrations (see [New app](#new-app)) |
 | `cdk8s-gitops secrets` | `encrypt`, `decrypt` the code of the secrets with sops, `check` that nothing is committed in clear (see [Secrets](#secrets-sops)) |
 | `SharedSecret`, `RegistryPullSecret` | the same Secret in several namespaces; an image pull Secret (`dockerConfigJson`) |
 | `FluxKustomizations`, `fluxApps` | the Flux of an environment: its `GitRepository` and one `Kustomization` per app directory (see [Flux](#flux)) |
 | `disablePrune` | the objects of some kinds (databases, volumes, clusters) never deleted by Flux (see [Flux](#flux)) |
+| `forceJobs` | every Job recreated by Flux when it changes (immutable: see [Flux](#flux)) |
 
 ## Installation
 
@@ -128,7 +132,8 @@ app.synth();
 ```
 
 ```bash
-npx cdk8s-gitops check-synth && npx cdk8s-gitops kubeconform && npx cdk8s-gitops check-images
+npx cdk8s-gitops check-synth && npx cdk8s-gitops kubeconform && npx cdk8s-gitops check-images \
+  && npx cdk8s-gitops check-vendor && npx cdk8s-gitops check-versions
 ```
 
 **Private images** (`check-images`): the credentials of their registry, as `docker login` stores them in `$DOCKER_CONFIG/config.json` (default `~/.docker/config.json`, `auths`; credential helpers are not supported). In a CI, from a secret holding a read-only token:
@@ -139,6 +144,55 @@ mkdir -p ~/.docker && printf '{"auths":{"%s":{"auth":"%s"}}}' git.example.com \
 ```
 
 After a change of `charts.yaml`: `npm run vendor && npm run synth && npm run update-imports && npm run synth` (the CRDs of a new chart are synthesized, then imported).
+
+### Checks
+
+What the synth cannot see, for the CI:
+
+- **`check-vendor`**: every source of `charts.yaml` is vendored at the declared version (the `version` of a chart's `Chart.yaml`, the URL recorded in `<file>.source`), with no other revision nor undeclared file left in `vendor/`, and `src/config-vendor.ts` has exactly the constants `vendor` generates. A revision bumped without `vendor` (a Renovate PR whose post-upgrade tasks did not run) would otherwise pass: the synth keeps using the old vendored chart.
+- **`check-versions`**: the versions set in code, outside `charts.yaml` (`versionsFile`, if it exists), are each an `export const` read by a custom manager of `renovate.json` (a package, a version and a datasource): a constant without its `renovate:` comment would silently stay on its version forever. The regexes are read from `renovate.json`, so this is what Renovate sees. And the `kubectl` of `mise.toml` (if pinned) targets the minor of `k8sApiVersion`, the single source of the Kubernetes version of the cluster.
+
+```ts
+// renovate: datasource=docker depName=victoriametrics/victoria-logs
+export const VICTORIA_LOGS_VERSION = "v1.53.0";
+```
+
+```json
+{
+  "customManagers": [{
+    "customType": "regex",
+    "managerFilePatterns": ["cdk8s/src/versions.ts"],
+    "matchStrings": ["// renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\nexport const \\w+ = \"(?<currentValue>[^\"]+)\""]
+  }]
+}
+```
+
+### New app
+
+`cdk8s-gitops new <name> [--resource] [--chart <chart>]` scaffolds an app (kebab-case `<name>`):
+
+- `src/charts/<name>.ts`: the Helm chart `<name>` (or `<chart>`) if it is vendored, its values typed when `vendor` generated their types; else (or with `--resource`) a Deployment and a Service;
+- its namespace, first in the `NAMESPACES` object of `src/config.ts` (unless it has the key already);
+- its entries in the arrays of `appRegistrations`, the class of the chart imported where an entry uses it.
+
+Every change is computed before any file is written: an error leaves the project as it was. The files are then formatted with the Prettier of the project. By default the app is added to `APPS` of `src/main.ts`; a project whose Flux apps are listed apart registers there too:
+
+```json
+{
+  "cdk8s-gitops": {
+    "appRegistrations": [
+      {
+        "file": "src/main.ts",
+        "array": "APPS",
+        "entry": "{ dir: \"{{name}}\", name: \"{{name}}\", build: (app, name) => new {{className}}(app, name) }"
+      },
+      { "file": "src/charts/fluxcd-apps.ts", "array": "FLUX_APPS", "entry": "{ dir: \"{{name}}\" }" }
+    ]
+  }
+}
+```
+
+In an entry, `{{name}}` is the app, `{{className}}` its chart class, `{{namespaceKey}}` its key in `NAMESPACES`.
 
 ## Secrets (sops)
 
@@ -277,6 +331,14 @@ app.synth();
 
 It does not stop a cascade from an object it does not cover (an operator deleting the volumes of its database): keep the parent.
 
+**Jobs**: a Job is immutable, one changed by a new chart version (labels, image) fails the dry-run of its Kustomization, and every app depending on it is blocked. `forceJobs(app)` sets `kustomize.toolkit.fluxcd.io/force: enabled` (`FLUX_FORCE_ANNOTATION`) on every Job of the app: Flux deletes and recreates it.
+
+```ts
+disablePrune(app, KEPT);
+forceJobs(app);
+app.synth();
+```
+
 ## Configuration
 
 The paths are relative to the cdk8s project (the working directory of the commands). A project changes them in the `cdk8s-gitops` field of its `package.json`; an unknown key fails.
@@ -296,6 +358,12 @@ The paths are relative to the cdk8s project (the working directory of the comman
 | `secretsDistDir` | `../cdk8s-secrets` | the encrypted Secrets, all environments |
 | `compiledSecretsDir` | `lib/secrets` | `secretsDir` compiled by the build: synthesized by `secrets encrypt`, then deleted |
 | `environmentsModule` | `lib/environments.js` | compiled module exporting `ENVIRONMENTS` |
+| `versionsFile` | `src/versions.ts` | the versions set in code (`check-versions`, if it exists) |
+| `renovateFile` | `../renovate.json` | its custom managers (`check-versions`) |
+| `miseFile` | `../mise.toml` | its `kubectl` (`check-versions`, if pinned) |
+| `chartsDir` | `src/charts` | the charts of the apps (`new`) |
+| `namespacesFile` | `src/config.ts` | its `NAMESPACES` object (`new`) |
+| `appRegistrations` | `APPS` of `src/main.ts` | where `new` adds an app (see [New app](#new-app)) |
 
 ```json
 { "cdk8s-gitops": { "crdSourceDir": "../cdk8s-dist/dev" } }
@@ -305,7 +373,7 @@ The paths are relative to the cdk8s project (the working directory of the comman
 
 Extracted from the cdk8s GitOps repositories of Vates, where the rest of the tooling still lives:
 
-- promotion of a commit to an environment (version tags), scaffolding of a new app (`add-chart`);
+- promotion of a commit to an environment (version tags);
 - `update-imports`: remove the generated files of an import that no longer exists;
 - a shared Renovate preset (charts.yaml, dashboards, rules, images of `versions.ts`), publication on tag.
 

@@ -42,6 +42,26 @@ export interface ProjectConfig {
   // The compiled module exporting ENVIRONMENTS (objects with a `name`): every app of
   // secretsDir is synthesized for each of them
   readonly environmentsModule: string;
+  // The versions set in code, outside charts.yaml (`export const`, each with the comment a
+  // custom manager of renovateFile reads): checked by check-versions, if it exists
+  readonly versionsFile: string;
+  readonly renovateFile: string;
+  // The tools of the repository: its kubectl must target k8sApiVersion (check-versions)
+  readonly miseFile: string;
+  // The charts of the apps, one file per app (`new`)
+  readonly chartsDir: string;
+  // The file of the NAMESPACES object, a key per app (`new`)
+  readonly namespacesFile: string;
+  // Where `new` adds an app (its CustomApp, its Flux Kustomization, ...)
+  readonly appRegistrations: readonly AppRegistration[];
+}
+
+// An entry `new` adds first in the array `array` of `file`: `entry` with {{name}} (the app),
+// {{className}} (its chart class, then imported in `file`) and {{namespaceKey}} replaced
+export interface AppRegistration {
+  readonly file: string;
+  readonly array: string;
+  readonly entry: string;
 }
 
 export const DEFAULT_CONFIG: ProjectConfig = {
@@ -57,7 +77,20 @@ export const DEFAULT_CONFIG: ProjectConfig = {
   encryptedSecretsDir: "secrets",
   secretsDistDir: "../cdk8s-secrets",
   compiledSecretsDir: "lib/secrets",
-  environmentsModule: "lib/environments.js"
+  environmentsModule: "lib/environments.js",
+  versionsFile: "src/versions.ts",
+  renovateFile: "../renovate.json",
+  miseFile: "../mise.toml",
+  chartsDir: "src/charts",
+  namespacesFile: "src/config.ts",
+  appRegistrations: [
+    {
+      file: "src/main.ts",
+      array: "APPS",
+      entry:
+        '{ dir: "{{name}}", name: "{{name}}", build: (app, name) => new {{className}}(app, name) }'
+    }
+  ]
 };
 
 // The configuration of the project in `dir`: the defaults, overridden by the `cdk8s-gitops`

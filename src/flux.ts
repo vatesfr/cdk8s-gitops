@@ -206,6 +206,27 @@ export const PRUNE_ANNOTATION = "kustomize.toolkit.fluxcd.io/prune";
 // cluster), so that a mistake in the code or a partial synth does not delete it. Deleting one
 // is then done by hand, after removing it from the code. Returns the annotated objects.
 export function disablePrune(scope: IConstruct, kinds: readonly ObjectKind[]): ApiObject[] {
+  return annotate(scope, kinds, PRUNE_ANNOTATION, "disabled");
+}
+
+// The annotation by which Flux deletes and recreates an object its apply cannot change (an
+// immutable field)
+export const FLUX_FORCE_ANNOTATION = "kustomize.toolkit.fluxcd.io/force";
+
+// Sets FLUX_FORCE_ANNOTATION ("enabled") on every Job of `scope` (an app, before its synth). A
+// Job is immutable: one changed by a new chart version (labels, image) fails the dry-run of
+// its Kustomization, which blocks every app depending on it. Returns the annotated Jobs.
+export function forceJobs(scope: IConstruct): ApiObject[] {
+  return annotate(scope, [{ group: "batch", kind: "Job" }], FLUX_FORCE_ANNOTATION, "enabled");
+}
+
+// Sets `key: value` on every object of `scope` of one of `kinds`, and returns them
+function annotate(
+  scope: IConstruct,
+  kinds: readonly ObjectKind[],
+  key: string,
+  value: string
+): ApiObject[] {
   const objects = scope.node
     .findAll()
     .filter(ApiObject.isApiObject)
@@ -214,7 +235,7 @@ export function disablePrune(scope: IConstruct, kinds: readonly ObjectKind[]): A
       return kinds.some((k) => k.group === group && k.kind === obj.kind);
     });
   for (const obj of objects) {
-    obj.metadata.addAnnotation(PRUNE_ANNOTATION, "disabled");
+    obj.metadata.addAnnotation(key, value);
   }
   return objects;
 }

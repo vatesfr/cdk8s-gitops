@@ -3,12 +3,14 @@ import * as os from "os";
 import * as path from "path";
 import { ApiObject, Testing } from "cdk8s";
 import {
+  FLUX_FORCE_ANNOTATION,
   FluxApp,
   FluxKustomizations,
   FluxKustomizationsProps,
   PRUNE_ANNOTATION,
   disablePrune,
-  fluxApps
+  fluxApps,
+  forceJobs
 } from "../src/flux";
 import { Chart } from "../src/wrapper";
 
@@ -228,5 +230,23 @@ describe("disablePrune", () => {
     cnpg.metadata.addAnnotation("a", "b");
     disablePrune(scope, [CNPG_CLUSTER]);
     expect(annotations(cnpg)).toEqual({ a: "b", [PRUNE_ANNOTATION]: "disabled" });
+  });
+});
+
+describe("forceJobs", () => {
+  test("the Jobs of every chart of the scope, recreated by Flux; nothing else", () => {
+    const scope = Testing.app();
+    const a = new Chart(scope, "a");
+    const b = new Chart(scope, "b");
+    const job = new ApiObject(a, "job", { apiVersion: "batch/v1", kind: "Job" });
+    const other = new ApiObject(b, "job", { apiVersion: "batch/v1", kind: "Job" });
+    const cron = new ApiObject(b, "cron", { apiVersion: "batch/v1", kind: "CronJob" });
+    // a custom resource named Job, of another group
+    const custom = new ApiObject(b, "custom", { apiVersion: "example.com/v1", kind: "Job" });
+
+    expect(forceJobs(scope)).toEqual([job, other]);
+    expect(job.toJson().metadata.annotations).toEqual({ [FLUX_FORCE_ANNOTATION]: "enabled" });
+    expect(cron.toJson().metadata.annotations).toBeUndefined();
+    expect(custom.toJson().metadata.annotations).toBeUndefined();
   });
 });

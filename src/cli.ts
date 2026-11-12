@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 import { checkImages } from "./check-images";
+import { checkVendor } from "./check-vendor";
+import { checkVersions } from "./check-versions";
 import { checkSynth, kubeconform, safeSynth } from "./checks";
 import { loadConfig, ProjectConfig } from "./config";
 import { updateImports } from "./imports";
+import { newApp } from "./new-app";
 import { checkSecrets, checkStagedSecrets, decryptSecrets, encryptSecrets } from "./secrets";
 import { vendor } from "./vendor";
 
@@ -18,6 +21,13 @@ const USAGE = `Usage: cdk8s-gitops <command>
   check-synth       fail if the synthesized manifests differ from a synth from scratch
   kubeconform       validate the synthesized manifests offline (needs kubeconform)
   check-images      fail if an image of the synthesized manifests is not in its registry
+  check-vendor      fail if the vendor directory or its module is not what charts.yaml
+                    declares (run \`vendor\`)
+  check-versions    fail if a version of the versions file is not updated by Renovate, or
+                    if kubectl (mise.toml) does not target the minor of k8sApiVersion
+  new <name> [--resource] [--chart <chart>]
+                    scaffold an app: its chart (the vendored Helm chart <name> or <chart>,
+                    else plain resources), its namespace, its registrations
   secrets encrypt [--prune]
                     encrypt the code of the secrets and the Secrets it synthesizes, with
                     sops (the project built first); --prune deletes the encrypted files
@@ -64,6 +74,16 @@ function secrets(config: ProjectConfig, args: string[]): number {
   }
 }
 
+// The errors of a check (exit 1), else `ok`
+function report(errors: string[], ok: string): number {
+  if (errors.length > 0) {
+    console.error(errors.map((e) => `ERROR: ${e}`).join("\n"));
+    return 1;
+  }
+  console.log(ok);
+  return 0;
+}
+
 async function main(argv: string[]): Promise<number> {
   const [command, ...args] = argv;
   const config = loadConfig();
@@ -96,6 +116,25 @@ async function main(argv: string[]): Promise<number> {
         return 1;
       }
       console.log(`Images OK: ${images.length} images exist in their registries`);
+      return 0;
+    }
+    case "check-vendor":
+      return report(checkVendor(config), "Vendor OK: what charts.yaml declares");
+    case "check-versions":
+      return report(checkVersions(config), "Versions OK");
+    case "new": {
+      const chart = args.indexOf("--chart");
+      // the argument that is neither a flag nor the value of --chart
+      const name = args.find((a, i) => !a.startsWith("--") && (chart < 0 || i !== chart + 1));
+      if (name === undefined || (chart >= 0 && args[chart + 1] === undefined)) {
+        console.error(USAGE);
+        return 1;
+      }
+      newApp(config, {
+        name,
+        chart: chart >= 0 ? args[chart + 1] : undefined,
+        resource: args.includes("--resource")
+      });
       return 0;
     }
     case "secrets":
