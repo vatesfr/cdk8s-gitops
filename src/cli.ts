@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { checkImages } from "./check-images";
-import { checkSynth, kubeconform } from "./checks";
+import { checkSynth, kubeconform, safeSynth } from "./checks";
 import { loadConfig, ProjectConfig } from "./config";
 import { updateImports } from "./imports";
 import { checkSecrets, checkStagedSecrets, decryptSecrets, encryptSecrets } from "./secrets";
@@ -13,6 +13,8 @@ const USAGE = `Usage: cdk8s-gitops <command>
                     the module of their paths and the types of the Helm values
   update-imports    write the imports of cdk8s.yaml (k8s, synthesized and vendored CRDs);
                     then run \`cdk8s import\`
+  synth [args]      run \`cdk8s synth [args]\`; if it fails, restore the synthesized
+                    manifests from git (no partial output left to commit)
   check-synth       fail if the synthesized manifests differ from a synth from scratch
   kubeconform       validate the synthesized manifests offline (needs kubeconform)
   check-images      fail if an image of the synthesized manifests is not in its registry
@@ -72,6 +74,8 @@ async function main(argv: string[]): Promise<number> {
     case "update-imports":
       updateImports(config);
       return 0;
+    case "synth":
+      return safeSynth(config, ["npx", "cdk8s", "synth", ...args]);
     case "check-synth": {
       const changes = checkSynth(config);
       if (changes.length > 0) {

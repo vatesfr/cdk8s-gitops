@@ -17,6 +17,7 @@ GitOps with [cdk8s](https://cdk8s.io): the Kubernetes manifests of a cluster are
 | `applyChartNamespace`, `helmObject` | the namespace `helm template` leaves out; patch an object of a chart, failing if a new chart version no longer renders it |
 | `cdk8s-gitops vendor` | download `charts.yaml` into `vendor/`, generate `src/config-vendor.ts` (one constant per source) and the types of the Helm values |
 | `cdk8s-gitops update-imports` | write the imports of `cdk8s.yaml`, then `cdk8s import` |
+| `cdk8s-gitops synth` | `cdk8s synth`; if it fails, the manifests are restored from git: an app that fails leaves no partial output to commit (`cdk8s synth` empties the directory first) |
 | `cdk8s-gitops check-synth` | fail if the committed manifests differ from a synth from scratch |
 | `cdk8s-gitops kubeconform` | validate the manifests offline: Kubernetes schemas, and for custom resources the schemas of the CRDs of the project (synthesized `<app>-crds/`, vendored `capi/` and `crds/`: the versions the cluster runs), else the [CRDs-catalog](https://github.com/datreeio/CRDs-catalog) |
 | `cdk8s-gitops check-images` | fail if an image of the manifests does not exist in its registry (`HEAD` of the manifest, nothing pulled): anonymously, or with the credentials of the Docker config for private images |
@@ -118,7 +119,7 @@ app.synth();
 {
   "scripts": {
     "build": "tsc",
-    "synth": "npm run build && cdk8s synth",
+    "synth": "npm run build && cdk8s-gitops synth",
     "vendor": "cdk8s-gitops vendor && prettier --write --log-level warn src/config-vendor.ts",
     "update-imports": "cdk8s-gitops update-imports && cdk8s import --check-upgrade=false"
   }
