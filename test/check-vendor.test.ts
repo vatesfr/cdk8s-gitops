@@ -111,6 +111,21 @@ export const NODES_DASHBOARD = "vendor/dashboards/nodes.json";
     ]);
   });
 
+  test("the types of an import no longer in cdk8s.yaml", () => {
+    expect(
+      check({
+        ...VENDORED,
+        "cdk8s.yaml": "importDirectory: imports\nimports:\n  - k8s@1.37.0\n",
+        "imports/k8s.ts": "x",
+        "imports/flux-helm.toolkit.fluxcd.io.ts": "x",
+        "imports/helm-values/cert-manager.ts": "x"
+      })
+    ).toEqual([
+      "imports/flux-helm.toolkit.fluxcd.io.ts: no import of cdk8s.yaml generates it " +
+        "(update-imports removes it)"
+    ]);
+  });
+
   test("a constant edited by hand, or left from a removed source", () => {
     const edited = VENDORED["src/config-vendor.ts"]
       .replace("nodes.json", "pods.json")

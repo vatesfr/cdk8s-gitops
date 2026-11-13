@@ -69,6 +69,34 @@ export function cdk8sImports(config: ProjectConfig): string[] {
   ];
 }
 
+// The files `cdk8s import` generates in importDirectory for an import: <alias>.ts (k8s) or
+// <alias>-<group>.ts, the alias being the name before `:=` (or `@`)
+function generatedBy(file: string, imports: readonly string[]): boolean {
+  return imports
+    .map((i) => i.split(":=")[0].split("@")[0])
+    .some((alias) => file === `${alias}.ts` || file.startsWith(`${alias}-`));
+}
+
+// The .ts files of the importDirectory of cdk8s.yaml that none of its imports generates any
+// more: the types of a CRD no longer rendered or vendored, which `cdk8s import` never deletes.
+// The subdirectories (helm-values/, ...) are not imports.
+export function staleImportFiles(config: ProjectConfig): string[] {
+  if (!fs.existsSync(config.cdk8sFile)) {
+    return [];
+  }
+  const cdk8s = parse(fs.readFileSync(config.cdk8sFile, "utf8")) ?? {};
+  const dir = path.join(path.dirname(config.cdk8sFile), cdk8s.importDirectory ?? "imports");
+  if (!fs.existsSync(dir)) {
+    return [];
+  }
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isFile() && e.name.endsWith(".ts"))
+    .filter((e) => !generatedBy(e.name, cdk8s.imports ?? []))
+    .map((e) => path.join(dir, e.name))
+    .sort();
+}
+
 export function updateImports(config: ProjectConfig): void {
   formatChartsYaml(config.chartsFile);
   const cdk8sFile = path.resolve(config.cdk8sFile);
@@ -78,4 +106,8 @@ export function updateImports(config: ProjectConfig): void {
   const cdk8s = parse(fs.readFileSync(cdk8sFile, "utf8")) ?? {};
   cdk8s.imports = cdk8sImports(config);
   fs.writeFileSync(cdk8sFile, stringify(cdk8s));
+  for (const file of staleImportFiles(config)) {
+    fs.rmSync(file);
+    console.log(`Removed ${file} (no import of ${config.cdk8sFile} generates it)`);
+  }
 }

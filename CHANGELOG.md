@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1
+
+- `vendor`: the files of a source removed from `charts.yaml` (`capiComponents`, `manifests`, `crdImports`, `dashboards`, `rules`) are deleted, and the directory of a section removed with it: they stayed, `check-vendor` failing until deleted by hand. `undeclaredUrlFiles`, `urlSourceKinds`
+- `update-imports`: the types of an import no longer in `cdk8s.yaml` (a CRD no longer rendered or vendored) are deleted from its import directory, which `cdk8s import` never does; `check-vendor` fails on the ones left. `staleImportFiles`
+
 ## 0.9.0
 
 - `cdk8s-gitops ci [--skip <step>,...]`: the checks of the project, the steps of `ciSteps` in order (a command of cdk8s-gitops, or `{ name, run }`: a shell command of the project), every one even after a failure, then a summary. One list for the CI and `mise ci`; a group of the log per step in GitHub or Gitea Actions. `runCi`, `resolveCiSteps`, `ciSummary`, `CI_COMMANDS`

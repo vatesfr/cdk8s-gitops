@@ -3,7 +3,13 @@ import * as os from "os";
 import * as path from "path";
 import { kubeMinorVersion } from "../src/charts-yaml";
 import { DEFAULT_CONFIG } from "../src/config";
-import { cdk8sImports, collectLocalCrds, collectVendoredCrds } from "../src/imports";
+import {
+  cdk8sImports,
+  collectLocalCrds,
+  collectVendoredCrds,
+  staleImportFiles,
+  updateImports
+} from "../src/imports";
 
 function tmpdir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "imports-test-"));
@@ -63,6 +69,61 @@ test("cdk8sImports: k8s at the version of charts.yaml first, then the CRDs", () 
     "k8s@1.37.0",
     `pools:=${path.join(dir, "vendor", "crds", "pools.yaml")}`
   ]);
+});
+
+describe("updateImports", () => {
+  // a project whose flux crdImport was removed from charts.yaml (its vendored file with it)
+  function project() {
+    const dir = tmpdir();
+    const write = (file: string, content: string) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), content);
+    };
+    write("charts.yaml", "k8sApiVersion: 1.37.0\n");
+    write("vendor/crds/pools.yaml", "x");
+    write(
+      "cdk8s.yaml",
+      "importDirectory: src/imports\nimports:\n  - k8s@1.37.0\n  - flux:=vendor/crds/flux.yaml\n"
+    );
+    for (const file of [
+      "k8s.ts",
+      "pools-example.com.ts",
+      "flux-helm.toolkit.fluxcd.io.ts",
+      "flux-source.toolkit.fluxcd.io.ts",
+      "helm-values/flux2.ts"
+    ]) {
+      write(`src/imports/${file}`, "x");
+    }
+    const config = {
+      ...DEFAULT_CONFIG,
+      chartsFile: path.join(dir, "charts.yaml"),
+      vendorDir: path.join(dir, "vendor"),
+      crdSourceDir: path.join(dir, "missing"),
+      cdk8sFile: path.join(dir, "cdk8s.yaml")
+    };
+    return { dir, config };
+  }
+
+  test("the types of a removed import deleted, the others and the subdirectories kept", () => {
+    const { dir, config } = project();
+    const imports = path.join(dir, "src", "imports");
+    // before: pools is not imported yet, flux still is
+    expect(staleImportFiles(config)).toEqual([path.join(imports, "pools-example.com.ts")]);
+
+    updateImports(config);
+    expect(fs.readdirSync(imports).sort()).toEqual([
+      "helm-values",
+      "k8s.ts",
+      "pools-example.com.ts"
+    ]);
+    expect(staleImportFiles(config)).toEqual([]);
+  });
+
+  test("staleImportFiles: nothing without cdk8s.yaml", () => {
+    expect(
+      staleImportFiles({ ...DEFAULT_CONFIG, cdk8sFile: path.join(tmpdir(), "cdk8s.yaml") })
+    ).toEqual([]);
+  });
 });
 
 describe("kubeMinorVersion", () => {
