@@ -75,6 +75,42 @@ export function vendorPaths(vendorDir: string) {
   };
 }
 
+// The sources vendored from a URL, each kind in its own directory of the vendor directory
+export function urlSourceKinds(
+  cfg: ChartsConfig,
+  vendorDir: string
+): [string, readonly UrlSource[] | undefined, (s: UrlSource) => string][] {
+  const paths = vendorPaths(vendorDir);
+  return [
+    ["capiComponents", cfg.capiComponents, paths.capiComponent],
+    ["manifests", cfg.manifests, paths.manifest],
+    ["crdImports", cfg.crdImports, paths.crdImport],
+    ["dashboards", cfg.dashboards, paths.dashboard],
+    ["rules", cfg.rules, paths.rules]
+  ];
+}
+
+// The files of those directories that charts.yaml no longer declares (a source removed, or
+// a whole section): `vendor` deletes them, `check-vendor` reports them
+export function undeclaredUrlFiles(
+  cfg: ChartsConfig,
+  vendorDir: string
+): { kind: string; file: string }[] {
+  const undeclared: { kind: string; file: string }[] = [];
+  for (const [kind, sources, file] of urlSourceKinds(cfg, vendorDir)) {
+    const expected = new Set(
+      (sources ?? []).flatMap((s) => [path.basename(file(s)), `${path.basename(file(s))}.source`])
+    );
+    const dir = path.dirname(file({ name: "x", url: "" }));
+    for (const entry of fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []) {
+      if (!expected.has(entry)) {
+        undeclared.push({ kind, file: path.join(dir, entry) });
+      }
+    }
+  }
+  return undeclared;
+}
+
 // The constants of vendorConfigFile: one per vendored source a chart uses
 export function vendoredSources(cfg: ChartsConfig, vendorDir: string): VendoredSource[] {
   const paths = vendorPaths(vendorDir);
@@ -287,6 +323,17 @@ export async function vendor(config: ProjectConfig, force = false): Promise<void
 
   for (const chart of cfg.helmCharts ?? []) {
     pruneOldHelmRevisions(chart, paths.helmChart(chart));
+  }
+  // a source removed from charts.yaml, and the directory of a section removed with it
+  for (const { file } of undeclaredUrlFiles(cfg, config.vendorDir)) {
+    fs.rmSync(file, { recursive: true, force: true });
+    console.log(`Removed ${file} (not in ${config.chartsFile})`);
+  }
+  for (const [, , file] of urlSourceKinds(cfg, config.vendorDir)) {
+    const dir = path.dirname(file({ name: "x", url: "" }));
+    if (fs.existsSync(dir) && fs.readdirSync(dir).length === 0) {
+      fs.rmdirSync(dir);
+    }
   }
 
   await generateHelmValuesTypes(

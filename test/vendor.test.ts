@@ -1,4 +1,18 @@
-import { needsDownload, toKey, vendorConfigModule, vendoredSources } from "../src/vendor";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import { DEFAULT_CONFIG } from "../src/config";
+import {
+  needsDownload,
+  toKey,
+  undeclaredUrlFiles,
+  vendor,
+  vendorConfigModule,
+  vendoredSources
+} from "../src/vendor";
+
+// json-schema-to-typescript (the types of the Helm values) does not load in Jest
+jest.mock("../src/helm-values-types", () => ({ generateHelmValuesTypes: jest.fn() }));
 
 describe("needsDownload", () => {
   const url = "https://example.com/v1/components.yaml";
@@ -46,6 +60,55 @@ describe("vendoredSources", () => {
       'export const VMAGENT_DASHBOARD = "vendor/dashboards/vmagent.json";',
       'export const VMAGENT_RULES = "vendor/rules/vmagent.yaml";',
       'export const VMAGENT_2_RULES = "vendor/rules/vmagent.yaml";'
+    ]);
+  });
+});
+
+describe("a source removed from charts.yaml", () => {
+  const URL = "https://example.com/v1/standard-install.yaml";
+  // gateway-api still declared; old, and the whole crdImports section, removed
+  function project() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-test-"));
+    const write = (file: string, content: string) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), content);
+    };
+    write("charts.yaml", `manifests:\n  - name: gateway-api\n    url: ${URL}\n`);
+    write("vendor/manifests/gateway-api.yaml", "kind: CustomResourceDefinition\n");
+    write("vendor/manifests/gateway-api.yaml.source", `${URL}\n`);
+    write("vendor/manifests/old.yaml", "kind: ConfigMap\n");
+    write("vendor/crds/flux.yaml", "kind: CustomResourceDefinition\n");
+    write("vendor/crds/flux.yaml.source", "https://example.com/install.yaml\n");
+    return {
+      dir,
+      config: {
+        ...DEFAULT_CONFIG,
+        chartsFile: path.join(dir, "charts.yaml"),
+        vendorDir: path.join(dir, "vendor"),
+        vendorConfigFile: path.join(dir, "src", "config-vendor.ts"),
+        helmValuesTypesDir: path.join(dir, "src", "imports", "helm-values")
+      }
+    };
+  }
+
+  test("undeclaredUrlFiles: its files, by kind", () => {
+    const { dir } = project();
+    const v = path.join(dir, "vendor");
+    expect(undeclaredUrlFiles({ manifests: [{ name: "gateway-api", url: URL }] }, v)).toEqual([
+      { kind: "manifests", file: path.join(v, "manifests", "old.yaml") },
+      { kind: "crdImports", file: path.join(v, "crds", "flux.yaml") },
+      { kind: "crdImports", file: path.join(v, "crds", "flux.yaml.source") }
+    ]);
+  });
+
+  test("vendor deletes them, and the directory of a removed section", async () => {
+    const { dir, config } = project();
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    await vendor(config);
+    expect(fs.readdirSync(path.join(dir, "vendor")).sort()).toEqual(["manifests"]);
+    expect(fs.readdirSync(path.join(dir, "vendor", "manifests")).sort()).toEqual([
+      "gateway-api.yaml",
+      "gateway-api.yaml.source"
     ]);
   });
 });

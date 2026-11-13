@@ -15,8 +15,8 @@ GitOps with [cdk8s](https://cdk8s.io): the Kubernetes manifests of a cluster are
 | `Helm<Values>` | `cdk8s.Helm` with typed values (`Helm<DeepPartial<Values>>`: only the overridden keys), the `--kube-version` of `charts.yaml` and the `--api-versions` of a real cluster (`HELM_API_VERSIONS`: `helm template` has no cluster to ask) |
 | `Chart`, `CustomApp` | stable object names, one file per object (`<Kind>.<name>.k8s.yaml`, `<Kind>.<namespace>.<name>` when two namespaces share a name), the CRDs of an app moved to `<app>-crds/` (applied first, never pruned) |
 | `applyChartNamespace`, `helmObject` | the namespace `helm template` leaves out; patch an object of a chart, failing if a new chart version no longer renders it |
-| `cdk8s-gitops vendor` | download `charts.yaml` into `vendor/`, generate `src/config-vendor.ts` (one constant per source) and the types of the Helm values |
-| `cdk8s-gitops update-imports` | write the imports of `cdk8s.yaml`, then `cdk8s import` |
+| `cdk8s-gitops vendor` | download `charts.yaml` into `vendor/`, generate `src/config-vendor.ts` (one constant per source) and the types of the Helm values; delete the old revisions and the files of a source removed from `charts.yaml` |
+| `cdk8s-gitops update-imports` | write the imports of `cdk8s.yaml`, then `cdk8s import`; delete the types of an import that no longer exists (`cdk8s import` never does) |
 | `cdk8s-gitops synth` | `cdk8s synth`; if it fails, the manifests are restored from git: an app that fails leaves no partial output to commit (`cdk8s synth` empties the directory first) |
 | `cdk8s-gitops check-synth` | fail if the committed manifests differ from a synth from scratch |
 | `cdk8s-gitops kubeconform` | validate the manifests offline: Kubernetes schemas, and for custom resources the schemas of the CRDs of the project (synthesized `<app>-crds/`, vendored `capi/` and `crds/`: the versions the cluster runs), else the [CRDs-catalog](https://github.com/datreeio/CRDs-catalog) |
@@ -151,7 +151,7 @@ After a change of `charts.yaml`: `npm run vendor && npm run synth && npm run upd
 
 What the synth cannot see, for the CI:
 
-- **`check-vendor`**: every source of `charts.yaml` is vendored at the declared version (the `version` of a chart's `Chart.yaml`, the URL recorded in `<file>.source`), with no other revision nor undeclared file left in `vendor/`, and `src/config-vendor.ts` has exactly the constants `vendor` generates. A revision bumped without `vendor` (a Renovate PR whose post-upgrade tasks did not run) would otherwise pass: the synth keeps using the old vendored chart.
+- **`check-vendor`**: every source of `charts.yaml` is vendored at the declared version (the `version` of a chart's `Chart.yaml`, the URL recorded in `<file>.source`), with no other revision nor undeclared file left in `vendor/`, `src/config-vendor.ts` has exactly the constants `vendor` generates, and the import directory of `cdk8s.yaml` has no types of an import it no longer lists. A revision bumped without `vendor` (a Renovate PR whose post-upgrade tasks did not run) would otherwise pass: the synth keeps using the old vendored chart.
 - **`check-versions`**: the versions set in code, outside `charts.yaml` (`versionsFile`, if it exists), are each an `export const` read by a custom manager of `renovate.json` (a package, a version and a datasource): a constant without its `renovate:` comment would silently stay on its version forever. The regexes are read from `renovate.json`, so this is what Renovate sees. And the `kubectl` of `mise.toml` (if pinned) targets the minor of `k8sApiVersion`, the single source of the Kubernetes version of the cluster.
 
 ```ts
@@ -423,8 +423,7 @@ The paths are relative to the cdk8s project (the working directory of the comman
 
 Extracted from the cdk8s GitOps repositories of Vates, where the rest of the tooling still lives:
 
-- promotion of a commit to an environment (version tags);
-- `update-imports`: remove the generated files of an import that no longer exists.
+- promotion of a commit to an environment (version tags).
 
 ## Development
 

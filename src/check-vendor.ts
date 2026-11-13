@@ -1,9 +1,10 @@
 import * as fs from "fs";
 import * as path from "path";
 import { parse } from "yaml";
-import { loadChartsYaml, UrlSource } from "./charts-yaml";
+import { loadChartsYaml } from "./charts-yaml";
 import { ProjectConfig } from "./config";
-import { vendoredSources, vendorPaths } from "./vendor";
+import { staleImportFiles } from "./imports";
+import { undeclaredUrlFiles, urlSourceKinds, vendoredSources, vendorPaths } from "./vendor";
 
 // The constants of a vendorConfigFile (`export const NAME = "path";`, wrapped or not by the
 // formatter of the project), by name
@@ -69,19 +70,10 @@ export function checkVendor(config: ProjectConfig): string[] {
 
   // the files vendored from a URL: the URL recorded next to each is the one declared now, and
   // their directory holds nothing else (a source removed from charts.yaml)
-  const urlSources: [string, UrlSource[] | undefined, (s: UrlSource) => string][] = [
-    ["capiComponents", cfg.capiComponents, paths.capiComponent],
-    ["manifests", cfg.manifests, paths.manifest],
-    ["crdImports", cfg.crdImports, paths.crdImport],
-    ["dashboards", cfg.dashboards, paths.dashboard],
-    ["rules", cfg.rules, paths.rules]
-  ];
-  for (const [kind, sources, file] of urlSources) {
-    const expected = new Set<string>();
+  const undeclared = undeclaredUrlFiles(cfg, config.vendorDir);
+  for (const [kind, sources, file] of urlSourceKinds(cfg, config.vendorDir)) {
     for (const source of sources ?? []) {
       const dest = file(source);
-      expected.add(path.basename(dest));
-      expected.add(`${path.basename(dest)}.source`);
       const recorded = fs.existsSync(`${dest}.source`)
         ? fs.readFileSync(`${dest}.source`, "utf8").trim()
         : undefined;
@@ -95,12 +87,16 @@ export function checkVendor(config: ProjectConfig): string[] {
         }
       }
     }
-    const dir = path.dirname(file({ name: "x", url: "" }));
-    for (const entry of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
-      if (!expected.has(entry)) {
-        errors.push(`${kind}: ${path.join(dir, entry)} is not in ${config.chartsFile}`);
-      }
+    for (const u of undeclared.filter((u) => u.kind === kind)) {
+      errors.push(`${kind}: ${u.file} is not in ${config.chartsFile}`);
     }
+  }
+
+  // the types of an import removed from cdk8s.yaml (a CRD no longer rendered or vendored)
+  for (const file of staleImportFiles(config)) {
+    errors.push(
+      `${file}: no import of ${config.cdk8sFile} generates it (update-imports removes it)`
+    );
   }
 
   // vendorConfigFile: exactly the constants `vendor` generates from charts.yaml
