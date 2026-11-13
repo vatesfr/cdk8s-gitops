@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.0
+
+- `cdk8s-gitops new <name> [--resource] [--chart <chart>]`: the scaffold of an app (the `add-chart` of the repositories), its chart (a vendored Helm chart, else a Deployment and a Service), its namespace and its registrations. Configuration: `chartsDir`, `namespacesFile`, `appRegistrations` (several arrays: the apps and their Flux Kustomizations). Fixed from `add-chart`:
+  - the values of a chart whose name has a digit followed by a letter typed by a name that did not exist (`VictoriaMetricsK8sStackValues` for `VictoriaMetricsK8SStackValues`): `valuesTypeName`, also used by `vendor`
+  - the namespace not added when its key was in another object of the file (`SECRETS`)
+  - an app registered in one array only: never deployed where the Flux apps are listed apart
+  - an import inserted inside the last import when it spans several lines
+  - a failure leaving the project half changed: every change is computed before any file is written
+  - plain resources: the port of the image (80, not 8080), a pinned image, no Ingress (an Ingress or an HTTPRoute, as the cluster exposes its apps)
+- `cdk8s-gitops check-vendor`: fail if the vendor directory or `src/config-vendor.ts` is not what `charts.yaml` declares (a revision bumped without `vendor`, an old revision or an undeclared file left). `checkVendor`, `vendorConstants`
+- `cdk8s-gitops check-versions`: fail if a version of `src/versions.ts` is not read by a custom manager of `renovate.json`, or if the `kubectl` of `mise.toml` does not target the minor of `k8sApiVersion`. Configuration: `versionsFile`, `renovateFile`, `miseFile`. `checkVersions`, `untrackedVersions`, `miseKubectlVersion`
+- `forceJobs(scope)`: `kustomize.toolkit.fluxcd.io/force: enabled` (`FLUX_FORCE_ANNOTATION`) on every Job, recreated by Flux when it changes (immutable)
+
 ## 0.7.0
 
 - `disablePrune(scope, kinds)`: `kustomize.toolkit.fluxcd.io/prune: disabled` on the objects of `kinds` (`ObjectKind`: API group and kind, any version), which Flux then never deletes, neither when they are removed from the code nor when their Kustomization is deleted: the databases, volumes and clusters of every app, whatever the `prune` of its Kustomization. `PRUNE_ANNOTATION`
