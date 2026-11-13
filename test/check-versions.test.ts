@@ -3,6 +3,7 @@ import * as os from "os";
 import * as path from "path";
 import { checkVersions, miseKubectlVersion, untrackedVersions } from "../src/check-versions";
 import { DEFAULT_CONFIG } from "../src/config";
+import { packageVersion } from "../src/renovate-preset";
 
 // the custom manager of the internal-it-kubernetes repositories
 const MANAGER = {
@@ -116,6 +117,24 @@ describe("checkVersions", () => {
     const config = project({ ...BASE, "cdk8s/src/versions.ts": 'export const X = "1";\n' });
     expect(checkVersions(config)).toEqual([
       "cdk8s/src/versions.ts: X: not updated by Renovate (no `renovate:` comment above it?)"
+    ]);
+  });
+
+  test("the managers of the preset of cdk8s-gitops, at the installed version", () => {
+    const ref = `local>vates/cdk8s-gitops:renovate-preset#v${packageVersion()}`;
+    expect(
+      checkVersions(project({ ...BASE, "renovate.json": JSON.stringify({ extends: [ref] }) }))
+    ).toEqual([]);
+
+    const old = project({
+      ...BASE,
+      "renovate.json": JSON.stringify({
+        extends: ["local>vates/cdk8s-gitops:renovate-preset#v0.1.0"]
+      })
+    });
+    expect(checkVersions(old)).toEqual([
+      `${old.renovateFile}: extends local>vates/cdk8s-gitops:renovate-preset#v0.1.0, ` +
+        `the installed @vates/cdk8s-gitops is ${packageVersion()}: #v${packageVersion()}`
     ]);
   });
 

@@ -23,12 +23,14 @@ GitOps with [cdk8s](https://cdk8s.io): the Kubernetes manifests of a cluster are
 | `cdk8s-gitops check-images` | fail if an image of the manifests does not exist in its registry (`HEAD` of the manifest, nothing pulled): anonymously, or with the credentials of the Docker config for private images |
 | `cdk8s-gitops check-vendor` | fail if `vendor/` or `src/config-vendor.ts` is not what `charts.yaml` declares: a revision bumped without `vendor` (see [Checks](#checks)) |
 | `cdk8s-gitops check-versions` | fail if a version of `src/versions.ts` is not updated by Renovate, or if kubectl (`mise.toml`) does not target the minor of `k8sApiVersion` (see [Checks](#checks)) |
+| `cdk8s-gitops ci` | run the checks of the project in order, all of them, then a summary: one list for the CI and the developers (see [CI](#ci)) |
 | `cdk8s-gitops new` | scaffold an app: its chart, its namespace, its registrations (see [New app](#new-app)) |
 | `cdk8s-gitops secrets` | `encrypt`, `decrypt` the code of the secrets with sops, `check` that nothing is committed in clear (see [Secrets](#secrets-sops)) |
 | `SharedSecret`, `RegistryPullSecret` | the same Secret in several namespaces; an image pull Secret (`dockerConfigJson`) |
 | `FluxKustomizations`, `fluxApps` | the Flux of an environment: its `GitRepository` and one `Kustomization` per app directory (see [Flux](#flux)) |
 | `disablePrune` | the objects of some kinds (databases, volumes, clusters) never deleted by Flux (see [Flux](#flux)) |
 | `forceJobs` | every Job recreated by Flux when it changes (immutable: see [Flux](#flux)) |
+| `renovate-preset.json` | the Renovate preset of a project: the sources of `charts.yaml` and the versions of `src/versions.ts`, regenerated in the PR (see [Renovate](#renovate)) |
 
 ## Installation
 
@@ -167,6 +169,31 @@ export const VICTORIA_LOGS_VERSION = "v1.53.0";
 }
 ```
 
+### CI
+
+`cdk8s-gitops ci` runs the steps of `ciSteps`, in order: every one, even after a failure (all the problems at once), then a summary; it fails if one failed. The CI runs it, and the developers before pushing: one list of checks instead of one per runner. In GitHub or Gitea Actions, each step is a group of the log. `--skip <step>[,<step>]` skips steps, e.g. `check-images` without the credentials of the private registry.
+
+A step is a command of `cdk8s-gitops` (`check-vendor`, `check-versions`, `check-synth`, `kubeconform`, `check-images`, `check-secrets`), or `{ "name", "run" }`, a shell command of the project. The default: Prettier on `src/` and `test/`, `npm run lint`, `npm test`, then the six commands. A project with a check of its own lists them all:
+
+```json
+{
+  "cdk8s-gitops": {
+    "ciSteps": [
+      { "name": "check-format", "run": "npx --no-install prettier --check \"src/**/*.ts\" \"test/**/*.ts\"" },
+      { "name": "lint", "run": "npm run lint" },
+      { "name": "test", "run": "npm test" },
+      "check-vendor",
+      "check-versions",
+      "check-synth",
+      "kubeconform",
+      "check-images",
+      { "name": "check-gateway-api", "run": "npm run build && node lib/tools/check-gateway-api.js" },
+      "check-secrets"
+    ]
+  }
+}
+```
+
 ### New app
 
 `cdk8s-gitops new <name> [--resource] [--chart <chart>]` scaffolds an app (kebab-case `<name>`):
@@ -263,6 +290,28 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)/cdk8s"
 exec npx cdk8s-gitops secrets check --staged
 ```
+
+## Renovate
+
+`renovate-preset.json`, published with the package, is the Renovate configuration of a repository with the project in `cdk8s/`:
+
+- a custom manager per section of `charts.yaml` (`helmCharts` from an HTTP repository or an OCI registry, `gitRepositories`, `capiComponents`, `manifests` of GitHub releases, `dashboards` by tag or commit, `rules`), each source in its section only, with its `depType` (labels, commit topic), and the versions of `src/versions.ts` (`// renovate:` comment, see [Checks](#checks));
+- a bump in `cdk8s/` regenerates the output in its PR (`mise run install`, `mise run regenerate`: vendor, synth, imports), committed with it; the CI (`check-vendor`, `check-synth`) fails otherwise;
+- commit scopes (`k8s` for what runs in the cluster, `cdk8s`, `tools`, `ci`), `kubectl` on the minor of `k8sApiVersion`, the TypeScript tooling (`node` on its LTS, TypeScript 6, jest grouped, dev tooling grouped).
+
+A repository extends it at the tag of the installed version, read by Renovate from the git repository of the package:
+
+```json
+{
+  "extends": ["config:recommended", "local>vates/cdk8s-gitops:renovate-preset#v0.9.0"],
+  "customManagers": [],
+  "packageRules": []
+}
+```
+
+- Its own managers and rules come after the ones of the preset: a rule of the repository overrides a rule of the preset.
+- The tag is bumped with the package, in the same PR: the preset has a manager of it (same dependency, `@vates/cdk8s-gitops`). `check-versions` fails if it is not the installed version, and reads the custom managers of the installed preset.
+- Renovate needs to read the repository of the package (its token), the npm registry of the package (a `hostRules` entry of `npm` type), and to run the post-upgrade commands (`allowedCommands`: `^mise trust$`, `^mise run install$`, `^mise run regenerate$`).
 
 ## Flux
 
@@ -364,6 +413,7 @@ The paths are relative to the cdk8s project (the working directory of the comman
 | `chartsDir` | `src/charts` | the charts of the apps (`new`) |
 | `namespacesFile` | `src/config.ts` | its `NAMESPACES` object (`new`) |
 | `appRegistrations` | `APPS` of `src/main.ts` | where `new` adds an app (see [New app](#new-app)) |
+| `ciSteps` | format, lint, test, the checks | the steps of `ci` (see [CI](#ci)) |
 
 ```json
 { "cdk8s-gitops": { "crdSourceDir": "../cdk8s-dist/dev" } }
@@ -374,8 +424,7 @@ The paths are relative to the cdk8s project (the working directory of the comman
 Extracted from the cdk8s GitOps repositories of Vates, where the rest of the tooling still lives:
 
 - promotion of a commit to an environment (version tags);
-- `update-imports`: remove the generated files of an import that no longer exists;
-- a shared Renovate preset (charts.yaml, dashboards, rules, images of `versions.ts`), publication on tag.
+- `update-imports`: remove the generated files of an import that no longer exists.
 
 ## Development
 
