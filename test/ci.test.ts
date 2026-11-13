@@ -17,13 +17,20 @@ describe("runCi", () => {
     ...DEFAULT_CONFIG,
     ciSteps: [{ name: "lint", run: "npm run lint" }, "check-vendor", "check-images"]
   };
+  // the output outside Actions by default, even when the tests run in a CI (which sets it)
+  const actions = process.env.GITHUB_ACTIONS;
   let log: jest.SpyInstance;
   beforeEach(() => {
+    delete process.env.GITHUB_ACTIONS;
     log = jest.spyOn(console, "log").mockImplementation(() => {});
   });
   afterEach(() => {
     log.mockRestore();
-    delete process.env.GITHUB_ACTIONS;
+    if (actions === undefined) {
+      delete process.env.GITHUB_ACTIONS;
+    } else {
+      process.env.GITHUB_ACTIONS = actions;
+    }
   });
 
   test("every step, in order, even after a failure", () => {
