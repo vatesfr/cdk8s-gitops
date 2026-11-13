@@ -1,0 +1,106 @@
+import { spawnSync } from "child_process";
+import * as path from "path";
+import { CiStep, ProjectConfig } from "./config";
+
+// `cdk8s-gitops ci [--skip <step>,...]`: the checks of the project, the steps of ciSteps in
+// order, as the CI runs them and `mise ci` locally (one list, not one per runner). Every step
+// runs, even after a failure (all the problems at once), then a summary.
+
+// The commands of cdk8s-gitops a step may name, and their arguments
+export const CI_COMMANDS: Readonly<Record<string, readonly string[]>> = {
+  "check-vendor": ["check-vendor"],
+  "check-versions": ["check-versions"],
+  "check-synth": ["check-synth"],
+  kubeconform: ["kubeconform"],
+  "check-images": ["check-images"],
+  "check-secrets": ["secrets", "check"]
+};
+
+export interface ResolvedCiStep {
+  readonly name: string;
+  // a command of cdk8s-gitops (its arguments), else a shell command
+  readonly cdk8sGitops?: readonly string[];
+  readonly run?: string;
+}
+
+// The steps of ciSteps, checked: a known command, a name used once
+export function resolveCiSteps(steps: readonly CiStep[]): ResolvedCiStep[] {
+  const resolved = steps.map((step): ResolvedCiStep => {
+    if (typeof step !== "string") {
+      return { name: step.name, run: step.run };
+    }
+    const args = CI_COMMANDS[step];
+    if (args === undefined) {
+      throw new Error(
+        `ciSteps: unknown command "${step}" (${Object.keys(CI_COMMANDS).join(", ")}, ` +
+          "or { name, run } for a command of the project)"
+      );
+    }
+    return { name: step, cdk8sGitops: args };
+  });
+  const names = resolved.map((s) => s.name);
+  const twice = names.filter((n, i) => names.indexOf(n) !== i);
+  if (twice.length > 0) {
+    throw new Error(`ciSteps: step "${twice[0]}" twice`);
+  }
+  return resolved;
+}
+
+// Runs a step, its output as is: its exit code
+function runStep(step: ResolvedCiStep): number {
+  const result = step.cdk8sGitops
+    ? spawnSync(process.execPath, [path.join(__dirname, "cli.js"), ...step.cdk8sGitops], {
+        stdio: "inherit"
+      })
+    : spawnSync(step.run!, { shell: true, stdio: "inherit" });
+  return result.status ?? 1;
+}
+
+export interface CiResult {
+  readonly passed: string[];
+  readonly failed: string[];
+  readonly skipped: string[];
+}
+
+// Runs the steps of ciSteps but `skip`; in GitHub or Gitea Actions, each in a group of the log
+export function runCi(
+  config: ProjectConfig,
+  skip: readonly string[] = [],
+  run: (step: ResolvedCiStep) => number = runStep
+): CiResult {
+  const steps = resolveCiSteps(config.ciSteps);
+  const unknown = skip.filter((s) => !steps.some((step) => step.name === s));
+  if (unknown.length > 0) {
+    throw new Error(
+      `--skip: no step ${unknown.join(", ")} (${steps.map((s) => s.name).join(", ")})`
+    );
+  }
+  const actions = process.env.GITHUB_ACTIONS === "true";
+  const result: CiResult = { passed: [], failed: [], skipped: [] };
+  for (const step of steps) {
+    if (skip.includes(step.name)) {
+      result.skipped.push(step.name);
+      continue;
+    }
+    const command = step.run ?? `cdk8s-gitops ${step.cdk8sGitops!.join(" ")}`;
+    console.log(actions ? `::group::${step.name}` : `\n=== ${step.name}: ${command}`);
+    const status = run(step);
+    if (actions) {
+      console.log("::endgroup::");
+    }
+    (status === 0 ? result.passed : result.failed).push(step.name);
+  }
+  return result;
+}
+
+// The summary of a run, and whether it passed
+export function ciSummary(result: CiResult): { ok: boolean; message: string } {
+  const skipped = result.skipped.length > 0 ? `, skipped: ${result.skipped.join(", ")}` : "";
+  if (result.failed.length > 0) {
+    return {
+      ok: false,
+      message: `ERROR: CI failed: ${result.failed.join(", ")} (${result.passed.length} passed${skipped})`
+    };
+  }
+  return { ok: true, message: `CI OK: ${result.passed.length} steps${skipped}` };
+}

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- `cdk8s-gitops ci [--skip <step>,...]`: the checks of the project, the steps of `ciSteps` in order (a command of cdk8s-gitops, or `{ name, run }`: a shell command of the project), every one even after a failure, then a summary. One list for the CI and `mise ci`; a group of the log per step in GitHub or Gitea Actions. `runCi`, `resolveCiSteps`, `ciSummary`, `CI_COMMANDS`
+- `renovate-preset.json`, published with the package: the Renovate configuration of a project (`extends: ["local>vates/cdk8s-gitops:renovate-preset#v<version>"]`): a custom manager per section of `charts.yaml` (each source read in its section only, with its `depType`), the versions of `src/versions.ts`, the output regenerated in the PR, commit scopes, kubectl patches only, the TypeScript tooling. The tag of the preset is bumped with the package, in the same PR
+- `check-versions`: the tag of the preset that `renovate.json` extends is the installed version, and the custom managers of the installed preset are checked with the ones of `renovate.json`. `presetReference`, `withPreset`, `RENOVATE_PRESET_FILE`
+
 ## 0.8.0
 
 - `cdk8s-gitops new <name> [--resource] [--chart <chart>]`: the scaffold of an app (the `add-chart` of the repositories), its chart (a vendored Helm chart, else a Deployment and a Service), its namespace and its registrations. Configuration: `chartsDir`, `namespacesFile`, `appRegistrations` (several arrays: the apps and their Flux Kustomizations). Fixed from `add-chart`:

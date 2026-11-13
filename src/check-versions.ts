@@ -2,6 +2,12 @@ import * as fs from "fs";
 import * as path from "path";
 import { kubeMinorVersion, loadChartsYaml } from "./charts-yaml";
 import { ProjectConfig } from "./config";
+import {
+  packageVersion,
+  presetReference,
+  RENOVATE_PRESET_FILE,
+  withPreset
+} from "./renovate-preset";
 
 // A custom manager of renovate.json (only the fields read here)
 interface CustomManager {
@@ -72,14 +78,32 @@ export function miseKubectlVersion(content: string): string | undefined {
 }
 
 // The errors of the versions of the project:
+// - renovateFile: the preset of cdk8s-gitops it extends (if it does) is at the installed
+//   version, whose custom managers are the ones checked;
 // - versionsFile (if it exists): every version is updated by Renovate (renovateFile);
 // - miseFile (if it pins kubectl): kubectl targets the minor of k8sApiVersion (charts.yaml),
 //   the single source of the Kubernetes version of the cluster (types, Helm, kubeconform).
 export function checkVersions(config: ProjectConfig): string[] {
   const errors: string[] = [];
 
+  let renovate: unknown = undefined;
+  if (fs.existsSync(config.renovateFile)) {
+    renovate = JSON.parse(fs.readFileSync(config.renovateFile, "utf8"));
+    const preset = presetReference(renovate);
+    if (preset !== undefined) {
+      const installed = packageVersion();
+      if (preset.version !== installed) {
+        errors.push(
+          `${config.renovateFile}: extends ${preset.ref}, the installed @vates/cdk8s-gitops ` +
+            `is ${installed}: #v${installed}`
+        );
+      }
+      renovate = withPreset(renovate, JSON.parse(fs.readFileSync(RENOVATE_PRESET_FILE, "utf8")));
+    }
+  }
+
   if (fs.existsSync(config.versionsFile)) {
-    if (!fs.existsSync(config.renovateFile)) {
+    if (renovate === undefined) {
       errors.push(`${config.versionsFile}: ${config.renovateFile} not found`);
     } else {
       // the path Renovate sees: relative to the repository, where renovate.json is
@@ -90,7 +114,6 @@ export function checkVersions(config: ProjectConfig): string[] {
         )
         .split(path.sep)
         .join("/");
-      const renovate = JSON.parse(fs.readFileSync(config.renovateFile, "utf8"));
       const content = fs.readFileSync(config.versionsFile, "utf8");
       errors.push(...untrackedVersions(content, renovate, file).map((e) => `${file}: ${e}`));
     }

@@ -3,6 +3,7 @@ import { checkImages } from "./check-images";
 import { checkVendor } from "./check-vendor";
 import { checkVersions } from "./check-versions";
 import { checkSynth, kubeconform, safeSynth } from "./checks";
+import { ciSummary, runCi } from "./ci";
 import { loadConfig, ProjectConfig } from "./config";
 import { updateImports } from "./imports";
 import { newApp } from "./new-app";
@@ -25,6 +26,9 @@ const USAGE = `Usage: cdk8s-gitops <command>
                     declares (run \`vendor\`)
   check-versions    fail if a version of the versions file is not updated by Renovate, or
                     if kubectl (mise.toml) does not target the minor of k8sApiVersion
+  ci [--skip <step>[,<step>]]
+                    run the steps of ciSteps (format, lint, test, the checks above,
+                    secrets), every one, then fail if one failed
   new <name> [--resource] [--chart <chart>]
                     scaffold an app: its chart (the vendored Helm chart <name> or <chart>,
                     else plain resources), its namespace, its registrations
@@ -122,6 +126,16 @@ async function main(argv: string[]): Promise<number> {
       return report(checkVendor(config), "Vendor OK: what charts.yaml declares");
     case "check-versions":
       return report(checkVersions(config), "Versions OK");
+    case "ci": {
+      const skip = args.flatMap((a, i) => (args[i - 1] === "--skip" ? a.split(",") : []));
+      if (args.some((a, i) => a !== "--skip" && args[i - 1] !== "--skip")) {
+        console.error(USAGE);
+        return 1;
+      }
+      const { ok, message } = ciSummary(runCi(config, skip));
+      (ok ? console.log : console.error)(`\n${message}`);
+      return ok ? 0 : 1;
+    }
     case "new": {
       const chart = args.indexOf("--chart");
       // the argument that is neither a flag nor the value of --chart

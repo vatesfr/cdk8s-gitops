@@ -54,7 +54,13 @@ export interface ProjectConfig {
   readonly namespacesFile: string;
   // Where `new` adds an app (its CustomApp, its Flux Kustomization, ...)
   readonly appRegistrations: readonly AppRegistration[];
+  // The steps of `ci`, in order
+  readonly ciSteps: readonly CiStep[];
 }
+
+// A step of `ci`: a command of cdk8s-gitops (CI_COMMANDS: check-vendor, check-secrets, ...),
+// or a shell command of the project
+export type CiStep = string | { readonly name: string; readonly run: string };
 
 // An entry `new` adds first in the array `array` of `file`: `entry` with {{name}} (the app),
 // {{className}} (its chart class, then imported in `file`) and {{namespaceKey}} replaced
@@ -90,6 +96,17 @@ export const DEFAULT_CONFIG: ProjectConfig = {
       entry:
         '{ dir: "{{name}}", name: "{{name}}", build: (app, name) => new {{className}}(app, name) }'
     }
+  ],
+  ciSteps: [
+    { name: "check-format", run: 'npx --no-install prettier --check "src/**/*.ts" "test/**/*.ts"' },
+    { name: "lint", run: "npm run lint" },
+    { name: "test", run: "npm test" },
+    "check-vendor",
+    "check-versions",
+    "check-synth",
+    "kubeconform",
+    "check-images",
+    "check-secrets"
   ]
 };
 
