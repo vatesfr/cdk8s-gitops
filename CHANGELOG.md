@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.0
+
+- `podSecurityLabels(enforce, target)`: the Pod Security labels of a namespace, `target` reported (`warn`, `audit`) before being enforced. `podSecurityProblems(objects, { defaultLevel, exemptNamespaces })`: the pods of the manifests breaking the `baseline` or `restricted` level of their namespace (the strictest of its labels), for a test of the project; `readManifests(dir)`. README: moving a namespace to a stricter level (dry-run, warn, enforce)
+
 ## 0.12.0
 
 - `renovate-preset.json`: a version is proposed once it is 3 days old (`minimumReleaseAge`), a compromised release being usually withdrawn within days; not delayed: `@vates/cdk8s-gitops` and the images of `git.vates.tech`, and what has no release date (`timestamp-optional`: the images and OCI charts outside Docker Hub, the dashboards pinned to a commit, held forever otherwise). `osvVulnerabilityAlerts`: a `[SECURITY]` PR right away for a vulnerable package. README: what to check before forcing a critical fix
