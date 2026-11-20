@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.0
+
+- `fluxStateMetricsValues(resources)`: the values of the kube-state-metrics chart adding `gotk_resource_info` (`FLUX_STATE_METRIC`: the Ready condition, its reason and `spec.suspend` of each Flux resource), for the alerts of a deployment that fails. `FLUX_RESOURCES`: the kinds of Flux at the storage versions of their CRDs; `fluxResourceProblems(resources, crds)` checks them with the CRDs of a project. From internal-it-kubernetes-2
+
 ## 0.10.0
 
 - `FluxKustomizations`: the root Kustomization and its GitRepository are never pruned (`kustomize.toolkit.fluxcd.io/prune: disabled`), and the root orphans its inventory when deleted (`deletionPolicy: Orphan`). A commit removing them made the root delete itself and every app; a `kubectl delete` of the root deleted every Kustomization and their resources (the GitOps meltdown of KubeCon: 39 clusters). The Kustomizations of the apps are unchanged. The synth of a project changes: these three lines of its root. README: the recovery procedure
