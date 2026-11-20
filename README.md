@@ -298,6 +298,14 @@ exec npx cdk8s-gitops secrets check --staged
 - a custom manager per section of `charts.yaml` (`helmCharts` from an HTTP repository or an OCI registry, `gitRepositories`, `capiComponents`, `manifests` of GitHub releases, `dashboards` by tag or commit, `rules`), each source in its section only, with its `depType` (labels, commit topic), and the versions of `src/versions.ts` (`// renovate:` comment, see [Checks](#checks));
 - a bump in `cdk8s/` regenerates the output in its PR (`mise run install`, `mise run regenerate`: vendor, synth, imports), committed with it; the CI (`check-vendor`, `check-synth`) fails otherwise;
 - commit scopes (`k8s` for what runs in the cluster, `cdk8s`, `tools`, `ci`), `kubectl` on the minor of `k8sApiVersion`, the TypeScript tooling (`node` on its LTS, TypeScript 6, jest grouped, dev tooling grouped).
+- a version is proposed once it is 3 days old (`minimumReleaseAge`): a compromised release (a hijacked account, tag or registry) is usually found and withdrawn within days; `osvVulnerabilityAlerts`: a `[SECURITY]` PR right away for a vulnerable package (see below).
+
+**Release age.** Until it is 3 days old, an update waits under "Pending Status Checks" of the Dependency Dashboard. Not delayed:
+
+- ours: `@vates/cdk8s-gitops` and the images of `git.vates.tech`;
+- what has no release date (`minimumReleaseAgeBehaviour: timestamp-optional`, held forever otherwise): the images and OCI Helm charts outside Docker Hub (ghcr.io, quay.io, git.vates.tech… give none), the dashboards pinned to a commit (`git-refs`). Renovate warns about them in the Dependency Dashboard. The HTTP Helm repositories (`created` of their index), GitHub, npm and Docker Hub have one.
+
+The vulnerability alerts (OSV database) cover the packages (npm…), not the images nor the charts. A critical fix needed now: tick it in the Dependency Dashboard, or bump it by hand (`charts.yaml`, `mise run regenerate`). The urgency is also what an attacker relies on: first check that the advisory comes from the project itself, that the release is published as usual (same repository and maintainers, signed tag if they sign) and that its diff is the announced fix.
 
 A repository extends it at the tag of the installed version, read by Renovate from the git repository of the package:
 
