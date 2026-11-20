@@ -371,6 +371,18 @@ A `dependsOn` not in the list fails the synth. Defaults: namespace `flux-system`
 6. Resume the root first, then the apps one by one, their dependencies first, each one Ready before the next. An app whose inventory is doubtful: `prune: false` until it is Ready.
 7. Recover the data from the lowest layer that kept it: the objects of `disablePrune`, the volumes (a `Retain` StorageClass), then the backups.
 
+**Alerting on Flux**: its controllers have no metric of the Ready condition anymore; Flux documents kube-state-metrics instead. `fluxStateMetricsValues(resources)` are the values of the kube-state-metrics chart (e.g. the `kube-state-metrics` key of `victoria-metrics-k8s-stack`) adding `gotk_resource_info{customresource_kind, namespace, name, ready, reason, suspended}`, one series per resource of the kinds given, with the RBAC to list and watch them. `FLUX_RESOURCES` has the kinds of Flux at the storage versions of their CRDs; `fluxResourceProblems(resources, crds)` checks them with the CRDs of the project (a Flux upgrade moving to a new storage version would silently lose the metrics: put it in a test).
+
+```ts
+import { FLUX_RESOURCES, fluxStateMetricsValues } from "@vates/cdk8s-gitops";
+
+const { Kustomization, GitRepository, HelmRelease } = FLUX_RESOURCES;
+// values of victoria-metrics-k8s-stack
+"kube-state-metrics": fluxStateMetricsValues([Kustomization, GitRepository, HelmRelease])
+```
+
+Then alert on it, e.g. `gotk_resource_info{ready!="True", reason!="DependencyNotReady", suspended!="true"}` for 20m (a deployment failing), `gotk_resource_info{suspended="true"}` for a day (a `flux suspend` left behind).
+
 **Objects Flux never deletes**: `prune: false` on an app keeps everything of its directory; `disablePrune` keeps the objects of some kinds in every app, whatever the `prune` of their Kustomization: what holds data or whose deletion cascades (a database, a volume, a cluster). It sets `kustomize.toolkit.fluxcd.io/prune: disabled` on them, so neither a mistake in the code nor the deletion of their Kustomization deletes them; deleting one is done by hand, after removing it from the code. A kind is a group (`""` for the core group) and a kind, any version:
 
 ```ts

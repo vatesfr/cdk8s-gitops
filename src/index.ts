@@ -7,6 +7,7 @@ export * from "./ci";
 export * from "./config";
 export * from "./crd-schemas";
 export * from "./flux";
+export * from "./flux-state-metrics";
 export * from "./helm-values-types";
 export * from "./imports";
 export * from "./new-app";
