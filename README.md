@@ -324,7 +324,7 @@ secrets       the sops-encrypted Secrets, decrypted              after namespace
 <dir>         an app                                             after namespaces, its CRDs, its dependsOn
 ```
 
-Each waits for its resources to be ready (`wait: true`): an app starts once what it depends on works (a webhook answers, a CRD exists). A missing sops Secret blocks `secrets` and the apps depending on it, not the whole cluster. The root is pruned: an app removed from the list is deleted, except what is never pruned (CRDs, apps with `prune: false`).
+Each waits for its resources to be ready (`wait: true`): an app starts once what it depends on works (a webhook answers, a CRD exists). A missing sops Secret blocks `secrets` and the apps depending on it, not the whole cluster. The root is pruned: an app removed from the list is deleted, except what is never pruned (CRDs, apps with `prune: false`). The root and its GitRepository are themselves never pruned (`kustomize.toolkit.fluxcd.io/prune: disabled`): a commit removing them would make the root delete itself and every app. Deleted by hand (`kubectl delete`, a mistake), the root orphans its inventory (`deletionPolicy: Orphan`): the apps stay in place and keep reconciling, applying the directory of `fluxDir` again takes them back. Only the root: deleting the Kustomization of an app still deletes its resources.
 
 ```ts
 import { CustomApp, FluxKustomizations, fluxApps } from "@vates/cdk8s-gitops";
@@ -349,7 +349,7 @@ new FluxKustomizations(app, "flux", {
 app.synth();
 ```
 
-**A repository bootstrapped by `flux bootstrap`** already has its GitRepository and its root Kustomization (`flux-system`, often path `./`): `existingSource` uses them, no GitRepository nor root is generated (`name`, `url`, `ref`, `secretRef` and `fluxDir` are then not given). The bootstrap Kustomization must apply the directory of this chart; with path `./`, a `kustomization.yaml` in the parent of the synthesized apps listing only the files of this chart keeps it from applying the apps themselves (Flux applies the `kustomization.yaml` of a directory instead of its files).
+**A repository bootstrapped by `flux bootstrap`** already has its GitRepository and its root Kustomization (`flux-system`, often path `./`): `existingSource` uses them, no GitRepository nor root is generated (`name`, `url`, `ref`, `secretRef` and `fluxDir` are then not given). That root is not generated, hence not protected as above: give it `deletionPolicy: Orphan` yourself (a patch of `flux bootstrap`). The bootstrap Kustomization must apply the directory of this chart; with path `./`, a `kustomization.yaml` in the parent of the synthesized apps listing only the files of this chart keeps it from applying the apps themselves (Flux applies the `kustomization.yaml` of a directory instead of its files).
 
 ```ts
 new FluxKustomizations(app, "flux", {
@@ -360,6 +360,16 @@ new FluxKustomizations(app, "flux", {
 ```
 
 A `dependsOn` not in the list fails the synth. Defaults: namespace `flux-system`, `namespacesDir` `namespaces`, `sopsSecret` `sops-age` (the age private key of the cluster), timeout `5m0s`. Bootstrapping a cluster: install Flux, create the Secrets of `secretRef` and `sopsSecret`, apply the directory of `fluxDir` once.
+
+**Recovery** from a bad state (a deleted Kustomization, a commit deleting too much, Flux gone) without replaying it: Flux applies a wrong desired state as faithfully as a right one, and a Kustomization left with a `deletionTimestamp` resumes its deletion (its inventory, as its `deletionPolicy` says) as soon as kustomize-controller is back. In this order:
+
+1. Freeze: `flux suspend kustomization --all -n <namespace>` (it only patches `spec.suspend`: it works with the controllers down, before bringing them back).
+2. Look for the deletion intents: `kubectl get kustomizations,helmreleases -A -o custom-columns=NAME:.metadata.name,DELETING:.metadata.deletionTimestamp`. A Kustomization being deleted cannot be saved: read its inventory (`.status.inventory`) and annotate what must stay `kustomize.toolkit.fluxcd.io/prune=disabled` before the controller comes back.
+3. Fix the desired state in git first, and check that the synthesized directory holds everything that must exist.
+4. Bring Flux back if needed, from that checkout: its CRDs and controllers (`kubectl apply --server-side`), the Secrets of `secretRef` and `sopsSecret` (not in git), then the directory of `fluxDir`, its Kustomizations suspended again right after.
+5. Diff before applying: `flux diff kustomization <dir> --path <distPath>/<dir>`.
+6. Resume the root first, then the apps one by one, their dependencies first, each one Ready before the next. An app whose inventory is doubtful: `prune: false` until it is Ready.
+7. Recover the data from the lowest layer that kept it: the objects of `disablePrune`, the volumes (a `Retain` StorageClass), then the backups.
 
 **Objects Flux never deletes**: `prune: false` on an app keeps everything of its directory; `disablePrune` keeps the objects of some kinds in every app, whatever the `prune` of their Kustomization: what holds data or whose deletion cascades (a database, a volume, a cluster). It sets `kustomize.toolkit.fluxcd.io/prune: disabled` on them, so neither a mistake in the code nor the deletion of their Kustomization deletes them; deleting one is done by hand, after removing it from the code. A kind is a group (`""` for the core group) and a kind, any version:
 

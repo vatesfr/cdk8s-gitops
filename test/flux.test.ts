@@ -52,7 +52,11 @@ describe("FluxKustomizations", () => {
     expect(repo).toEqual({
       apiVersion: "source.toolkit.fluxcd.io/v1",
       kind: "GitRepository",
-      metadata: { name: "fluxcd-config", namespace: "flux-system" },
+      metadata: {
+        name: "fluxcd-config",
+        namespace: "flux-system",
+        annotations: { [PRUNE_ANNOTATION]: "disabled" }
+      },
       spec: {
         interval: "1m0s",
         ref: { branch: "main" },
@@ -68,8 +72,24 @@ describe("FluxKustomizations", () => {
       interval: "30m0s",
       path: "./cdk8s-dist/prod/fluxcd-git",
       prune: true,
+      deletionPolicy: "Orphan",
       sourceRef: { kind: "GitRepository", name: "fluxcd-config" }
     });
+  });
+
+  // A commit removing them would make the root delete itself and every app
+  test.each(["GitRepository", "Kustomization"])("root: its %s is never pruned", (kind) => {
+    const root = synth([app("namespaces")]).find(
+      (o) => o.kind === kind && o.metadata.name === "fluxcd-config"
+    );
+    expect(root?.metadata.annotations).toEqual({ [PRUNE_ANNOTATION]: "disabled" });
+  });
+
+  // Deleting the root by hand must not delete the apps; deleting an app, its resources
+  test("only the root orphans its inventory when deleted", () => {
+    for (const [name, spec] of k) {
+      expect(spec.deletionPolicy).toBe(name === "fluxcd-config" ? "Orphan" : undefined);
+    }
   });
 
   test("an app waits for the namespaces, its CRDs and its dependsOn", () => {
