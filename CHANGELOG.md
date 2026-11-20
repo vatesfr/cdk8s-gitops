@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0
+
+- `FluxKustomizations`: the root Kustomization and its GitRepository are never pruned (`kustomize.toolkit.fluxcd.io/prune: disabled`), and the root orphans its inventory when deleted (`deletionPolicy: Orphan`). A commit removing them made the root delete itself and every app; a `kubectl delete` of the root deleted every Kustomization and their resources (the GitOps meltdown of KubeCon: 39 clusters). The Kustomizations of the apps are unchanged. The synth of a project changes: these three lines of its root. README: the recovery procedure
+
 ## 0.9.1
 
 - `vendor`: the files of a source removed from `charts.yaml` (`capiComponents`, `manifests`, `crdImports`, `dashboards`, `rules`) are deleted, and the directory of a section removed with it: they stayed, `check-vendor` failing until deleted by hand. `undeclaredUrlFiles`, `urlSourceKinds`

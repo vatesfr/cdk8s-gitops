@@ -96,7 +96,7 @@ export class FluxKustomizations extends Chart {
       new ApiObject(this, `${id}-gitrepo`, {
         apiVersion: "source.toolkit.fluxcd.io/v1",
         kind: "GitRepository",
-        metadata: { name: sourceName, namespace },
+        metadata: { name: sourceName, namespace, annotations: { [PRUNE_ANNOTATION]: "disabled" } },
         spec: {
           sparseCheckout: [props.distPath, ...(props.secretsPath ? [props.secretsPath] : [])],
           interval: SOURCE_INTERVAL,
@@ -109,13 +109,19 @@ export class FluxKustomizations extends Chart {
       // Root: applies the directory of this chart, i.e. the GitRepository, itself and the
       // children below. Pruned: removing an app deletes its Kustomization, hence its
       // resources (except those never pruned: CRDs, the apps with prune false).
+      // The root and its GitRepository are never pruned: a commit removing them (a revert, a
+      // move) would make the root delete itself, and with it every Kustomization of its
+      // inventory and their resources. Deleted by hand (kubectl delete, a mistake), the root
+      // orphans its inventory (deletionPolicy Orphan): the apps stay and keep reconciling,
+      // applying the root again takes them back. Deleting them is done by hand.
       new ApiObject(this, `${id}-kustomize`, {
         ...KUSTOMIZATION,
-        metadata: { name: sourceName, namespace },
+        metadata: { name: sourceName, namespace, annotations: { [PRUNE_ANNOTATION]: "disabled" } },
         spec: {
           interval: INTERVAL,
           path: repoPath(`${props.distPath}/${props.fluxDir}`),
           prune: true,
+          deletionPolicy: "Orphan",
           sourceRef
         }
       });
