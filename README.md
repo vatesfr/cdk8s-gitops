@@ -30,6 +30,7 @@ GitOps with [cdk8s](https://cdk8s.io): the Kubernetes manifests of a cluster are
 | `FluxKustomizations`, `fluxApps` | the Flux of an environment: its `GitRepository` and one `Kustomization` per app directory (see [Flux](#flux)) |
 | `disablePrune` | the objects of some kinds (databases, volumes, clusters) never deleted by Flux (see [Flux](#flux)) |
 | `forceJobs` | every Job recreated by Flux when it changes (immutable: see [Flux](#flux)) |
+| `podSecurityLabels`, `podSecurityProblems` | the Pod Security level of a namespace; the pods of the manifests breaking the level of their namespace (see [Pod Security](#pod-security)) |
 | `renovate-preset.json` | the Renovate preset of a project: the sources of `charts.yaml` and the versions of `src/versions.ts`, regenerated in the PR (see [Renovate](#renovate)) |
 
 ## Installation
@@ -417,6 +418,27 @@ disablePrune(app, KEPT);
 forceJobs(app);
 app.synth();
 ```
+
+## Pod Security
+
+The [Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/) are enforced by the API server per namespace, by its labels (`pod-security.kubernetes.io/<mode>: <level>`): `privileged` (nothing checked), `baseline` (no host namespaces, `hostPath`, privileged container, added capability outside a short list…), `restricted` (also: non-root, no privilege escalation, `seccompProfile` `RuntimeDefault`, every capability dropped, a few volume types). A namespace without a label gets the default of the cluster: `privileged` in Kubernetes, `baseline` on Talos (`kube-system` exempted).
+
+`podSecurityLabels(enforce, target = enforce)` are the labels of a namespace: `enforce` rejects a pod breaking it, `warn` and `audit` (`target`) only report it. `podSecurityProblems(objects, { defaultLevel, exemptNamespaces })` lists the pods of the manifests (Pod and the templates of the workloads) breaking the level of their namespace: the strictest of its labels, read from its `Namespace` in the manifests. In a test of the project, on an environment of the synthesized manifests (`readManifests`):
+
+```ts
+import { podSecurityProblems, readManifests } from "@vates/cdk8s-gitops";
+
+test("every pod meets the Pod Security level of its namespace", () => {
+  const objects = readManifests("../cdk8s-dist/prod");
+  expect(podSecurityProblems(objects, { defaultLevel: "baseline", exemptNamespaces: ["kube-system"] })).toEqual([]);
+});
+```
+
+Moving a namespace to a stricter level, without breaking it:
+
+1. Ask the API server which running pods would break it (nothing is changed): `kubectl label --dry-run=server --overwrite ns <namespace> pod-security.kubernetes.io/enforce=<level>`. It also sees the pods an operator creates from a custom resource, which are not in the manifests: `podSecurityProblems` cannot check them.
+2. `podSecurityLabels(<current>, <level>)`: the test checks the new level, fix what it lists; the API server warns about the others.
+3. Once the dry-run reports nothing: `podSecurityLabels(<level>)`. `enforce` only checks the pods created afterwards: a pod breaking it would fail at its next creation (a rollout, a restart by its operator), not right away.
 
 ## Configuration
 
