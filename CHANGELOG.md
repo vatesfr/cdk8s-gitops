@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.0
+
+- `renovate-preset.json`: a version is proposed once it is 3 days old (`minimumReleaseAge`), a compromised release being usually withdrawn within days; not delayed: `@vates/cdk8s-gitops` and the images of `git.vates.tech`, and what has no release date (`timestamp-optional`: the images and OCI charts outside Docker Hub, the dashboards pinned to a commit, held forever otherwise). `osvVulnerabilityAlerts`: a `[SECURITY]` PR right away for a vulnerable package. README: what to check before forcing a critical fix
+
 ## 0.11.0
 
 - `fluxStateMetricsValues(resources)`: the values of the kube-state-metrics chart adding `gotk_resource_info` (`FLUX_STATE_METRIC`: the Ready condition, its reason and `spec.suspend` of each Flux resource), for the alerts of a deployment that fails. `FLUX_RESOURCES`: the kinds of Flux at the storage versions of their CRDs; `fluxResourceProblems(resources, crds)` checks them with the CRDs of a project. From internal-it-kubernetes-2

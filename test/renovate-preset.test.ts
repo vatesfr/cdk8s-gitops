@@ -126,3 +126,13 @@ test("the preset is published with the package", () => {
   expect(pkg.files).toContain("renovate-preset.json");
   expect(packageVersion()).toBe(pkg.version);
 });
+
+// minimumReleaseAge: what has no release date would be held forever, ours is never delayed
+test("a release is proposed once 3 days old, except ours", () => {
+  expect(preset.minimumReleaseAge).toBe("3 days");
+  expect(preset.minimumReleaseAgeBehaviour).toBe("timestamp-optional");
+  const ours = preset.packageRules.find(
+    (r: { minimumReleaseAge?: string | null }) => r.minimumReleaseAge === null
+  );
+  expect(ours.matchPackageNames).toEqual(["@vates/cdk8s-gitops", "git.vates.tech/**"]);
+});
