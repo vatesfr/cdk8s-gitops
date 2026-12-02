@@ -91,8 +91,13 @@ export function checkSecrets(config: ProjectConfig): { errors: string[]; files: 
 export function checkStagedSecrets(config: ProjectConfig): string[] {
   const root = repoRoot();
   const layout = secretsLayout(config, projectDir(root));
+  // stderr kept for the error (git show of a .sops.yaml not staged fails, expected)
   const git = (...args: string[]): Buffer =>
-    execFileSync("git", args, { cwd: root, maxBuffer: 256 * 1024 * 1024 });
+    execFileSync("git", args, {
+      cwd: root,
+      maxBuffer: 256 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"]
+    });
 
   // Added, copied, modified or renamed: the files whose content is going to be committed
   const staged = lines(git("diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"));
