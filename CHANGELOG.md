@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0
+
+- `cdk8s-gitops init`: the files of a minimal project at the root of a new repository, passing its CI once synthesized: `cdk8s/` (one environment, the namespaces app, the Flux Kustomizations of the cluster, `APPS` for `new`, the tests of the Pod Security levels), and each optional: mise (`--no-mise`), the CI and Renovate of Gitea Actions (`--no-gitea`, `--no-renovate`), sops (`--age-recipient`, `--no-sops`), the pre-commit hook (`--no-hooks`). Nothing overwritten. `init`, `initFiles`, `parseInitArgs`, `k8sApiVersion`
+- `new`: the Deployment of plain resources meets the Pod Security level `restricted` (the non-root nginx on 8080, `securityContext`): it broke the default level of a namespace
+- `secrets check --staged`: no git error printed without a `.sops.yaml` (a project without sops)
+
 ## 0.13.0
 
 - `podSecurityLabels(enforce, target)`: the Pod Security labels of a namespace, `target` reported (`warn`, `audit`) before being enforced. `podSecurityProblems(objects, { defaultLevel, exemptNamespaces })`: the pods of the manifests breaking the `baseline` or `restricted` level of their namespace (the strictest of its labels), for a test of the project; `readManifests(dir)`. README: moving a namespace to a stricter level (dry-run, warn, enforce)

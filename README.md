@@ -47,6 +47,23 @@ npm install --save-dev @vates/cdk8s-gitops
 
 `cdk8s` and `constructs` are peer dependencies: the ones of the project. The commands need `helm` (vendor, synth), `git` and `curl` (vendor), `kubeconform` (kubeconform), `sops` (secrets).
 
+## New repository
+
+`cdk8s-gitops init`, at the root of a new repository (its `origin` is the repository the Flux of the cluster follows), writes a minimal project that passes its CI:
+
+```bash
+npm config set @vates:registry https://git.vates.tech/api/packages/vates/npm/
+npx --yes @vates/cdk8s-gitops init --age-recipient age1... [--k8s-version 1.37.3]
+```
+
+- `cdk8s/`: the project in the layout below, its tooling (TypeScript, ESLint, Prettier, Jest) at the versions of the package; one environment `prod`, the app `namespaces` (labeled with their Pod Security level, `restricted` by default) and the [Flux](#flux) of the cluster (`fluxcd-git`: its GitRepository, the root Kustomization, one Kustomization per app); `APPS` of `src/main.ts`, where [`new`](#new-app) adds an app; tests of the namespaces and of the Pod Security levels;
+- `mise.toml`: the tools, `kubectl` at `--k8s-version` (`k8sApiVersion`: its minor, `x.y.0`, the types `cdk8s import` has), and the tasks (`synth`, `regenerate`, `new`, `ci`, `sops`...);
+- `.gitea/workflows/`: the CI (`mise ci`) and the self-hosted [Renovate](#renovate) (Actions secrets `NPM_TOKEN`, `RENOVATE_TOKEN`, `RENOVATE_GITHUB_COM_TOKEN`), `renovate.json` extending the preset at the installed version;
+- [sops](#secrets-sops): `.sops.yaml` for the `--age-recipient`s (once per person; the key of the cluster added once created), `cdk8s-secrets/prod/`, an example secret;
+- `.githooks/`: the pre-commit hook refusing a secret in clear.
+
+Each part but `cdk8s/` is optional: `--no-mise` (with `--no-gitea --no-renovate`: they run the tasks of mise), `--no-gitea`, `--no-renovate`, `--no-sops`, `--no-hooks`. `--name` (default: the directory) names the project, `--git-url` (default: `origin`) the repository of Flux. Nothing is downloaded and no file overwritten: an existing one fails, nothing written. Then, as it prints: `mise dependances`, `mise run import` (the types of Kubernetes), `mise synth`, `mise ci`, and the bootstrap of Flux (the `README.md` it writes).
+
 ## Usage
 
 A project, with the default layout:
