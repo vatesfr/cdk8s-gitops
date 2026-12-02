@@ -16,6 +16,9 @@ export const PROJECT_DIR = "cdk8s";
 // The Kubernetes version of a new project, unless --k8s-version
 export const DEFAULT_K8S_VERSION = "1.37";
 
+// The environment of a project with one cluster, unless --cluster
+export const DEFAULT_CLUSTER = "prod";
+
 // The versions of the files of a new project that the package does not depend on itself;
 // the rest are its own (package.json). Renovate bumps them all in the project afterwards.
 const CDK8S_CLI_VERSION = "^2.207.67";
@@ -32,10 +35,13 @@ const SOPS_TOOLS: Readonly<Record<string, string>> = { sops: "3.13.3", age: "1.3
 export const GIT_SECRET = "git-credentials";
 
 export interface InitOptions {
-  // The name of the cluster: the npm package of the project, the README
+  // The name of the project: its npm package, the README
   readonly name: string;
-  // The repository the Flux of the cluster follows
+  // The repository the Flux of the clusters follows
   readonly gitUrl: string;
+  // The clusters deployed from the repository, one environment each: cdk8s-dist/<cluster>/,
+  // cdk8s-secrets/<cluster>/ and its Flux. An app goes on every one, or on the ones it lists
+  readonly clusters: readonly string[];
   // The Kubernetes version of the cluster, x.y or x.y.z: the kubectl of mise.toml, and its
   // minor the k8sApiVersion of charts.yaml (x.y.0: `cdk8s import` has the types of a minor)
   readonly k8sVersion: string;
@@ -49,7 +55,8 @@ export interface InitOptions {
 }
 
 const USAGE_FLAGS =
-  "--name <name> --git-url <url> --k8s-version <x.y.z> --age-recipient <recipient> " +
+  "--name <name> --git-url <url> --cluster <name> --k8s-version <x.y.z> " +
+  "--age-recipient <recipient> " +
   "--no-mise --no-gitea --no-renovate --no-sops --no-hooks";
 
 // The options of `init <args>`, run in `root`: the name of the directory and the origin of
@@ -57,18 +64,23 @@ const USAGE_FLAGS =
 export function parseInitArgs(args: readonly string[], root: string): InitOptions {
   const values: Record<string, string> = {};
   const ageRecipients: string[] = [];
+  const clusters: string[] = [];
   const disabled = new Set<string>();
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (/^--no-(mise|gitea|renovate|sops|hooks)$/.test(arg)) {
       disabled.add(arg.slice("--no-".length));
-    } else if (["--name", "--git-url", "--k8s-version", "--age-recipient"].includes(arg)) {
+    } else if (
+      ["--name", "--git-url", "--cluster", "--k8s-version", "--age-recipient"].includes(arg)
+    ) {
       const value = args[++i];
       if (value === undefined || value.startsWith("--")) {
         throw new Error(`${arg}: a value is needed`);
       }
       if (arg === "--age-recipient") {
         ageRecipients.push(value);
+      } else if (arg === "--cluster") {
+        clusters.push(value);
       } else {
         values[arg] = value;
       }
@@ -79,6 +91,7 @@ export function parseInitArgs(args: readonly string[], root: string): InitOption
   const options: InitOptions = {
     name: values["--name"] ?? path.basename(path.resolve(root)),
     gitUrl: values["--git-url"] ?? originUrl(root),
+    clusters: clusters.length > 0 ? clusters : [DEFAULT_CLUSTER],
     k8sVersion: (values["--k8s-version"] ?? DEFAULT_K8S_VERSION).replace(/^v/, ""),
     ageRecipients,
     mise: !disabled.has("mise"),
@@ -115,6 +128,14 @@ export function validateInitOptions(options: InitOptions): void {
   if (!/^[a-z0-9][a-z0-9._-]*$/.test(options.name)) {
     throw new Error(`invalid name "${options.name}": lowercase, e.g. kubernetes-mgmt (--name)`);
   }
+  for (const cluster of options.clusters) {
+    if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(cluster)) {
+      throw new Error(`invalid cluster "${cluster}": kebab-case, e.g. kubernetes-1 (--cluster)`);
+    }
+  }
+  if (options.clusters.length === 0 || new Set(options.clusters).size < options.clusters.length) {
+    throw new Error(`clusters: one at least, each once (${options.clusters.join(", ")})`);
+  }
   if (!/^\d+\.\d+(\.\d+)?$/.test(options.k8sVersion)) {
     throw new Error(
       `invalid Kubernetes version "${options.k8sVersion}": x.y or x.y.z (--k8s-version)`
@@ -149,8 +170,10 @@ export function initFiles(options: InitOptions): Map<string, string> {
   }
   if (options.sops) {
     files.set(".sops.yaml", sopsYaml(options));
-    // the directory of the secrets Kustomization of Flux, empty until the first secret
-    files.set("cdk8s-secrets/prod/.gitkeep", "");
+    // the directory of the secrets Kustomization of each Flux, empty until the first secret
+    for (const cluster of options.clusters) {
+      files.set(`cdk8s-secrets/${cluster}/.gitkeep`, "");
+    }
   }
   if (options.hooks) {
     files.set(".githooks/pre-commit", hook(options, "pre-commit"));
@@ -182,7 +205,7 @@ export function initFiles(options: InitOptions): Map<string, string> {
   project("charts.yaml", chartsYaml(options));
   project("src/main.ts", mainSource(options));
   project("src/config.ts", configSource(options));
-  project("src/environments.ts", ENVIRONMENTS_SOURCE);
+  project("src/environments.ts", environmentsSource(options));
   project("src/charts/namespaces.ts", NAMESPACES_SOURCE);
   if (options.renovate) {
     project("src/versions.ts", VERSIONS_SOURCE);
@@ -191,7 +214,7 @@ export function initFiles(options: InitOptions): Map<string, string> {
     project("src/secrets.example/canary.ts", CANARY_SOURCE);
   }
   project("test/namespaces.test.ts", NAMESPACES_TEST);
-  project("test/pod-security.test.ts", POD_SECURITY_TEST);
+  project("test/clusters.test.ts", CLUSTERS_TEST);
   return files;
 }
 
@@ -221,7 +244,7 @@ export function nextSteps(options: InitOptions): string[] {
     `  ${run("synth", "npm run synth")}`,
     `  ${run("ci -- --skip check-images", "npx cdk8s-gitops ci --skip check-images")}`,
     "  git add -A && git commit",
-    "Then the Flux of the cluster: README.md"
+    `Then the Flux of ${options.clusters.length > 1 ? "each cluster" : "the cluster"}: README.md`
   ];
 }
 
@@ -231,11 +254,13 @@ export function nextSteps(options: InitOptions): string[] {
 
 function readme(o: InitOptions): string {
   const run = (task: string, npm: string) => (o.mise ? `mise ${task}` : `npm run ${npm}`);
+  const clusters = o.clusters.map((c) => `\`${c}\``).join(", ");
   return `# ${o.name}
 
-The manifests of the cluster \`${o.name}\`, written in TypeScript with [cdk8s](https://cdk8s.io) and
-[@vates/cdk8s-gitops](https://git.vates.tech/vates/cdk8s-gitops): the code is in \`${PROJECT_DIR}/\`, the
-manifests it synthesizes in \`cdk8s-dist/prod/\` (committed: what Flux deploys), one directory per app.
+The manifests of ${o.clusters.length > 1 ? `the clusters ${clusters}` : `the cluster ${clusters}`}, written in TypeScript with
+[cdk8s](https://cdk8s.io) and [@vates/cdk8s-gitops](https://git.vates.tech/vates/cdk8s-gitops): the code
+is in \`${PROJECT_DIR}/\`, the manifests it synthesizes in \`cdk8s-dist/<cluster>/\` (committed: what the
+Flux of the cluster deploys), one directory per app.
 
 ## Quickstart
 
@@ -275,6 +300,10 @@ ${o.mise ? "mise new <name>" : "npx cdk8s-gitops new <name>"}   # src/charts/<na
 
 A Helm chart: declare it in \`${PROJECT_DIR}/charts.yaml\`, \`${run("regenerate", "vendor")}\`, then
 \`${o.mise ? "mise new <chart>" : "npx cdk8s-gitops new <chart>"}\`. Its \`dependsOn\` in \`APPS\`: what must be ready first.
+
+An app goes on every cluster; on some only: its \`clusters\` in \`APPS\`, and the ones of its
+namespace in \`NAMESPACE_CLUSTERS\` (\`src/config.ts\`). A test checks that each cluster has the
+namespaces of its apps.
 ${
   o.sops
     ? `
@@ -282,16 +311,17 @@ ${
 
 Written as cdk8s code in \`${PROJECT_DIR}/src/secrets/\` (gitignored, see \`src/secrets.example/\`),
 encrypted with sops for the recipients of \`.sops.yaml\`: \`mise sops\` (the code in
-\`${PROJECT_DIR}/secrets/\`, the Secrets in \`cdk8s-secrets/prod/\`), \`mise unsops\` to get the code back.
+\`${PROJECT_DIR}/secrets/\`, the Secrets in \`cdk8s-secrets/<cluster>/\`), \`mise unsops\` to get the code back.
+Each cluster decrypts its own Secrets only (its rule in \`.sops.yaml\`).
 Never commit a secret in clear${o.hooks ? ": the pre-commit hook refuses it" : ""}.
 `
     : ""
 }
 ## Flux
 
-The cluster deploys \`cdk8s-dist/prod/\` with Flux: \`cdk8s-dist/prod/fluxcd-git/\` holds the
+A cluster deploys \`cdk8s-dist/<cluster>/\` with Flux: \`cdk8s-dist/<cluster>/fluxcd-git/\` holds the
 GitRepository of this repository (\`${o.gitUrl}\`, branch \`main\`), the root Kustomization
-applying that directory, and one Kustomization per app. Once, on the cluster:
+applying that directory, and one Kustomization per app. Once, on each cluster:
 
 1. Install Flux (\`flux install\`), or deploy its controllers as an app of this repository.
 2. The credentials of this repository: the Secret \`${GIT_SECRET}\` of \`flux-system\` (\`username\`,
@@ -299,11 +329,11 @@ applying that directory, and one Kustomization per app. Once, on the cluster:
      o.sops
        ? `
 3. The age private key of the cluster (\`age-keygen -pq\`: post-quantum): the Secret \`sops-age\` of \`flux-system\` (\`age.agekey\`),
-   its public key added to the \`cdk8s-secrets/prod/\` rule of \`.sops.yaml\`, then \`mise unsops && mise sops\`
+   its public key added to the \`cdk8s-secrets/<cluster>/\` rule of \`.sops.yaml\`, then \`mise unsops && mise sops\`
    (the Secrets encrypted again for it).`
        : ""
    }
-${o.sops ? "4" : "3"}. \`kubectl apply -f cdk8s-dist/prod/fluxcd-git/\`: Flux takes over from there.
+${o.sops ? "4" : "3"}. \`kubectl apply -f cdk8s-dist/<cluster>/fluxcd-git/\`: Flux takes over from there.
 `;
 }
 
@@ -344,7 +374,7 @@ dir = "{{config_root}}/${PROJECT_DIR}"
     ),
     task(
       "import",
-      "Vendor charts.yaml and import the types (k8s, the CRDs of cdk8s-dist/prod/ and of the vendored sources)",
+      "Vendor charts.yaml and import the types (k8s, the CRDs of cdk8s-dist/ and of the vendored sources)",
       "npm run vendor && npm run update-imports"
     ),
     task(
@@ -400,12 +430,17 @@ function sopsYaml(o: InitOptions): string {
 keys:
 ${o.ageRecipients.map((r, i) => `  - &${anchors[i]} ${r}`).join("\n")}
 creation_rules:
-  # the Secrets Flux applies: only their values are encrypted. Add the key of the cluster here
-  # (- &fluxcd_prod age1...), else Flux cannot decrypt them
-  - path_regex: cdk8s-secrets/prod/.*\\.yaml$
+  # the Secrets the Flux of each cluster applies, only their values encrypted: one rule per
+  # cluster, its key added to it (- &fluxcd_<cluster> age1pq1...), else its Flux cannot decrypt
+  # them; and no other cluster can
+${o.clusters
+  .map(
+    (c) => `  - path_regex: cdk8s-secrets/${c}/.*\\.yaml$
     encrypted_regex: ^(data|stringData)$
     age: [${list}]
-  # the cdk8s code of the secrets, encrypted as a whole: humans only
+`
+  )
+  .join("")}  # the cdk8s code of the secrets, encrypted as a whole: humans only
   - path_regex: ${PROJECT_DIR}/secrets/.*\\.sops$
     age: [${list}]
 `;
@@ -563,6 +598,15 @@ function packageJson(o: InitOptions): string {
     "kubeconform",
     "check-images"
   ];
+  const config = {
+    // the CRDs of every cluster (each its apps), unless the default (../cdk8s-dist/prod)
+    ...(o.clusters.join() === DEFAULT_CLUSTER
+      ? {}
+      : { crdSourceDir: o.clusters.map((c) => `../cdk8s-dist/${c}`) }),
+    // without sops no .sops.yaml: the default steps but check-secrets (the hook still checks
+    // the staged files)
+    ...(o.sops ? {} : { ciSteps })
+  };
   return (
     JSON.stringify(
       {
@@ -597,9 +641,7 @@ function packageJson(o: InitOptions): string {
             "typescript-eslint"
           ])
         },
-        // without sops no .sops.yaml: the default steps but check-secrets (the hook still
-        // checks the staged files)
-        ...(o.sops ? {} : { "cdk8s-gitops": { ciSteps } })
+        ...(Object.keys(config).length > 0 ? { "cdk8s-gitops": config } : {})
       },
       null,
       2
@@ -679,7 +721,7 @@ const TSCONFIG_TEST = `{
 function cdk8sYaml(o: InitOptions): string {
   return `language: typescript
 app: node lib/main.js
-output: ../cdk8s-dist/prod
+output: ../cdk8s-dist
 importDirectory: src/imports
 imports:
   - k8s@${k8sApiVersion(o)}
@@ -688,7 +730,7 @@ imports:
 
 function chartsYaml(o: InitOptions): string {
   return `# What the apps deploy from outside (README of @vates/cdk8s-gitops), vendored into vendor/:
-# \`mise regenerate\` after a change. k8sApiVersion: the Kubernetes version of the cluster (the
+# \`mise regenerate\` after a change. k8sApiVersion: the Kubernetes version of the clusters (the
 # types of src/imports/k8s, helm template, kubeconform).
 k8sApiVersion: ${k8sApiVersion(o)}
 helmCharts: []
@@ -707,7 +749,7 @@ function mainSource(o: InitOptions): string {
 } from "@vates/cdk8s-gitops";
 import { Namespaces } from "./charts/namespaces";
 import { NAMESPACES } from "./config";
-import { DIST_DIR, distDir, Environment, ENVIRONMENTS } from "./environments";
+import { DIST_DIR, distDir, Environment, EnvironmentName, ENVIRONMENTS } from "./environments";
 
 interface AppDefinition {
   // Output directory, in cdk8s-dist/<environment>/
@@ -722,6 +764,8 @@ interface AppDefinition {
   prune?: boolean;
   // How long Flux waits for the dir to be ready (default 5m0s)
   timeout?: string;
+  // The clusters it goes on (default: every one). Its namespace: NAMESPACE_CLUSTERS (config.ts)
+  clusters?: EnvironmentName[];
 }
 
 // The apps: \`mise new <name>\` adds one first
@@ -729,7 +773,7 @@ const APPS: AppDefinition[] = [
   {
     dir: "namespaces",
     name: "ns",
-    build: (app, name) => new Namespaces(app, name),
+    build: (app, name, env) => new Namespaces(app, name, env),
     // deleting a Namespace deletes everything in it (flux-system included): a namespace
     // removed from NAMESPACES is deleted by hand
     prune: false
@@ -744,7 +788,8 @@ const KEPT_KINDS: ObjectKind[] = [{ group: "", kind: "PersistentVolumeClaim" }];
 const FLUX_DIR = "fluxcd-git";
 
 for (const env of Object.values(ENVIRONMENTS)) {
-  for (const { dir, name, build } of APPS) {
+  const apps = APPS.filter((a) => a.clusters === undefined || a.clusters.includes(env.name));
+  for (const { dir, name, build } of apps) {
     const app = new CustomApp({ outdir: distDir(env, dir) });
     build(app, name, env);
     disablePrune(app, KEPT_KINDS);
@@ -765,7 +810,7 @@ for (const env of Object.values(ENVIRONMENTS)) {
     secretRef: "${GIT_SECRET}",
     distPath: \`cdk8s-dist/\${env.name}\`,${o.sops ? "\n    secretsPath: `cdk8s-secrets/${env.name}`," : ""}
     fluxDir: FLUX_DIR,
-    apps: fluxApps(\`\${DIST_DIR}/\${env.name}\`, APPS)
+    apps: fluxApps(\`\${DIST_DIR}/\${env.name}\`, apps)
   });
   app.synth();
 }
@@ -774,11 +819,17 @@ for (const env of Object.values(ENVIRONMENTS)) {
 
 function configSource(o: InitOptions): string {
   return `import { PodSecurityLevel } from "@vates/cdk8s-gitops";
+import { EnvironmentName } from "./environments";
 
 // The namespace of each app (\`mise new <name>\` adds its own), created by the namespaces app
 export const NAMESPACES = {
   fluxcd: "flux-system"
 };
+
+// The clusters of a namespace, the ones of its apps (their \`clusters\` in APPS); a namespace not
+// in it: on every cluster. test/clusters.test.ts checks that each cluster has the namespaces of
+// its apps
+export const NAMESPACE_CLUSTERS: Partial<Record<keyof typeof NAMESPACES, EnvironmentName[]>> = {};
 
 // The Pod Security Standards level of a namespace (podSecurityLabels of @vates/cdk8s-gitops),
 // [enforce, target]: enforce rejects a pod breaking it; target (enforce if absent) is only
@@ -798,11 +849,13 @@ export const SECRETS = {};
 }`;
 }
 
-const ENVIRONMENTS_SOURCE = `import { GitRef } from "@vates/cdk8s-gitops";
+function environmentsSource(o: InitOptions): string {
+  const key = (c: string) => (/^[a-z]\w*$/i.test(c) ? c : JSON.stringify(c));
+  return `import { GitRef } from "@vates/cdk8s-gitops";
 
 // The clusters deployed from this repository: each gets its manifests in cdk8s-dist/<name>/,
-// and its Flux follows \`gitRef\`
-export type EnvironmentName = "prod";
+// its Secrets in cdk8s-secrets/<name>/, and its Flux follows \`gitRef\`
+export type EnvironmentName = ${o.clusters.map((c) => JSON.stringify(c)).join(" | ")};
 
 export interface Environment {
   readonly name: EnvironmentName;
@@ -810,34 +863,48 @@ export interface Environment {
 }
 
 export const ENVIRONMENTS: Record<EnvironmentName, Environment> = {
-  prod: { name: "prod", gitRef: { branch: "main" } }
+${o.clusters.map((c) => `  ${key(c)}: { name: ${JSON.stringify(c)}, gitRef: { branch: "main" } }`).join(",\n")}
 };
 
 export const DIST_DIR = "../cdk8s-dist";
 
-// Output directory of \`app\` in \`env\`, e.g. ../cdk8s-dist/prod/namespaces
+// Output directory of \`app\` in \`env\`, e.g. ../cdk8s-dist/${o.clusters[0]}/namespaces
 export function distDir(env: Environment, app: string): string {
   return \`\${DIST_DIR}/\${env.name}/\${app}\`;
 }
 `;
+}
 
 const NAMESPACES_SOURCE = `import { Construct } from "constructs";
 import { Chart, podSecurityLabels } from "@vates/cdk8s-gitops";
 import * as k8s from "../imports/k8s";
-import { DEFAULT_POD_SECURITY, NAMESPACES, POD_SECURITY, PodSecurity } from "../config";
+import {
+  DEFAULT_POD_SECURITY,
+  NAMESPACE_CLUSTERS,
+  NAMESPACES,
+  POD_SECURITY,
+  PodSecurity
+} from "../config";
+import { Environment, EnvironmentName } from "../environments";
 
 type NamespaceKey = keyof typeof NAMESPACES;
 
-// The Namespaces of NAMESPACES, labeled with their Pod Security level
+// The Namespaces of NAMESPACES on the cluster \`env\` (NAMESPACE_CLUSTERS), labeled with their Pod
+// Security level
 export class Namespaces extends Chart {
   constructor(
     scope: Construct,
     id: string,
-    podSecurity: Partial<Record<NamespaceKey, PodSecurity>> = POD_SECURITY
+    env: Environment,
+    podSecurity: Partial<Record<NamespaceKey, PodSecurity>> = POD_SECURITY,
+    clusters: Partial<Record<NamespaceKey, EnvironmentName[]>> = NAMESPACE_CLUSTERS
   ) {
     super(scope, id);
 
     for (const [key, namespace] of Object.entries(NAMESPACES)) {
+      if (!(clusters[key as NamespaceKey] ?? [env.name]).includes(env.name)) {
+        continue;
+      }
       const [enforce, target] = podSecurity[key as NamespaceKey] ?? DEFAULT_POD_SECURITY;
       new k8s.KubeNamespace(this, \`\${id}-\${namespace}\`, {
         metadata: { name: namespace, labels: podSecurityLabels(enforce, target) }
@@ -878,21 +945,30 @@ export default class Canary extends Chart {
 const NAMESPACES_TEST = `import { Testing } from "cdk8s";
 import { Namespaces } from "../src/charts/namespaces";
 import { NAMESPACES } from "../src/config";
+import { ENVIRONMENTS } from "../src/environments";
 
 const PREFIX = "pod-security.kubernetes.io/";
+const [env] = Object.values(ENVIRONMENTS);
 
-function labels(podSecurity?: ConstructorParameters<typeof Namespaces>[2]) {
-  const objects = Testing.synth(new Namespaces(Testing.app(), "ns", podSecurity));
+function labels(...args: ConstructorParameters<typeof Namespaces>) {
+  const objects = Testing.synth(new Namespaces(...args));
   return new Map(objects.map((o) => [o.metadata.name, o.metadata.labels]));
 }
 
 describe("Namespaces", () => {
-  test("one Namespace per entry of NAMESPACES", () => {
-    expect([...labels().keys()].sort()).toEqual(Object.values(NAMESPACES).sort());
+  test("one Namespace per entry of NAMESPACES, on every cluster by default", () => {
+    expect([...labels(Testing.app(), "ns", env, {}, {}).keys()].sort()).toEqual(
+      Object.values(NAMESPACES).sort()
+    );
+  });
+
+  test("not on a cluster NAMESPACE_CLUSTERS leaves out", () => {
+    const names = labels(Testing.app(), "ns", env, {}, { fluxcd: [] });
+    expect(names.has(NAMESPACES.fluxcd)).toBe(false);
   });
 
   test("by default: restricted enforced", () => {
-    expect(labels({}).get(NAMESPACES.fluxcd)).toEqual({
+    expect(labels(Testing.app(), "ns", env, {}).get(NAMESPACES.fluxcd)).toEqual({
       [\`\${PREFIX}enforce\`]: "restricted",
       [\`\${PREFIX}warn\`]: "restricted",
       [\`\${PREFIX}audit\`]: "restricted"
@@ -901,14 +977,34 @@ describe("Namespaces", () => {
 });
 `;
 
-const POD_SECURITY_TEST = `import { podSecurityProblems, readManifests } from "@vates/cdk8s-gitops";
+// The checks of the synthesized manifests of each cluster
+const CLUSTERS_TEST = `import { podSecurityProblems, readManifests } from "@vates/cdk8s-gitops";
+import { DIST_DIR, ENVIRONMENTS } from "../src/environments";
 
-// The level of a namespace without a label is the default of the cluster: baseline on Talos
-// (privileged in Kubernetes itself)
-test("every pod meets the Pod Security level of its namespace", () => {
-  const objects = readManifests("../cdk8s-dist/prod");
-  expect(
-    podSecurityProblems(objects, { defaultLevel: "baseline", exemptNamespaces: ["kube-system"] })
-  ).toEqual([]);
+// The namespaces every cluster has
+const BUILTIN_NAMESPACES = ["default", "kube-system", "kube-public", "kube-node-lease"];
+
+describe.each(Object.values(ENVIRONMENTS))("$name", (env) => {
+  const objects = readManifests(\`\${DIST_DIR}/\${env.name}\`);
+
+  // The level of a namespace without a label is the default of the cluster: baseline on Talos
+  // (privileged in Kubernetes itself)
+  test("every pod meets the Pod Security level of its namespace", () => {
+    expect(
+      podSecurityProblems(objects, { defaultLevel: "baseline", exemptNamespaces: ["kube-system"] })
+    ).toEqual([]);
+  });
+
+  // an app on a cluster without its namespace (NAMESPACE_CLUSTERS of src/config.ts) would fail
+  test("every object is in a namespace of the cluster", () => {
+    const namespaces = new Set([
+      ...BUILTIN_NAMESPACES,
+      ...objects.filter((o) => o.kind === "Namespace").map((o) => o.metadata.name)
+    ]);
+    const outside = objects
+      .filter((o) => o.metadata?.namespace && !namespaces.has(o.metadata.namespace))
+      .map((o) => \`\${o.kind} \${o.metadata.namespace}/\${o.metadata.name}\`);
+    expect(outside).toEqual([]);
+  });
 });
 `;

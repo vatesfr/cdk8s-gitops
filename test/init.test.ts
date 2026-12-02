@@ -14,6 +14,7 @@ const RECIPIENT = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8
 const OPTIONS: InitOptions = {
   name: "kubernetes-mgmt",
   gitUrl: "https://git.example.com/org/kubernetes-mgmt.git",
+  clusters: ["prod"],
   k8sVersion: "1.37.3",
   ageRecipients: [RECIPIENT],
   mise: true,
@@ -48,7 +49,7 @@ describe("initFiles", () => {
         "cdk8s/src/versions.ts",
         "cdk8s/src/secrets.example/canary.ts",
         "cdk8s/src/main.ts",
-        "cdk8s/test/pod-security.test.ts"
+        "cdk8s/test/clusters.test.ts"
       ])
     );
     expect(files.get(".githooks/pre-commit")).toContain("exec mise run --quiet pre-commit");
@@ -113,6 +114,30 @@ describe("initFiles", () => {
   });
 });
 
+test("several clusters: an environment, a sops rule, a secrets directory, CRDs each", () => {
+  const clusters = ["kubernetes-1", "kubernetes-2"];
+  const files = initFiles({ ...OPTIONS, clusters });
+  expect(files.get("cdk8s/src/environments.ts")).toContain(
+    'export type EnvironmentName = "kubernetes-1" | "kubernetes-2";'
+  );
+  expect(files.get("cdk8s/src/environments.ts")).toContain(
+    '  "kubernetes-2": { name: "kubernetes-2", gitRef: { branch: "main" } }'
+  );
+  expect(files.has("cdk8s-secrets/kubernetes-2/.gitkeep")).toBe(true);
+  expect(files.has("cdk8s-secrets/prod/.gitkeep")).toBe(false);
+  const rules = parse(files.get(".sops.yaml")!).creation_rules;
+  expect(rules.map((r: { path_regex: string }) => r.path_regex)).toEqual([
+    "cdk8s-secrets/kubernetes-1/.*\\.yaml$",
+    "cdk8s-secrets/kubernetes-2/.*\\.yaml$",
+    "cdk8s/secrets/.*\\.sops$"
+  ]);
+  expect(JSON.parse(files.get("cdk8s/package.json")!)["cdk8s-gitops"]).toEqual({
+    crdSourceDir: ["../cdk8s-dist/kubernetes-1", "../cdk8s-dist/kubernetes-2"]
+  });
+  expect(() => initFiles({ ...OPTIONS, clusters: ["a", "a"] })).toThrow("each once");
+  expect(() => initFiles({ ...OPTIONS, clusters: ["Prod"] })).toThrow('invalid cluster "Prod"');
+});
+
 describe("parseInitArgs", () => {
   let dir: string;
   beforeEach(() => {
@@ -136,6 +161,10 @@ describe("parseInitArgs", () => {
         dir
       )
     ).toMatchObject({ name: "x", gitUrl: "u", mise: false, sops: false, hooks: true });
+    expect(
+      parseInitArgs(["--git-url", "u", "--no-sops", "--cluster", "a", "--cluster", "b"], dir)
+        .clusters
+    ).toEqual(["a", "b"]);
   });
 
   test("no origin, an unknown argument, a missing value", () => {

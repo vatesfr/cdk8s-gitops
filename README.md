@@ -116,6 +116,8 @@ npx --yes @vates/cdk8s-gitops init --age-recipient age1... [--k8s-version 1.37.3
 - [sops](#secrets-sops): `.sops.yaml` for the `--age-recipient`s (once per person; the key of the cluster added once created), `cdk8s-secrets/prod/`, an example secret;
 - `.githooks/`: the pre-commit hook refusing a secret in clear.
 
+**Several clusters** in one repository: `--cluster <name>`, once per cluster (default: one environment, `prod`). Each is an environment: its manifests in `cdk8s-dist/<cluster>/`, its Secrets in `cdk8s-secrets/<cluster>/` with its own rule in `.sops.yaml` (a cluster decrypts its Secrets only), its Flux. An app goes on every cluster, or on the ones of its `clusters` in `APPS`; its namespace on the ones of `NAMESPACE_CLUSTERS` (`src/config.ts`), and a test checks that each cluster has the namespaces of its apps. `crdSourceDir` lists the clusters: the CRDs of each are imported. The Kubernetes version (`k8sApiVersion`, kubectl) is the one of every cluster.
+
 Each part but `cdk8s/` is optional: `--no-mise` (with `--no-gitea --no-renovate`: they run the tasks of mise), `--no-gitea`, `--no-renovate`, `--no-sops`, `--no-hooks`. `--name` (default: the directory) names the project, `--git-url` (default: `origin`) the repository of Flux. Nothing is downloaded and no file overwritten: an existing one fails, nothing written. Then, as it prints: `mise dependances`, `mise run import` (the types of Kubernetes), `mise synth`, `mise ci`, and the bootstrap of Flux (the `README.md` it writes).
 
 ## Usage
@@ -522,7 +524,7 @@ The paths are relative to the cdk8s project (the working directory of the comman
 | `vendorConfigFile` | `src/config-vendor.ts` | |
 | `helmValuesTypesDir` | `src/imports/helm-values` | emptied by `vendor` |
 | `distDir` | `../cdk8s-dist` | all environments |
-| `crdSourceDir` | `../cdk8s-dist/prod` | the environment whose `<app>-crds/` are imported |
+| `crdSourceDir` | `../cdk8s-dist/prod` | the environment whose `<app>-crds/` are imported and checked (kubeconform); a list when the environments have different apps (a CRD of several: the first one) |
 | `cdk8sFile` | `cdk8s.yaml` | |
 | `synthCommand` | `npm run synth` | run by `check-synth` |
 | `secretsDir` | `src/secrets` | the code of the secrets, in clear (gitignored) |
