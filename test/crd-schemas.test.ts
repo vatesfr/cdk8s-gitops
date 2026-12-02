@@ -75,6 +75,28 @@ test("writeCrdSchemas: the CRDs of <app>-crds/ and of the vendor directory, once
   expect(fs.existsSync(path.join(out, "c.example/c_v1beta1.json"))).toBe(true);
 });
 
+test("writeCrdSchemas: the CRDs of every environment of crdSourceDir", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "crd-schemas-envs-"));
+  for (const [env, group, kind] of [
+    ["a", "a.example", "A"],
+    ["b", "b.example", "B"]
+  ]) {
+    fs.mkdirSync(path.join(dir, env, "app-crds"), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, env, "app-crds", "CustomResourceDefinition.x.k8s.yaml"),
+      stringify(crd(group, kind, { v1: {} }))
+    );
+  }
+  const out = path.join(dir, "schemas");
+  const config = {
+    ...DEFAULT_CONFIG,
+    crdSourceDir: [path.join(dir, "a"), path.join(dir, "b")],
+    vendorDir: path.join(dir, "vendor")
+  };
+  expect(writeCrdSchemas(config, out)).toBe(2);
+  expect(fs.existsSync(path.join(out, "b.example/b_v1.json"))).toBe(true);
+});
+
 test("kubeconform: the schemas of the CRDs of the project before the CRDs-catalog", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "checks-test-"));
   fs.writeFileSync(path.join(dir, "charts.yaml"), "k8sApiVersion: 1.37.0\n");

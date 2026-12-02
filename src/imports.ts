@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { parse, stringify } from "yaml";
 import { formatChartsYaml, loadChartsYaml } from "./charts-yaml";
-import { ProjectConfig } from "./config";
+import { crdSourceDirs, ProjectConfig } from "./config";
 
 // Writes the `imports` of cdk8s.yaml, for `cdk8s import` to generate the typed constructs:
 //   - k8s at the k8sApiVersion of charts.yaml
@@ -25,14 +25,15 @@ function* walk(dir: string): Generator<string> {
   }
 }
 
-// `<plural>:=<file>` for each CRD of the <app>-crds/ directories of `dist`
-export function collectLocalCrds(dist: string): string[] {
+// `<plural>:=<file>` for each CRD of the <app>-crds/ directories of `dists` (the environments),
+// once each: the first one found
+export function collectLocalCrds(dists: string | readonly string[]): string[] {
   const imports: string[] = [];
   const seen = new Set<string>();
-  if (!fs.existsSync(dist)) {
-    return imports;
-  }
-  for (const file of [...walk(dist)].sort()) {
+  const files = (typeof dists === "string" ? [dists] : dists).flatMap((dist) =>
+    fs.existsSync(dist) ? [...walk(dist)].sort() : []
+  );
+  for (const file of files) {
     const match = CRD_FILE.exec(file);
     // A CRD can be rendered by more than one app: keep the first one
     if (!match || seen.has(match[1])) {
@@ -63,7 +64,7 @@ export function cdk8sImports(config: ProjectConfig): string[] {
   }
   return [
     `k8s@${charts.k8sApiVersion}`,
-    ...collectLocalCrds(config.crdSourceDir),
+    ...collectLocalCrds(crdSourceDirs(config)),
     ...collectVendoredCrds(path.join(config.vendorDir, "capi")),
     ...collectVendoredCrds(path.join(config.vendorDir, "crds"))
   ];
