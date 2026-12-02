@@ -102,12 +102,15 @@ describe("checkFile", () => {
     expect(checkFile("cdk8s/secrets/app.ts.sops", "export default 1;")).toHaveLength(1);
   });
 
-  test("rejects an age private key anywhere", () => {
-    const key = "AGE-SECRET-KEY-1" + "Q".repeat(58);
-    expect(checkFile("notes.txt", `# my key\n${key}\n`)).toEqual([
-      "notes.txt: contains an age private key"
-    ]);
-  });
+  test.each(["AGE-SECRET-KEY-1", "AGE-SECRET-KEY-PQ-1"])(
+    "rejects an age private key anywhere: %s...",
+    (prefix) => {
+      const key = prefix + "Q".repeat(58);
+      expect(checkFile("notes.txt", `# my key\n${key}\n`)).toEqual([
+        "notes.txt: contains an age private key"
+      ]);
+    }
+  );
 
   test("ignores vendored Helm templates and non-YAML files", () => {
     expect(checkFile("cdk8s/vendor/x/templates/secret.yaml", plainSecret)).toEqual([]);

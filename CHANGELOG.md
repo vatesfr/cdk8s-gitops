@@ -5,6 +5,7 @@
 - `cdk8s-gitops init`: the files of a minimal project at the root of a new repository, passing its CI once synthesized: `cdk8s/` (one environment, the namespaces app, the Flux Kustomizations of the cluster, `APPS` for `new`, the tests of the Pod Security levels), and each optional: mise (`--no-mise`), the CI and Renovate of Gitea Actions (`--no-gitea`, `--no-renovate`), sops (`--age-recipient`, `--no-sops`), the pre-commit hook (`--no-hooks`). Nothing overwritten. `init`, `initFiles`, `parseInitArgs`, `k8sApiVersion`
 - `new`: the Deployment of plain resources meets the Pod Security level `restricted` (the non-root nginx on 8080, `securityContext`): it broke the default level of a namespace
 - `secrets check --staged`: no git error printed without a `.sops.yaml` (a project without sops)
+- `secrets check`: a post-quantum age private key (`AGE-SECRET-KEY-PQ-1...`, `age-keygen -pq`) is found too, it went unnoticed. README, `init`: post-quantum keys for the recipients of `.sops.yaml`
 
 ## 0.13.0
 

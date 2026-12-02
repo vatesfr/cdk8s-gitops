@@ -54,7 +54,8 @@ export function secretsLayout(config: ProjectConfig, projectDir: string): Secret
 
 const SECRET_CONSTRUCT = /\bnew\s+(?:\w+\.)?(?:KubeSecret|SharedSecret|RegistryPullSecret)\s*\(/;
 
-const AGE_PRIVATE_KEY = /AGE-SECRET-KEY-1[0-9A-Z]{58}/;
+// a classic (X25519) or a post-quantum (ML-KEM-768 + X25519, `age-keygen -pq`) age private key
+const AGE_PRIVATE_KEY = /AGE-SECRET-KEY-(?:PQ-)?1[0-9A-Z]{58}/;
 
 // sops leaves empty values as they are: an empty value is not a secret
 function isEncryptedValue(v: unknown): boolean {
