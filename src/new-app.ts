@@ -199,12 +199,20 @@ export class ${names.className} extends Chart {
         template: {
           metadata: { labels },
           spec: {
+            // the Pod Security level restricted (the default of a namespace): non-root, no
+            // privilege escalation, every capability dropped, RuntimeDefault seccomp
+            securityContext: { runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } },
             containers: [
               {
                 name: id,
-                // a pinned version, updated by Renovate (e.g. a constant of src/versions.ts)
-                image: "nginx:1.31-alpine",
-                ports: [{ containerPort: 80 }]
+                // a pinned version, updated by Renovate (e.g. a constant of src/versions.ts);
+                // the non-root nginx, listening on 8080
+                image: "nginxinc/nginx-unprivileged:1.31-alpine",
+                ports: [{ containerPort: 8080 }],
+                securityContext: {
+                  allowPrivilegeEscalation: false,
+                  capabilities: { drop: ["ALL"] }
+                }
               }
             ]
           }
@@ -216,7 +224,7 @@ export class ${names.className} extends Chart {
       metadata: { name: id, namespace },
       spec: {
         selector: labels,
-        ports: [{ port: 80, targetPort: k8s.IntOrString.fromNumber(80) }]
+        ports: [{ port: 80, targetPort: k8s.IntOrString.fromNumber(8080) }]
       }
     });
   }

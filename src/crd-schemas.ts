@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { parseAllDocuments } from "yaml";
-import { ProjectConfig } from "./config";
+import { crdSourceDirs, ProjectConfig } from "./config";
 
 // JSON schemas of the custom resources for kubeconform, from the CRDs of the project itself:
 // the CRDs its charts deploy (<crdSourceDir>/<app>-crds/) and the ones vendored for import
@@ -93,7 +93,7 @@ function yamlFiles(dir: string, recurse: (name: string) => boolean): string[] {
 // The files holding the CRDs of the project
 export function crdFiles(config: ProjectConfig): string[] {
   return [
-    ...yamlFiles(config.crdSourceDir, (name) => name.endsWith("-crds")),
+    ...crdSourceDirs(config).flatMap((dir) => yamlFiles(dir, (name) => name.endsWith("-crds"))),
     ...yamlFiles(path.join(config.vendorDir, "capi"), () => false),
     ...yamlFiles(path.join(config.vendorDir, "crds"), () => false)
   ].sort();

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.0
+
+- `cdk8s-gitops init`: the files of a minimal project at the root of a new repository, passing its CI once synthesized: `cdk8s/` (one environment, the namespaces app, the Flux Kustomizations of the cluster, `APPS` for `new`, the tests of the Pod Security levels), and each optional: mise (`--no-mise`), the CI and Renovate of Gitea Actions (`--no-gitea`, `--no-renovate`), sops (`--age-recipient`, `--no-sops`), the pre-commit hook (`--no-hooks`). Nothing overwritten. `init`, `initFiles`, `parseInitArgs`, `k8sApiVersion`
+- `init --cluster <name>` (once per cluster): several clusters in one repository, an environment each (`cdk8s-dist/<cluster>/`, `cdk8s-secrets/<cluster>/` and its rule in `.sops.yaml`, its Flux), an app on every cluster or on the ones of its `clusters`, its namespace on the ones of `NAMESPACE_CLUSTERS`; a test of the project checks that each cluster has the namespaces of its apps
+- `crdSourceDir` may list several environments (a project whose clusters have different apps): `update-imports` and `kubeconform` take the CRDs of each, a CRD of several once. `crdSourceDirs`
+- `new`: the Deployment of plain resources meets the Pod Security level `restricted` (the non-root nginx on 8080, `securityContext`): it broke the default level of a namespace
+- `secrets check --staged`: no git error printed without a `.sops.yaml` (a project without sops)
+- `secrets check`: a post-quantum age private key (`AGE-SECRET-KEY-PQ-1...`, `age-keygen -pq`) is found too, it went unnoticed. README, `init`: post-quantum keys for the recipients of `.sops.yaml`
+
 ## 0.13.0
 
 - `podSecurityLabels(enforce, target)`: the Pod Security labels of a namespace, `target` reported (`warn`, `audit`) before being enforced. `podSecurityProblems(objects, { defaultLevel, exemptNamespaces })`: the pods of the manifests breaking the `baseline` or `restricted` level of their namespace (the strictest of its labels), for a test of the project; `readManifests(dir)`. README: moving a namespace to a stricter level (dry-run, warn, enforce)

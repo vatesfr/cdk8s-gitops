@@ -47,6 +47,79 @@ npm install --save-dev @vates/cdk8s-gitops
 
 `cdk8s` and `constructs` are peer dependencies: the ones of the project. The commands need `helm` (vendor, synth), `git` and `curl` (vendor), `kubeconform` (kubeconform), `sops` (secrets).
 
+## Getting started
+
+From a workstation with nothing installed (Linux or macOS) to a repository deployed by Flux. Everything but `git`, `curl` and `kubectl` access to the cluster comes from [mise](https://mise.jdx.dev): node (hence `npm` and `npx`), helm, kubeconform, sops and age, at the versions the repository pins.
+
+**1. mise**, then node for the commands run outside a repository (`npx`):
+
+```bash
+curl https://mise.run | sh
+echo 'eval "$(~/.local/bin/mise activate bash)"' >> ~/.bashrc   # zsh: ~/.zshrc, activate zsh
+exec $SHELL                                                     # a new shell, mise active
+mise use -g node@24                                             # node, npm, npx
+node --version && npx --version
+```
+
+**2. The npm registry of git.vates.tech**, where the package is: a token of your account (git.vates.tech, Settings, Applications, "Generate New Token", the `package` scope read only), in `~/.npmrc`. `read -s` keeps it out of the screen and of the shell history:
+
+```bash
+npm config set @vates:registry https://git.vates.tech/api/packages/vates/npm/
+read -rsp "Gitea token: " T && npm config set //git.vates.tech/api/packages/vates/npm/:_authToken "$T"; unset T
+npm view @vates/cdk8s-gitops version                            # the latest version: the token works
+```
+
+**3. Your age key** (with sops: the secrets are encrypted for it), once per person. Its private part stays in `~/.config/sops/age/keys.txt`, where sops looks for it; the public key (`age1pq1...`) is the one given to `init`, and to the people adding you to a repository. A post-quantum key (`-pq`, the default of `age-keygen` from age 1.4.0; sops from 3.12.0 decrypts with it, and Flux with it: its kustomize-controller v1.10.1 has sops 3.13.3): a classic key (`age1...`, or an `ssh-ed25519` public key, which sops also accepts) could be broken by a quantum computer, and the secrets encrypted for it today, kept in git, decrypted then.
+
+```bash
+mkdir -p ~/.config/sops/age
+mise exec age@1.3.2 -- age-keygen -pq -o ~/.config/sops/age/keys.txt   # prints "Public key: age1pq1..."
+```
+
+**4. The repository**: create it empty on git.vates.tech (no README), clone it, generate the project ([New repository](#new-repository)), then follow the steps `init` prints:
+
+```bash
+git clone https://git.vates.tech/<org>/<repo>.git && cd <repo>
+npx --yes @vates/cdk8s-gitops@latest init --age-recipient age1... --k8s-version 1.37.3
+mise trust && mise install       # the tools of mise.toml
+mise dependances                 # npm install, the git hooks
+mise run import                  # the types of Kubernetes (src/imports/)
+mise synth                       # cdk8s-dist/
+mise ci -- --skip check-images   # the checks of the CI (check-images: with the network)
+git add -A && git commit -m "feat: the project" && git push -u origin main
+```
+
+**5. The Actions secrets of the repository** (Settings, Actions, Secrets), for its CI and its Renovate:
+
+| Secret | |
+| --- | --- |
+| `NPM_TOKEN` | a token with the `package` read scope (the npm registry, as in 2.) |
+| `RENOVATE_TOKEN` | the token of the Renovate bot account, a collaborator of the repository |
+| `RENOVATE_GITHUB_COM_TOKEN` | a read-only github.com token: release lookups, changelogs |
+
+**6. Flux on the cluster**: the `README.md` that `init` wrote (Flux): Flux installed, the Secrets `git-credentials` and `sops-age` of `flux-system` created by hand (never committed), the public key of the cluster added to `.sops.yaml`, then `kubectl apply -f cdk8s-dist/prod/fluxcd-git/` once. From then on, a merge into `main` is deployed.
+
+**Then**, an app: `mise new <name>` (a Helm chart: in `cdk8s/charts.yaml` first, `mise regenerate`), `mise synth`, a pull request; the diff of `cdk8s-dist/` is what changes in the cluster.
+
+## New repository
+
+`cdk8s-gitops init`, at the root of a new repository (its `origin` is the repository the Flux of the cluster follows), writes a minimal project that passes its CI:
+
+```bash
+npm config set @vates:registry https://git.vates.tech/api/packages/vates/npm/
+npx --yes @vates/cdk8s-gitops init --age-recipient age1... [--k8s-version 1.37.3]
+```
+
+- `cdk8s/`: the project in the layout below, its tooling (TypeScript, ESLint, Prettier, Jest) at the versions of the package; one environment `prod`, the app `namespaces` (labeled with their Pod Security level, `restricted` by default) and the [Flux](#flux) of the cluster (`fluxcd-git`: its GitRepository, the root Kustomization, one Kustomization per app); `APPS` of `src/main.ts`, where [`new`](#new-app) adds an app; tests of the namespaces and of the Pod Security levels;
+- `mise.toml`: the tools, `kubectl` at `--k8s-version` (`k8sApiVersion`: its minor, `x.y.0`, the types `cdk8s import` has), and the tasks (`synth`, `regenerate`, `new`, `ci`, `sops`...);
+- `.gitea/workflows/`: the CI (`mise ci`) and the self-hosted [Renovate](#renovate) (Actions secrets `NPM_TOKEN`, `RENOVATE_TOKEN`, `RENOVATE_GITHUB_COM_TOKEN`), `renovate.json` extending the preset at the installed version;
+- [sops](#secrets-sops): `.sops.yaml` for the `--age-recipient`s (once per person; the key of the cluster added once created), `cdk8s-secrets/prod/`, an example secret;
+- `.githooks/`: the pre-commit hook refusing a secret in clear.
+
+**Several clusters** in one repository: `--cluster <name>`, once per cluster (default: one environment, `prod`). Each is an environment: its manifests in `cdk8s-dist/<cluster>/`, its Secrets in `cdk8s-secrets/<cluster>/` with its own rule in `.sops.yaml` (a cluster decrypts its Secrets only), its Flux. An app goes on every cluster, or on the ones of its `clusters` in `APPS`; its namespace on the ones of `NAMESPACE_CLUSTERS` (`src/config.ts`), and a test checks that each cluster has the namespaces of its apps. `crdSourceDir` lists the clusters: the CRDs of each are imported. The Kubernetes version (`k8sApiVersion`, kubectl) is the one of every cluster.
+
+Each part but `cdk8s/` is optional: `--no-mise` (with `--no-gitea --no-renovate`: they run the tasks of mise), `--no-gitea`, `--no-renovate`, `--no-sops`, `--no-hooks`. `--name` (default: the directory) names the project, `--git-url` (default: `origin`) the repository of Flux. Nothing is downloaded and no file overwritten: an existing one fails, nothing written. Then, as it prints: `mise dependances`, `mise run import` (the types of Kubernetes), `mise synth`, `mise ci`, and the bootstrap of Flux (the `README.md` it writes).
+
 ## Usage
 
 A project, with the default layout:
@@ -260,7 +333,7 @@ npx cdk8s-gitops secrets check --staged             # pre-commit hook: the same,
 
 `encrypt` re-encrypts only what changed (sops is not deterministic): encrypting twice gives no diff. It synthesizes first, so a failing app encrypts nothing; the plain manifests only exist in a private temporary directory.
 
-`.sops.yaml`, at the root of the repository, gives the age recipients: the people (their age or ssh-ed25519 public keys) for the code, the people and the key of the cluster for the manifests of its environment, of which only the values are encrypted (metadata stays readable in the diffs):
+`.sops.yaml`, at the root of the repository, gives the age recipients (post-quantum keys, `age-keygen -pq`: see [Getting started](#getting-started)): the people (their age or ssh-ed25519 public keys) for the code, the people and the key of the cluster for the manifests of its environment, of which only the values are encrypted (metadata stays readable in the diffs):
 
 ```yaml
 keys:
@@ -451,7 +524,7 @@ The paths are relative to the cdk8s project (the working directory of the comman
 | `vendorConfigFile` | `src/config-vendor.ts` | |
 | `helmValuesTypesDir` | `src/imports/helm-values` | emptied by `vendor` |
 | `distDir` | `../cdk8s-dist` | all environments |
-| `crdSourceDir` | `../cdk8s-dist/prod` | the environment whose `<app>-crds/` are imported |
+| `crdSourceDir` | `../cdk8s-dist/prod` | the environment whose `<app>-crds/` are imported and checked (kubeconform); a list when the environments have different apps (a CRD of several: the first one) |
 | `cdk8sFile` | `cdk8s.yaml` | |
 | `synthCommand` | `npm run synth` | run by `check-synth` |
 | `secretsDir` | `src/secrets` | the code of the secrets, in clear (gitignored) |

@@ -6,6 +6,7 @@ import { checkSynth, kubeconform, safeSynth } from "./checks";
 import { ciSummary, runCi } from "./ci";
 import { loadConfig, ProjectConfig } from "./config";
 import { updateImports } from "./imports";
+import { init, parseInitArgs } from "./init";
 import { newApp } from "./new-app";
 import { checkSecrets, checkStagedSecrets, decryptSecrets, encryptSecrets } from "./secrets";
 import { vendor } from "./vendor";
@@ -13,6 +14,11 @@ import { vendor } from "./vendor";
 // cdk8s-gitops <command>, run in the directory of the cdk8s project (its cdk8s.yaml)
 const USAGE = `Usage: cdk8s-gitops <command>
 
+  init [--name <name>] [--git-url <url>] [--k8s-version <x.y.z>] [--age-recipient <r>]...
+       [--no-mise] [--no-gitea] [--no-renovate] [--no-sops] [--no-hooks]
+                    at the root of a new repository: the files of a minimal project (cdk8s/,
+                    its Flux), with mise, the CI and Renovate of Gitea, sops, the git hooks
+                    (each optional); nothing overwritten
   vendor [--force]  download what charts.yaml declares into the vendor directory, generate
                     the module of their paths and the types of the Helm values
   update-imports    write the imports of cdk8s.yaml (k8s, synthesized and vendored CRDs);
@@ -90,6 +96,11 @@ function report(errors: string[], ok: string): number {
 
 async function main(argv: string[]): Promise<number> {
   const [command, ...args] = argv;
+  // before loadConfig: there is no project yet
+  if (command === "init") {
+    init(".", parseInitArgs(args, ".")).forEach((line) => console.log(line));
+    return 0;
+  }
   const config = loadConfig();
   switch (command) {
     case "vendor":

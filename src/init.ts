@@ -1,0 +1,1010 @@
+import { execFileSync } from "child_process";
+import * as fs from "fs";
+import * as path from "path";
+import { packageVersion } from "./renovate-preset";
+
+// `cdk8s-gitops init`: the files of a new repository, run at its root. The cdk8s project in
+// cdk8s/ (the default layout of ProjectConfig: a Namespaces app, the Flux Kustomizations
+// applying cdk8s-dist/prod/, the tests of the Pod Security levels), and around it what each
+// part brings, every one optional: mise (the tools and the tasks), the CI and Renovate of
+// Gitea Actions, the secrets (sops), the git hooks. Every file is computed before any is
+// written, and none is overwritten: an existing file fails, the repository left as it was.
+// Nothing is downloaded: the next steps it prints install, import and synthesize.
+
+export const PROJECT_DIR = "cdk8s";
+
+// The Kubernetes version of a new project, unless --k8s-version
+export const DEFAULT_K8S_VERSION = "1.37";
+
+// The environment of a project with one cluster, unless --cluster
+export const DEFAULT_CLUSTER = "prod";
+
+// The versions of the files of a new project that the package does not depend on itself;
+// the rest are its own (package.json). Renovate bumps them all in the project afterwards.
+const CDK8S_CLI_VERSION = "^2.207.67";
+const RENOVATE_VERSION = "44.148.3";
+const MISE_TOOLS: Readonly<Record<string, string>> = {
+  node: "24",
+  helm: "4.3",
+  kubeconform: "0.8.0"
+};
+const SOPS_TOOLS: Readonly<Record<string, string>> = { sops: "3.13.3", age: "1.3.2" };
+
+// The Secret of the credentials of the repository, and the one of the age private key of the
+// cluster (namespace flux-system): created by hand, never committed
+export const GIT_SECRET = "git-credentials";
+
+export interface InitOptions {
+  // The name of the project: its npm package, the README
+  readonly name: string;
+  // The repository the Flux of the clusters follows
+  readonly gitUrl: string;
+  // The clusters deployed from the repository, one environment each: cdk8s-dist/<cluster>/,
+  // cdk8s-secrets/<cluster>/ and its Flux. An app goes on every one, or on the ones it lists
+  readonly clusters: readonly string[];
+  // The Kubernetes version of the cluster, x.y or x.y.z: the kubectl of mise.toml, and its
+  // minor the k8sApiVersion of charts.yaml (x.y.0: `cdk8s import` has the types of a minor)
+  readonly k8sVersion: string;
+  // The recipients of .sops.yaml (age1... or ssh-ed25519 ...), with sops
+  readonly ageRecipients: readonly string[];
+  readonly mise: boolean;
+  readonly gitea: boolean;
+  readonly renovate: boolean;
+  readonly sops: boolean;
+  readonly hooks: boolean;
+}
+
+const USAGE_FLAGS =
+  "--name <name> --git-url <url> --cluster <name> --k8s-version <x.y.z> " +
+  "--age-recipient <recipient> " +
+  "--no-mise --no-gitea --no-renovate --no-sops --no-hooks";
+
+// The options of `init <args>`, run in `root`: the name of the directory and the origin of
+// its git repository by default
+export function parseInitArgs(args: readonly string[], root: string): InitOptions {
+  const values: Record<string, string> = {};
+  const ageRecipients: string[] = [];
+  const clusters: string[] = [];
+  const disabled = new Set<string>();
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (/^--no-(mise|gitea|renovate|sops|hooks)$/.test(arg)) {
+      disabled.add(arg.slice("--no-".length));
+    } else if (
+      ["--name", "--git-url", "--cluster", "--k8s-version", "--age-recipient"].includes(arg)
+    ) {
+      const value = args[++i];
+      if (value === undefined || value.startsWith("--")) {
+        throw new Error(`${arg}: a value is needed`);
+      }
+      if (arg === "--age-recipient") {
+        ageRecipients.push(value);
+      } else if (arg === "--cluster") {
+        clusters.push(value);
+      } else {
+        values[arg] = value;
+      }
+    } else {
+      throw new Error(`unknown argument "${arg}" (${USAGE_FLAGS})`);
+    }
+  }
+  const options: InitOptions = {
+    name: values["--name"] ?? path.basename(path.resolve(root)),
+    gitUrl: values["--git-url"] ?? originUrl(root),
+    clusters: clusters.length > 0 ? clusters : [DEFAULT_CLUSTER],
+    k8sVersion: (values["--k8s-version"] ?? DEFAULT_K8S_VERSION).replace(/^v/, ""),
+    ageRecipients,
+    mise: !disabled.has("mise"),
+    gitea: !disabled.has("gitea"),
+    renovate: !disabled.has("renovate"),
+    sops: !disabled.has("sops"),
+    hooks: !disabled.has("hooks")
+  };
+  validateInitOptions(options);
+  return options;
+}
+
+function originUrl(root: string): string {
+  try {
+    return execFileSync("git", ["remote", "get-url", "origin"], {
+      cwd: root,
+      stdio: ["ignore", "pipe", "ignore"]
+    })
+      .toString()
+      .trim();
+  } catch {
+    throw new Error(
+      "no origin remote: --git-url <url>, the repository the Flux of the cluster follows"
+    );
+  }
+}
+
+// k8sApiVersion: the .0 of the minor of the cluster
+export function k8sApiVersion(options: InitOptions): string {
+  return `${/^\d+\.\d+/.exec(options.k8sVersion)?.[0]}.0`;
+}
+
+export function validateInitOptions(options: InitOptions): void {
+  if (!/^[a-z0-9][a-z0-9._-]*$/.test(options.name)) {
+    throw new Error(`invalid name "${options.name}": lowercase, e.g. kubernetes-mgmt (--name)`);
+  }
+  for (const cluster of options.clusters) {
+    if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(cluster)) {
+      throw new Error(`invalid cluster "${cluster}": kebab-case, e.g. kubernetes-1 (--cluster)`);
+    }
+  }
+  if (options.clusters.length === 0 || new Set(options.clusters).size < options.clusters.length) {
+    throw new Error(`clusters: one at least, each once (${options.clusters.join(", ")})`);
+  }
+  if (!/^\d+\.\d+(\.\d+)?$/.test(options.k8sVersion)) {
+    throw new Error(
+      `invalid Kubernetes version "${options.k8sVersion}": x.y or x.y.z (--k8s-version)`
+    );
+  }
+  if (!options.mise && (options.gitea || options.renovate)) {
+    throw new Error(
+      "--no-mise: the CI and Renovate run the tasks of mise, add --no-gitea --no-renovate"
+    );
+  }
+  if (options.sops && options.ageRecipients.length === 0) {
+    throw new Error(
+      "sops: --age-recipient <age1...|ssh-ed25519 ...> (once per person), or --no-sops"
+    );
+  }
+  for (const recipient of options.ageRecipients) {
+    if (!/^(age1[0-9a-z]+|ssh-(ed25519|rsa) \S+)$/.test(recipient)) {
+      throw new Error(`invalid age recipient "${recipient}": age1... or ssh-ed25519 <key>`);
+    }
+  }
+}
+
+// The files of a new repository (path relative to its root -> content)
+export function initFiles(options: InitOptions): Map<string, string> {
+  validateInitOptions(options);
+  const files = new Map<string, string>();
+  const project = (file: string, content: string) => files.set(`${PROJECT_DIR}/${file}`, content);
+
+  files.set("README.md", readme(options));
+  if (options.mise) {
+    files.set("mise.toml", miseToml(options));
+  }
+  if (options.sops) {
+    files.set(".sops.yaml", sopsYaml(options));
+    // the directory of the secrets Kustomization of each Flux, empty until the first secret
+    for (const cluster of options.clusters) {
+      files.set(`cdk8s-secrets/${cluster}/.gitkeep`, "");
+    }
+  }
+  if (options.hooks) {
+    files.set(".githooks/pre-commit", hook(options, "pre-commit"));
+    files.set(".githooks/pre-merge-commit", hook(options, "pre-merge-commit"));
+  }
+  if (options.gitea) {
+    files.set(".gitea/workflows/ci.yaml", ciWorkflow());
+  }
+  if (options.renovate) {
+    files.set("renovate.json", renovateJson());
+    if (options.gitea) {
+      files.set(".gitea/workflows/renovate.yaml", renovateWorkflow());
+    }
+  }
+
+  project("package.json", packageJson(options));
+  project(".npmrc", NPMRC);
+  project(
+    ".gitignore",
+    ["node_modules/", "lib/", ...(options.sops ? ["src/secrets/"] : [])].join("\n") + "\n"
+  );
+  project(".prettierrc", PRETTIERRC);
+  project(".prettierignore", "src/imports/**\n");
+  project("eslint.config.js", ESLINT_CONFIG);
+  project("jest.config.js", JEST_CONFIG);
+  project("tsconfig.json", TSCONFIG);
+  project("tsconfig.test.json", TSCONFIG_TEST);
+  project("cdk8s.yaml", cdk8sYaml(options));
+  project("charts.yaml", chartsYaml(options));
+  project("src/main.ts", mainSource(options));
+  project("src/config.ts", configSource(options));
+  project("src/environments.ts", environmentsSource(options));
+  project("src/charts/namespaces.ts", NAMESPACES_SOURCE);
+  if (options.renovate) {
+    project("src/versions.ts", VERSIONS_SOURCE);
+  }
+  if (options.sops) {
+    project("src/secrets.example/canary.ts", CANARY_SOURCE);
+  }
+  project("test/namespaces.test.ts", NAMESPACES_TEST);
+  project("test/clusters.test.ts", CLUSTERS_TEST);
+  return files;
+}
+
+// The files of `options` written in `root`, the hooks executable. Throws, before anything is
+// written, if one of them exists. Returns what to print: the files, then the next steps.
+export function init(root: string, options: InitOptions): string[] {
+  const files = initFiles(options);
+  const existing = [...files.keys()].filter((f) => fs.existsSync(path.join(root, f)));
+  if (existing.length > 0) {
+    throw new Error(`nothing written, these files exist:\n  ${existing.join("\n  ")}`);
+  }
+  for (const [file, content] of files) {
+    const target = path.join(root, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, content, { mode: file.startsWith(".githooks/") ? 0o755 : 0o644 });
+  }
+  return [...[...files.keys()].map((f) => `Created ${f}`), "", ...nextSteps(options)];
+}
+
+export function nextSteps(options: InitOptions): string[] {
+  const run = (task: string, npm: string) => (options.mise ? `mise ${task}` : npm);
+  return [
+    "Next steps:",
+    ...(options.mise ? ["  mise trust && mise install"] : []),
+    `  ${run("dependances", `cd ${PROJECT_DIR} && npm install`)}`,
+    `  ${run("run import", "npm run vendor && npm run update-imports")}   # the types of Kubernetes ${k8sApiVersion(options)}`,
+    `  ${run("synth", "npm run synth")}`,
+    `  ${run("ci -- --skip check-images", "npx cdk8s-gitops ci --skip check-images")}`,
+    "  git add -A && git commit",
+    `Then the Flux of ${options.clusters.length > 1 ? "each cluster" : "the cluster"}: README.md`
+  ];
+}
+
+// ------------------------------------------------------------------------------------------
+// The files of the repository
+// ------------------------------------------------------------------------------------------
+
+function readme(o: InitOptions): string {
+  const run = (task: string, npm: string) => (o.mise ? `mise ${task}` : `npm run ${npm}`);
+  const clusters = o.clusters.map((c) => `\`${c}\``).join(", ");
+  return `# ${o.name}
+
+The manifests of ${o.clusters.length > 1 ? `the clusters ${clusters}` : `the cluster ${clusters}`}, written in TypeScript with
+[cdk8s](https://cdk8s.io) and [@vates/cdk8s-gitops](https://git.vates.tech/vates/cdk8s-gitops): the code
+is in \`${PROJECT_DIR}/\`, the manifests it synthesizes in \`cdk8s-dist/<cluster>/\` (committed: what the
+Flux of the cluster deploys), one directory per app.
+
+## Quickstart
+
+From a workstation with nothing installed (mise, node, the age key): the Getting started of
+[@vates/cdk8s-gitops](https://git.vates.tech/vates/cdk8s-gitops#getting-started).
+
+\`@vates/cdk8s-gitops\` is on the npm registry of git.vates.tech: a token with the \`package\`
+read scope, in \`~/.npmrc\`:
+
+\`\`\`bash
+read -rsp "Gitea token: " T && npm config set //git.vates.tech/api/packages/vates/npm/:_authToken "$T"; unset T
+\`\`\`
+
+${
+  o.mise
+    ? `The tools are pinned in \`mise.toml\`:
+
+\`\`\`bash
+mise trust && mise install
+mise dependances   # npm install${o.hooks ? ", and the git hooks" : ""}
+mise synth         # cdk8s-dist/
+mise ci            # the checks of the CI
+\`\`\`
+`
+    : `\`\`\`bash
+cd ${PROJECT_DIR} && npm install${o.hooks ? " && git config core.hooksPath .githooks" : ""}
+npm run synth            # cdk8s-dist/
+npx cdk8s-gitops ci      # the checks of the CI
+\`\`\`
+`
+}
+## Adding an app
+
+\`\`\`bash
+${o.mise ? "mise new <name>" : "npx cdk8s-gitops new <name>"}   # src/charts/<name>.ts, its namespace, its entry in APPS (src/main.ts)
+\`\`\`
+
+A Helm chart: declare it in \`${PROJECT_DIR}/charts.yaml\`, \`${run("regenerate", "vendor")}\`, then
+\`${o.mise ? "mise new <chart>" : "npx cdk8s-gitops new <chart>"}\`. Its \`dependsOn\` in \`APPS\`: what must be ready first.
+
+An app goes on every cluster; on some only: its \`clusters\` in \`APPS\`, and the ones of its
+namespace in \`NAMESPACE_CLUSTERS\` (\`src/config.ts\`). A test checks that each cluster has the
+namespaces of its apps.
+${
+  o.sops
+    ? `
+## Secrets
+
+Written as cdk8s code in \`${PROJECT_DIR}/src/secrets/\` (gitignored, see \`src/secrets.example/\`),
+encrypted with sops for the recipients of \`.sops.yaml\`: \`mise sops\` (the code in
+\`${PROJECT_DIR}/secrets/\`, the Secrets in \`cdk8s-secrets/<cluster>/\`), \`mise unsops\` to get the code back.
+Each cluster decrypts its own Secrets only (its rule in \`.sops.yaml\`).
+Never commit a secret in clear${o.hooks ? ": the pre-commit hook refuses it" : ""}.
+`
+    : ""
+}
+## Flux
+
+A cluster deploys \`cdk8s-dist/<cluster>/\` with Flux: \`cdk8s-dist/<cluster>/fluxcd-git/\` holds the
+GitRepository of this repository (\`${o.gitUrl}\`, branch \`main\`), the root Kustomization
+applying that directory, and one Kustomization per app. Once, on each cluster:
+
+1. Install Flux (\`flux install\`), or deploy its controllers as an app of this repository.
+2. The credentials of this repository: the Secret \`${GIT_SECRET}\` of \`flux-system\` (\`username\`,
+   \`password\`: a token with the repository read scope).${
+     o.sops
+       ? `
+3. The age private key of the cluster (\`age-keygen -pq\`: post-quantum): the Secret \`sops-age\` of \`flux-system\` (\`age.agekey\`),
+   its public key added to the \`cdk8s-secrets/<cluster>/\` rule of \`.sops.yaml\`, then \`mise unsops && mise sops\`
+   (the Secrets encrypted again for it).`
+       : ""
+   }
+${o.sops ? "4" : "3"}. \`kubectl apply -f cdk8s-dist/<cluster>/fluxcd-git/\`: Flux takes over from there.
+`;
+}
+
+function miseToml(o: InitOptions): string {
+  const tools = {
+    ...MISE_TOOLS,
+    // the minor of k8sApiVersion (check-versions)
+    kubectl: o.k8sVersion,
+    ...(o.sops ? SOPS_TOOLS : {})
+  };
+  const task = (name: string, description: string, run: string) =>
+    `[tasks.${name}]\ndescription = ${JSON.stringify(description)}\nrun = ${JSON.stringify(run)}\n`;
+  return [
+    `# The tools and the tasks of the repository: \`mise <task>\` works from any directory of it.
+[tools]
+${Object.entries(tools)
+  .map(([tool, version]) => `${tool} = "${version}"`)
+  .join("\n")}
+
+# Every task runs in ${PROJECT_DIR}/ (its paths are relative to it: ../cdk8s-dist, src/, ...)
+[task_config]
+dir = "{{config_root}}/${PROJECT_DIR}"
+`,
+    task(
+      "install",
+      "Install the npm dependencies from the lock file (CI, Renovate)",
+      "npm ci --no-audit --no-fund"
+    ),
+    task(
+      "dependances",
+      `Install the npm dependencies${o.hooks ? " and the git hooks (pre-commit: no secret in clear)" : ""}`,
+      `npm install${o.hooks ? " && git config core.hooksPath .githooks" : ""}`
+    ),
+    task(
+      "new",
+      "Scaffold a new app <name>: its chart (Helm if vendored, else plain Kubernetes resources), its namespace, its APPS entry",
+      "npx cdk8s-gitops new"
+    ),
+    task(
+      "import",
+      "Vendor charts.yaml and import the types (k8s, the CRDs of cdk8s-dist/ and of the vendored sources)",
+      "npm run vendor && npm run update-imports"
+    ),
+    task(
+      "regenerate",
+      "Regenerate everything from charts.yaml and src/: vendor, synth, import the CRDs, synth again (after a bump, e.g. by Renovate)",
+      "npm run vendor && npm run synth && npm run update-imports && npm run synth"
+    ),
+    task("synth", "Synthesize the manifests into ../cdk8s-dist", "npm run synth"),
+    task("lint", "Run ESLint", "npm run lint"),
+    task("format", "Format the code with Prettier", "npm run format"),
+    task("test", "Run the Jest tests", "npm test"),
+    task(
+      "ci",
+      "Run the checks of the CI (ciSteps): format, lint, test, vendor, versions, synth, kubeconform, images, secrets. --skip <step>[,<step>]",
+      "npx cdk8s-gitops ci"
+    ),
+    ...(o.sops
+      ? [
+          task(
+            "sops",
+            "Encrypt src/secrets/ into secrets/ and ../cdk8s-secrets/ (--prune deletes the encrypted files with no source)",
+            "npm run build && npx cdk8s-gitops secrets encrypt"
+          ),
+          task(
+            "unsops",
+            "Decrypt secrets/ into src/secrets/ (--force overwrites local changes)",
+            "npx cdk8s-gitops secrets decrypt"
+          )
+        ]
+      : []),
+    ...(o.hooks
+      ? [
+          task(
+            "pre-commit",
+            "The checks of the git pre-commit hook (.githooks/pre-commit), on the staged files",
+            "npx cdk8s-gitops secrets check --staged"
+          )
+        ]
+      : [])
+  ].join("\n");
+}
+
+function sopsYaml(o: InitOptions): string {
+  const anchors = o.ageRecipients.map((_, i) => `recipient_${i + 1}`);
+  const list = anchors.map((a) => `*${a}`).join(", ");
+  return `# The age recipients of the secrets (\`mise sops\`, \`cdk8s-gitops secrets\`): one public key per
+# person allowed to decrypt, and the key of the cluster for its Secrets (the private key is the
+# flux-system/sops-age Secret, never committed). After a change: \`mise sops\`, commit everything.
+# Post-quantum keys (age1pq1..., \`age-keygen -pq\`) only: a Secret is as weak as the weakest of
+# its recipients, and a classic key (age1..., ssh-ed25519) could be broken by a quantum computer,
+# what is encrypted for it today decrypted then.
+# Anchor names: letters, digits, '_' and '-' only.
+keys:
+${o.ageRecipients.map((r, i) => `  - &${anchors[i]} ${r}`).join("\n")}
+creation_rules:
+  # the Secrets the Flux of each cluster applies, only their values encrypted: one rule per
+  # cluster, its key added to it (- &fluxcd_<cluster> age1pq1...), else its Flux cannot decrypt
+  # them; and no other cluster can
+${o.clusters
+  .map(
+    (c) => `  - path_regex: cdk8s-secrets/${c}/.*\\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    age: [${list}]
+`
+  )
+  .join("")}  # the cdk8s code of the secrets, encrypted as a whole: humans only
+  - path_regex: ${PROJECT_DIR}/secrets/.*\\.sops$
+    age: [${list}]
+`;
+}
+
+function hook(o: InitOptions, name: string): string {
+  return `#!/usr/bin/env bash
+# ${name === "pre-commit" ? "No secret in clear in a commit" : "Same as pre-commit, for merge commits (a merge does not run the pre-commit hook)"}. Enabled by ${o.mise ? "`mise dependances`" : "`git config core.hooksPath .githooks`"}.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+${
+  o.mise
+    ? `
+if ! command -v mise >/dev/null 2>&1; then
+  echo "${name}: mise not found, see README.md (Quickstart)" >&2
+  exit 1
+fi
+
+exec mise run --quiet pre-commit
+`
+    : `cd ${PROJECT_DIR}
+exec npx --no-install cdk8s-gitops secrets check --staged
+`
+}`;
+}
+
+function ciWorkflow(): string {
+  return `name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # the tools at the versions pinned in mise.toml
+      - uses: jdx/mise-action@v5
+
+      # @vates/cdk8s-gitops is on the npm registry of git.vates.tech: a token with the package
+      # read scope (Actions secret NPM_TOKEN), in the ~/.npmrc of the job
+      - name: npm registry token
+        env:
+          NPM_TOKEN: \${{ secrets.NPM_TOKEN }}
+        run: npm config set //git.vates.tech/api/packages/vates/npm/:_authToken "$NPM_TOKEN"
+
+      - run: mise run install
+      # every step of ciSteps, each in a group of the log, all run even after a failure
+      - run: mise run ci
+`;
+}
+
+function renovateWorkflow(): string {
+  return `name: Renovate
+
+# Self-hosted Renovate (renovate.json): a bump of ${PROJECT_DIR}/ regenerates the vendored sources and
+# the manifests in its PR (mise run regenerate), which the hosted Renovate cannot do.
+# Actions secrets: RENOVATE_TOKEN (the bot account), NPM_TOKEN (package read),
+# RENOVATE_GITHUB_COM_TOKEN (a read-only github.com token: release lookups, changelogs).
+on:
+  schedule:
+    - cron: "0 5 * * 1" # Monday morning (renovate.json: "before 9am on monday", Europe/Paris)
+  workflow_dispatch:
+
+jobs:
+  renovate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # the job token, left in .git/config, would be sent along with the bot token
+          persist-credentials: false
+
+      - uses: jdx/mise-action@v5
+
+      - name: npm registry token
+        env:
+          NPM_TOKEN: \${{ secrets.NPM_TOKEN }}
+        run: npm config set //git.vates.tech/api/packages/vates/npm/:_authToken "$NPM_TOKEN"
+
+      # git authenticates with the bot token through this header: in this runner, the token
+      # Renovate puts in the URL is dropped after a (wrongly detected) redirect
+      - name: Git credentials for Renovate
+        env:
+          T: \${{ secrets.RENOVATE_TOKEN }}
+        run: >-
+          git config --global http.https://git.vates.tech/.extraheader
+          "AUTHORIZATION: basic $(printf 'renovate-bot:%s' "$T" | base64 -w0)"
+
+      - name: Renovate
+        run: npx --yes renovate@${RENOVATE_VERSION}
+        env:
+          RENOVATE_PLATFORM: gitea
+          RENOVATE_ENDPOINT: https://git.vates.tech/api/v1
+          RENOVATE_GIT_URL: endpoint
+          RENOVATE_REPOSITORIES: \${{ github.repository }}
+          RENOVATE_TOKEN: \${{ secrets.RENOVATE_TOKEN }}
+          RENOVATE_HOST_RULES: '[{"matchHost": "git.vates.tech", "hostType": "npm", "token": "\${{ secrets.NPM_TOKEN }}"}]'
+          GITHUB_COM_TOKEN: \${{ secrets.RENOVATE_GITHUB_COM_TOKEN }}
+          RENOVATE_GIT_AUTHOR: "Renovate Bot <renovate@vates.tech>"
+          RENOVATE_ONBOARDING: "false"
+          RENOVATE_REQUIRE_CONFIG: "required"
+          # the only commands renovate.json may run (postUpgradeTasks of the preset)
+          RENOVATE_ALLOWED_COMMANDS: '["^mise trust$", "^mise run install$", "^mise run regenerate$"]'
+          LOG_LEVEL: info
+`;
+}
+
+function renovateJson(): string {
+  return (
+    JSON.stringify(
+      {
+        $schema: "https://docs.renovatebot.com/renovate-schema.json",
+        extends: [
+          "config:recommended",
+          `local>vates/cdk8s-gitops:renovate-preset#v${packageVersion()}`
+        ],
+        timezone: "Europe/Paris",
+        schedule: ["before 9am on monday"],
+        labels: ["dependencies"],
+        customManagers: [],
+        packageRules: []
+      },
+      null,
+      2
+    ) + "\n"
+  );
+}
+
+// ------------------------------------------------------------------------------------------
+// The files of the cdk8s project
+// ------------------------------------------------------------------------------------------
+
+// The versions of the tooling: the ones of this package (its own version, its peers)
+function packageJson(o: InitOptions): string {
+  const own = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8")) as {
+    devDependencies: Record<string, string>;
+  };
+  const pick = (names: string[]) =>
+    Object.fromEntries(names.map((n) => [n, own.devDependencies[n]]));
+  const ciSteps = [
+    { name: "check-format", run: 'npx --no-install prettier --check "src/**/*.ts" "test/**/*.ts"' },
+    { name: "lint", run: "npm run lint" },
+    { name: "test", run: "npm test" },
+    "check-vendor",
+    "check-versions",
+    "check-synth",
+    "kubeconform",
+    "check-images"
+  ];
+  const config = {
+    // the CRDs of every cluster (each its apps), unless the default (../cdk8s-dist/prod)
+    ...(o.clusters.join() === DEFAULT_CLUSTER
+      ? {}
+      : { crdSourceDir: o.clusters.map((c) => `../cdk8s-dist/${c}`) }),
+    // without sops no .sops.yaml: the default steps but check-secrets (the hook still checks
+    // the staged files)
+    ...(o.sops ? {} : { ciSteps })
+  };
+  return (
+    JSON.stringify(
+      {
+        name: o.name,
+        version: "0.1.0",
+        private: true,
+        scripts: {
+          build: "tsc",
+          synth: "npm run build && cdk8s-gitops synth",
+          vendor: "cdk8s-gitops vendor && prettier --write --log-level warn src/config-vendor.ts",
+          "update-imports": "cdk8s-gitops update-imports && cdk8s import --check-upgrade=false",
+          new: "cdk8s-gitops new",
+          lint: 'eslint "src/**/*.ts" "test/**/*.ts"',
+          format: 'prettier --write "src/**/*.ts" "test/**/*.ts"',
+          test: "jest"
+        },
+        dependencies: {
+          "@vates/cdk8s-gitops": `^${packageVersion()}`,
+          ...pick(["cdk8s", "constructs"])
+        },
+        devDependencies: {
+          "cdk8s-cli": CDK8S_CLI_VERSION,
+          ...pick([
+            "@eslint/js",
+            "@types/jest",
+            "@types/node",
+            "eslint",
+            "jest",
+            "prettier",
+            "ts-jest",
+            "typescript",
+            "typescript-eslint"
+          ])
+        },
+        ...(Object.keys(config).length > 0 ? { "cdk8s-gitops": config } : {})
+      },
+      null,
+      2
+    ) + "\n"
+  );
+}
+
+const NPMRC = `# @vates/cdk8s-gitops is on the npm registry of git.vates.tech, which needs a token with the
+# package read scope: in ~/.npmrc (README, Quickstart), in the CI from the NPM_TOKEN secret.
+@vates:registry=https://git.vates.tech/api/packages/vates/npm/
+`;
+
+const PRETTIERRC = `{
+  "semi": true,
+  "singleQuote": false,
+  "printWidth": 100,
+  "trailingComma": "none"
+}
+`;
+
+const ESLINT_CONFIG = `const js = require("@eslint/js");
+const tseslint = require("typescript-eslint");
+
+module.exports = tseslint.config(
+  js.configs.recommended,
+  ...tseslint.configs.recommended,
+  // alone in its object: ignored by every other one (the generated types of src/imports/)
+  { ignores: ["lib/", "node_modules/", "src/imports/"] },
+  {
+    rules: {
+      "@typescript-eslint/no-explicit-any": "off"
+    }
+  }
+);
+`;
+
+const JEST_CONFIG = `/** @type {import('jest').Config} */
+module.exports = {
+  preset: "ts-jest",
+  testEnvironment: "node",
+  testMatch: ["<rootDir>/test/**/*.test.ts"],
+  transform: {
+    // tsconfig.json limits \`types\` to node (and rootDir to src/) for the build
+    "^.+\\\\.ts$": ["ts-jest", { tsconfig: "tsconfig.test.json" }]
+  }
+};
+`;
+
+const TSCONFIG = `{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "outDir": "lib",
+    "types": ["node"],
+    "rootDir": "src",
+    "strict": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*.ts"]
+}
+`;
+
+const TSCONFIG_TEST = `{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true,
+    "types": ["node", "jest"]
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts"]
+}
+`;
+
+// Rewritten by update-imports (the CRDs it finds): k8s only until then
+function cdk8sYaml(o: InitOptions): string {
+  return `language: typescript
+app: node lib/main.js
+output: ../cdk8s-dist
+importDirectory: src/imports
+imports:
+  - k8s@${k8sApiVersion(o)}
+`;
+}
+
+function chartsYaml(o: InitOptions): string {
+  return `# What the apps deploy from outside (README of @vates/cdk8s-gitops), vendored into vendor/:
+# \`mise regenerate\` after a change. k8sApiVersion: the Kubernetes version of the clusters (the
+# types of src/imports/k8s, helm template, kubeconform).
+k8sApiVersion: ${k8sApiVersion(o)}
+helmCharts: []
+manifests: []
+`;
+}
+
+function mainSource(o: InitOptions): string {
+  return `import {
+  CustomApp,
+  FluxKustomizations,
+  ObjectKind,
+  disablePrune,
+  fluxApps,
+  forceJobs
+} from "@vates/cdk8s-gitops";
+import { Namespaces } from "./charts/namespaces";
+import { NAMESPACES } from "./config";
+import { DIST_DIR, distDir, Environment, EnvironmentName, ENVIRONMENTS } from "./environments";
+
+interface AppDefinition {
+  // Output directory, in cdk8s-dist/<environment>/
+  dir: string;
+  name: string;
+  // \`env\` is only needed by the charts whose values differ between environments
+  build: (app: CustomApp, name: string, env: Environment) => void;
+  // Flux deploys each dir with its own Kustomization: the ones that must be ready first
+  // (other app dirs${o.sops ? ', or "secrets"' : ""}). Namespaces and the app's own CRDs always come first.
+  dependsOn?: string[];
+  // Whether Flux deletes what is removed from the dir (default true)
+  prune?: boolean;
+  // How long Flux waits for the dir to be ready (default 5m0s)
+  timeout?: string;
+  // The clusters it goes on (default: every one). Its namespace: NAMESPACE_CLUSTERS (config.ts)
+  clusters?: EnvironmentName[];
+}
+
+// The apps: \`mise new <name>\` adds one first
+const APPS: AppDefinition[] = [
+  {
+    dir: "namespaces",
+    name: "ns",
+    build: (app, name, env) => new Namespaces(app, name, env),
+    // deleting a Namespace deletes everything in it (flux-system included): a namespace
+    // removed from NAMESPACES is deleted by hand
+    prune: false
+  }
+];
+
+// The objects Flux never deletes, in every app, whatever the prune of its Kustomization: what
+// holds data or whose deletion cascades. Deleting one is done by hand.
+const KEPT_KINDS: ObjectKind[] = [{ group: "", kind: "PersistentVolumeClaim" }];
+
+// The directory of the Flux Kustomizations in cdk8s-dist/<env>/, applied by the root
+const FLUX_DIR = "fluxcd-git";
+
+for (const env of Object.values(ENVIRONMENTS)) {
+  const apps = APPS.filter((a) => a.clusters === undefined || a.clusters.includes(env.name));
+  for (const { dir, name, build } of apps) {
+    const app = new CustomApp({ outdir: distDir(env, dir) });
+    build(app, name, env);
+    disablePrune(app, KEPT_KINDS);
+    // a Job is immutable: Flux recreates one a new version changes
+    forceJobs(app);
+    app.synth();
+  }
+
+  // Last: the Flux of the cluster, one Kustomization per dir above (fluxApps finds the
+  // <dir>-crds directories their synth produced). Its credentials (${GIT_SECRET}) are created
+  // by hand (README.md, Flux)
+  const app = new CustomApp({ outdir: distDir(env, FLUX_DIR) });
+  new FluxKustomizations(app, "flux", {
+    name: "fluxcd-config",
+    namespace: NAMESPACES.fluxcd,
+    url: ${JSON.stringify(o.gitUrl)},
+    ref: env.gitRef,
+    secretRef: "${GIT_SECRET}",
+    distPath: \`cdk8s-dist/\${env.name}\`,${o.sops ? "\n    secretsPath: `cdk8s-secrets/${env.name}`," : ""}
+    fluxDir: FLUX_DIR,
+    apps: fluxApps(\`\${DIST_DIR}/\${env.name}\`, apps)
+  });
+  app.synth();
+}
+`;
+}
+
+function configSource(o: InitOptions): string {
+  return `import { PodSecurityLevel } from "@vates/cdk8s-gitops";
+import { EnvironmentName } from "./environments";
+
+// The namespace of each app (\`mise new <name>\` adds its own), created by the namespaces app
+export const NAMESPACES = {
+  fluxcd: "flux-system"
+};
+
+// The clusters of a namespace, the ones of its apps (their \`clusters\` in APPS); a namespace not
+// in it: on every cluster. test/clusters.test.ts checks that each cluster has the namespaces of
+// its apps
+export const NAMESPACE_CLUSTERS: Partial<Record<keyof typeof NAMESPACES, EnvironmentName[]>> = {};
+
+// The Pod Security Standards level of a namespace (podSecurityLabels of @vates/cdk8s-gitops),
+// [enforce, target]: enforce rejects a pod breaking it; target (enforce if absent) is only
+// reported (warn, audit), and test/pod-security.test.ts checks the manifests with it.
+// "privileged" only for node agents (CNI, log collectors...), alone in their namespace.
+export type PodSecurity = readonly [enforce: PodSecurityLevel, target?: PodSecurityLevel];
+// a namespace not in POD_SECURITY
+export const DEFAULT_POD_SECURITY: PodSecurity = ["restricted"];
+export const POD_SECURITY: Partial<Record<keyof typeof NAMESPACES, PodSecurity>> = {};
+${
+  o.sops
+    ? `
+// The names of the Secrets of src/secrets/ (gitignored, \`mise sops\`), for the charts
+export const SECRETS = {};
+`
+    : ""
+}`;
+}
+
+function environmentsSource(o: InitOptions): string {
+  const key = (c: string) => (/^[a-z]\w*$/i.test(c) ? c : JSON.stringify(c));
+  return `import { GitRef } from "@vates/cdk8s-gitops";
+
+// The clusters deployed from this repository: each gets its manifests in cdk8s-dist/<name>/,
+// its Secrets in cdk8s-secrets/<name>/, and its Flux follows \`gitRef\`
+export type EnvironmentName = ${o.clusters.map((c) => JSON.stringify(c)).join(" | ")};
+
+export interface Environment {
+  readonly name: EnvironmentName;
+  readonly gitRef: GitRef;
+}
+
+export const ENVIRONMENTS: Record<EnvironmentName, Environment> = {
+${o.clusters.map((c) => `  ${key(c)}: { name: ${JSON.stringify(c)}, gitRef: { branch: "main" } }`).join(",\n")}
+};
+
+export const DIST_DIR = "../cdk8s-dist";
+
+// Output directory of \`app\` in \`env\`, e.g. ../cdk8s-dist/${o.clusters[0]}/namespaces
+export function distDir(env: Environment, app: string): string {
+  return \`\${DIST_DIR}/\${env.name}/\${app}\`;
+}
+`;
+}
+
+const NAMESPACES_SOURCE = `import { Construct } from "constructs";
+import { Chart, podSecurityLabels } from "@vates/cdk8s-gitops";
+import * as k8s from "../imports/k8s";
+import {
+  DEFAULT_POD_SECURITY,
+  NAMESPACE_CLUSTERS,
+  NAMESPACES,
+  POD_SECURITY,
+  PodSecurity
+} from "../config";
+import { Environment, EnvironmentName } from "../environments";
+
+type NamespaceKey = keyof typeof NAMESPACES;
+
+// The Namespaces of NAMESPACES on the cluster \`env\` (NAMESPACE_CLUSTERS), labeled with their Pod
+// Security level
+export class Namespaces extends Chart {
+  constructor(
+    scope: Construct,
+    id: string,
+    env: Environment,
+    podSecurity: Partial<Record<NamespaceKey, PodSecurity>> = POD_SECURITY,
+    clusters: Partial<Record<NamespaceKey, EnvironmentName[]>> = NAMESPACE_CLUSTERS
+  ) {
+    super(scope, id);
+
+    for (const [key, namespace] of Object.entries(NAMESPACES)) {
+      if (!(clusters[key as NamespaceKey] ?? [env.name]).includes(env.name)) {
+        continue;
+      }
+      const [enforce, target] = podSecurity[key as NamespaceKey] ?? DEFAULT_POD_SECURITY;
+      new k8s.KubeNamespace(this, \`\${id}-\${namespace}\`, {
+        metadata: { name: namespace, labels: podSecurityLabels(enforce, target) }
+      });
+    }
+  }
+}
+`;
+
+const VERSIONS_SOURCE = `// The versions set in code, outside charts.yaml (an image of a custom resource...), updated by
+// Renovate: the \`renovate:\` comment right above a constant tells where to look for new
+// versions; a constant without it is never updated (\`cdk8s-gitops check-versions\` fails).
+//
+// // renovate: datasource=docker depName=victoriametrics/victoria-logs
+// export const VICTORIA_LOGS_VERSION = "v1.54.0";
+`;
+
+const CANARY_SOURCE = `// Example: the smallest secret, to test the whole chain (mise sops -> Flux -> cluster). Copy it
+// to src/secrets/ to use it. Each src/secrets/<app>.ts is an app of cdk8s-secrets/<env>/.
+import { Construct } from "constructs";
+import { Chart } from "@vates/cdk8s-gitops";
+import * as k8s from "../imports/k8s";
+
+export default class Canary extends Chart {
+  constructor(scope: Construct, id: string) {
+    super(scope, id);
+
+    new k8s.KubeSecret(this, "canary", {
+      // \`default\` exists in every cluster: a Secret in a missing namespace would block the
+      // reconciliation of the whole Kustomization
+      metadata: { name: "example-canary", namespace: "default" },
+      stringData: { message: "sops works" }
+    });
+  }
+}
+`;
+
+const NAMESPACES_TEST = `import { Testing } from "cdk8s";
+import { Namespaces } from "../src/charts/namespaces";
+import { NAMESPACES } from "../src/config";
+import { ENVIRONMENTS } from "../src/environments";
+
+const PREFIX = "pod-security.kubernetes.io/";
+const [env] = Object.values(ENVIRONMENTS);
+
+function labels(...args: ConstructorParameters<typeof Namespaces>) {
+  const objects = Testing.synth(new Namespaces(...args));
+  return new Map(objects.map((o) => [o.metadata.name, o.metadata.labels]));
+}
+
+describe("Namespaces", () => {
+  test("one Namespace per entry of NAMESPACES, on every cluster by default", () => {
+    expect([...labels(Testing.app(), "ns", env, {}, {}).keys()].sort()).toEqual(
+      Object.values(NAMESPACES).sort()
+    );
+  });
+
+  test("not on a cluster NAMESPACE_CLUSTERS leaves out", () => {
+    const names = labels(Testing.app(), "ns", env, {}, { fluxcd: [] });
+    expect(names.has(NAMESPACES.fluxcd)).toBe(false);
+  });
+
+  test("by default: restricted enforced", () => {
+    expect(labels(Testing.app(), "ns", env, {}).get(NAMESPACES.fluxcd)).toEqual({
+      [\`\${PREFIX}enforce\`]: "restricted",
+      [\`\${PREFIX}warn\`]: "restricted",
+      [\`\${PREFIX}audit\`]: "restricted"
+    });
+  });
+});
+`;
+
+// The checks of the synthesized manifests of each cluster
+const CLUSTERS_TEST = `import { podSecurityProblems, readManifests } from "@vates/cdk8s-gitops";
+import { DIST_DIR, ENVIRONMENTS } from "../src/environments";
+
+// The namespaces every cluster has
+const BUILTIN_NAMESPACES = ["default", "kube-system", "kube-public", "kube-node-lease"];
+
+describe.each(Object.values(ENVIRONMENTS))("$name", (env) => {
+  const objects = readManifests(\`\${DIST_DIR}/\${env.name}\`);
+
+  // The level of a namespace without a label is the default of the cluster: baseline on Talos
+  // (privileged in Kubernetes itself)
+  test("every pod meets the Pod Security level of its namespace", () => {
+    expect(
+      podSecurityProblems(objects, { defaultLevel: "baseline", exemptNamespaces: ["kube-system"] })
+    ).toEqual([]);
+  });
+
+  // an app on a cluster without its namespace (NAMESPACE_CLUSTERS of src/config.ts) would fail
+  test("every object is in a namespace of the cluster", () => {
+    const namespaces = new Set([
+      ...BUILTIN_NAMESPACES,
+      ...objects.filter((o) => o.kind === "Namespace").map((o) => o.metadata.name)
+    ]);
+    const outside = objects
+      .filter((o) => o.metadata?.namespace && !namespaces.has(o.metadata.namespace))
+      .map((o) => \`\${o.kind} \${o.metadata.namespace}/\${o.metadata.name}\`);
+    expect(outside).toEqual([]);
+  });
+});
+`;

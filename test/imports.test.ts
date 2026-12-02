@@ -52,6 +52,23 @@ describe("collectLocalCrds", () => {
 
     expect(collectLocalCrds(dir).map((i) => i.split(":=")[0])).toEqual(["foo", "bar"]);
   });
+
+  test("several environments: their CRDs, once each, the first environment first", () => {
+    const dir = tmpdir();
+    const crdFile = (env: string, name: string) => {
+      fs.mkdirSync(path.join(dir, env, "app-crds"), { recursive: true });
+      const file = path.join(dir, env, "app-crds", `CustomResourceDefinition.${name}.k8s.yaml`);
+      fs.writeFileSync(file, "");
+      return file;
+    };
+    const foo = crdFile("b", "foo.example.com");
+    crdFile("a", "foo.example.com");
+    const bar = crdFile("a", "bar.example.com");
+    expect(collectLocalCrds([path.join(dir, "b"), path.join(dir, "a")])).toEqual([
+      `foo:=${foo}`,
+      `bar:=${bar}`
+    ]);
+  });
 });
 
 test("cdk8sImports: k8s at the version of charts.yaml first, then the CRDs", () => {

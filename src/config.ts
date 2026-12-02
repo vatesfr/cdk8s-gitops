@@ -25,9 +25,10 @@ export interface ProjectConfig {
   readonly helmValuesTypesDir: string;
   // The synthesized manifests (all environments)
   readonly distDir: string;
-  // Where `update-imports` looks for the CRDs to import (<dir>-crds/ directories): the
-  // manifests of one environment, all environments having the same apps
-  readonly crdSourceDir: string;
+  // Where `update-imports` and kubeconform look for the CRDs of the project (<dir>-crds/
+  // directories): the manifests of one environment when all have the same apps, else of each
+  // (a CRD found in several, the first one)
+  readonly crdSourceDir: string | readonly string[];
   readonly cdk8sFile: string;
   // Run by check-synth to regenerate distDir from scratch
   readonly synthCommand: string;
@@ -109,6 +110,11 @@ export const DEFAULT_CONFIG: ProjectConfig = {
     "check-secrets"
   ]
 };
+
+// crdSourceDir, as a list
+export function crdSourceDirs(config: ProjectConfig): readonly string[] {
+  return typeof config.crdSourceDir === "string" ? [config.crdSourceDir] : config.crdSourceDir;
+}
 
 // The configuration of the project in `dir`: the defaults, overridden by the `cdk8s-gitops`
 // field of its package.json. Unknown keys fail, so that a typo is not silently ignored.
