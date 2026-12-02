@@ -298,7 +298,7 @@ applying that directory, and one Kustomization per app. Once, on the cluster:
    \`password\`: a token with the repository read scope).${
      o.sops
        ? `
-3. The age private key of the cluster: the Secret \`sops-age\` of \`flux-system\` (\`age.agekey\`),
+3. The age private key of the cluster (\`age-keygen -pq\`: post-quantum): the Secret \`sops-age\` of \`flux-system\` (\`age.agekey\`),
    its public key added to the \`cdk8s-secrets/prod/\` rule of \`.sops.yaml\`, then \`mise unsops && mise sops\`
    (the Secrets encrypted again for it).`
        : ""
@@ -393,6 +393,9 @@ function sopsYaml(o: InitOptions): string {
   return `# The age recipients of the secrets (\`mise sops\`, \`cdk8s-gitops secrets\`): one public key per
 # person allowed to decrypt, and the key of the cluster for its Secrets (the private key is the
 # flux-system/sops-age Secret, never committed). After a change: \`mise sops\`, commit everything.
+# Post-quantum keys (age1pq1..., \`age-keygen -pq\`) only: a Secret is as weak as the weakest of
+# its recipients, and a classic key (age1..., ssh-ed25519) could be broken by a quantum computer,
+# what is encrypted for it today decrypted then.
 # Anchor names: letters, digits, '_' and '-' only.
 keys:
 ${o.ageRecipients.map((r, i) => `  - &${anchors[i]} ${r}`).join("\n")}

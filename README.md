@@ -69,11 +69,11 @@ read -rsp "Gitea token: " T && npm config set //git.vates.tech/api/packages/vate
 npm view @vates/cdk8s-gitops version                            # the latest version: the token works
 ```
 
-**3. Your age key** (with sops: the secrets are encrypted for it), once per person. Its private part stays in `~/.config/sops/age/keys.txt`, where sops looks for it; the public key (`age1...`) is the one given to `init`, and to the people adding you to a repository. An `ssh-ed25519` public key works as well (sops decrypts with `~/.ssh/id_ed25519`).
+**3. Your age key** (with sops: the secrets are encrypted for it), once per person. Its private part stays in `~/.config/sops/age/keys.txt`, where sops looks for it; the public key (`age1pq1...`) is the one given to `init`, and to the people adding you to a repository. A post-quantum key (`-pq`, the default of `age-keygen` from age 1.4.0; sops from 3.12.0 decrypts with it, and Flux with it: its kustomize-controller v1.10.1 has sops 3.13.3): a classic key (`age1...`, or an `ssh-ed25519` public key, which sops also accepts) could be broken by a quantum computer, and the secrets encrypted for it today, kept in git, decrypted then.
 
 ```bash
 mkdir -p ~/.config/sops/age
-mise exec age@1.3.2 -- age-keygen -o ~/.config/sops/age/keys.txt   # prints "Public key: age1..."
+mise exec age@1.3.2 -- age-keygen -pq -o ~/.config/sops/age/keys.txt   # prints "Public key: age1pq1..."
 ```
 
 **4. The repository**: create it empty on git.vates.tech (no README), clone it, generate the project ([New repository](#new-repository)), then follow the steps `init` prints:
@@ -331,7 +331,7 @@ npx cdk8s-gitops secrets check --staged             # pre-commit hook: the same,
 
 `encrypt` re-encrypts only what changed (sops is not deterministic): encrypting twice gives no diff. It synthesizes first, so a failing app encrypts nothing; the plain manifests only exist in a private temporary directory.
 
-`.sops.yaml`, at the root of the repository, gives the age recipients: the people (their age or ssh-ed25519 public keys) for the code, the people and the key of the cluster for the manifests of its environment, of which only the values are encrypted (metadata stays readable in the diffs):
+`.sops.yaml`, at the root of the repository, gives the age recipients (post-quantum keys, `age-keygen -pq`: see [Getting started](#getting-started)): the people (their age or ssh-ed25519 public keys) for the code, the people and the key of the cluster for the manifests of its environment, of which only the values are encrypted (metadata stays readable in the diffs):
 
 ```yaml
 keys:
