@@ -188,7 +188,8 @@ const APPS: AppDefinition[] = [
     newApp(CONFIG, { name: "foo-bar" }, false);
     const chart = read("src/charts/foo-bar.ts");
     expect(chart).toContain('import * as k8s from "../imports/k8s";');
-    expect(chart).toContain("containerPort: 80");
+    expect(chart).toContain("containerPort: 8080");
+    expect(chart).toContain("fromNumber(8080)");
     expect(chart).not.toContain(":latest");
   });
 
