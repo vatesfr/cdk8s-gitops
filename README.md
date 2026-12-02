@@ -47,6 +47,60 @@ npm install --save-dev @vates/cdk8s-gitops
 
 `cdk8s` and `constructs` are peer dependencies: the ones of the project. The commands need `helm` (vendor, synth), `git` and `curl` (vendor), `kubeconform` (kubeconform), `sops` (secrets).
 
+## Getting started
+
+From a workstation with nothing installed (Linux or macOS) to a repository deployed by Flux. Everything but `git`, `curl` and `kubectl` access to the cluster comes from [mise](https://mise.jdx.dev): node (hence `npm` and `npx`), helm, kubeconform, sops and age, at the versions the repository pins.
+
+**1. mise**, then node for the commands run outside a repository (`npx`):
+
+```bash
+curl https://mise.run | sh
+echo 'eval "$(~/.local/bin/mise activate bash)"' >> ~/.bashrc   # zsh: ~/.zshrc, activate zsh
+exec $SHELL                                                     # a new shell, mise active
+mise use -g node@24                                             # node, npm, npx
+node --version && npx --version
+```
+
+**2. The npm registry of git.vates.tech**, where the package is: a token of your account (git.vates.tech, Settings, Applications, "Generate New Token", the `package` scope read only), in `~/.npmrc`. `read -s` keeps it out of the screen and of the shell history:
+
+```bash
+npm config set @vates:registry https://git.vates.tech/api/packages/vates/npm/
+read -rsp "Gitea token: " T && npm config set //git.vates.tech/api/packages/vates/npm/:_authToken "$T"; unset T
+npm view @vates/cdk8s-gitops version                            # the latest version: the token works
+```
+
+**3. Your age key** (with sops: the secrets are encrypted for it), once per person. Its private part stays in `~/.config/sops/age/keys.txt`, where sops looks for it; the public key (`age1...`) is the one given to `init`, and to the people adding you to a repository. An `ssh-ed25519` public key works as well (sops decrypts with `~/.ssh/id_ed25519`).
+
+```bash
+mkdir -p ~/.config/sops/age
+mise exec age@1.3.2 -- age-keygen -o ~/.config/sops/age/keys.txt   # prints "Public key: age1..."
+```
+
+**4. The repository**: create it empty on git.vates.tech (no README), clone it, generate the project ([New repository](#new-repository)), then follow the steps `init` prints:
+
+```bash
+git clone https://git.vates.tech/<org>/<repo>.git && cd <repo>
+npx --yes @vates/cdk8s-gitops@latest init --age-recipient age1... --k8s-version 1.37.3
+mise trust && mise install       # the tools of mise.toml
+mise dependances                 # npm install, the git hooks
+mise run import                  # the types of Kubernetes (src/imports/)
+mise synth                       # cdk8s-dist/
+mise ci -- --skip check-images   # the checks of the CI (check-images: with the network)
+git add -A && git commit -m "feat: the project" && git push -u origin main
+```
+
+**5. The Actions secrets of the repository** (Settings, Actions, Secrets), for its CI and its Renovate:
+
+| Secret | |
+| --- | --- |
+| `NPM_TOKEN` | a token with the `package` read scope (the npm registry, as in 2.) |
+| `RENOVATE_TOKEN` | the token of the Renovate bot account, a collaborator of the repository |
+| `RENOVATE_GITHUB_COM_TOKEN` | a read-only github.com token: release lookups, changelogs |
+
+**6. Flux on the cluster**: the `README.md` that `init` wrote (Flux): Flux installed, the Secrets `git-credentials` and `sops-age` of `flux-system` created by hand (never committed), the public key of the cluster added to `.sops.yaml`, then `kubectl apply -f cdk8s-dist/prod/fluxcd-git/` once. From then on, a merge into `main` is deployed.
+
+**Then**, an app: `mise new <name>` (a Helm chart: in `cdk8s/charts.yaml` first, `mise regenerate`), `mise synth`, a pull request; the diff of `cdk8s-dist/` is what changes in the cluster.
+
 ## New repository
 
 `cdk8s-gitops init`, at the root of a new repository (its `origin` is the repository the Flux of the cluster follows), writes a minimal project that passes its CI:

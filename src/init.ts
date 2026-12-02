@@ -239,11 +239,14 @@ manifests it synthesizes in \`cdk8s-dist/prod/\` (committed: what Flux deploys),
 
 ## Quickstart
 
+From a workstation with nothing installed (mise, node, the age key): the Getting started of
+[@vates/cdk8s-gitops](https://git.vates.tech/vates/cdk8s-gitops#getting-started).
+
 \`@vates/cdk8s-gitops\` is on the npm registry of git.vates.tech: a token with the \`package\`
 read scope, in \`~/.npmrc\`:
 
 \`\`\`bash
-npm config set //git.vates.tech/api/packages/vates/npm/:_authToken <token>
+read -rsp "Gitea token: " T && npm config set //git.vates.tech/api/packages/vates/npm/:_authToken "$T"; unset T
 \`\`\`
 
 ${
