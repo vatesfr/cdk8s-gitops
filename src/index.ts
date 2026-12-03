@@ -3,6 +3,7 @@ export * from "./check-images";
 export * from "./check-vendor";
 export * from "./check-versions";
 export * from "./checks";
+export * from "./cilium-preflight";
 export * from "./ci";
 export * from "./config";
 export * from "./crd-schemas";
