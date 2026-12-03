@@ -30,6 +30,7 @@ GitOps with [cdk8s](https://cdk8s.io): the Kubernetes manifests of a cluster are
 | `FluxKustomizations`, `fluxApps` | the Flux of an environment: its `GitRepository` and one `Kustomization` per app directory (see [Flux](#flux)) |
 | `disablePrune` | the objects of some kinds (databases, volumes, clusters) never deleted by Flux (see [Flux](#flux)) |
 | `forceJobs` | every Job recreated by Flux when it changes (immutable: see [Flux](#flux)) |
+| `ciliumPreflightMain`, `CILIUM_PREFLIGHT_VALUES` | the pre-flight check of a Cilium upgrade on the cluster, before merging it (see [Cilium upgrades](#cilium-upgrades)) |
 | `podSecurityLabels`, `podSecurityProblems` | the Pod Security level of a namespace; the pods of the manifests breaking the level of their namespace (see [Pod Security](#pod-security)) |
 | `renovate-preset.json` | the Renovate preset of a project: the sources of `charts.yaml` and the versions of `src/versions.ts`, regenerated in the PR (see [Renovate](#renovate)) |
 
@@ -512,6 +513,31 @@ Moving a namespace to a stricter level, without breaking it:
 1. Ask the API server which running pods would break it (nothing is changed): `kubectl label --dry-run=server --overwrite ns <namespace> pod-security.kubernetes.io/enforce=<level>`. It also sees the pods an operator creates from a custom resource, which are not in the manifests: `podSecurityProblems` cannot check them.
 2. `podSecurityLabels(<current>, <level>)`: the test checks the new level, fix what it lists; the API server warns about the others.
 3. Once the dry-run reports nothing: `podSecurityLabels(<level>)`. `enforce` only checks the pods created afterwards: a pod breaking it would fail at its next creation (a rollout, a restart by its operator), not right away.
+
+## Cilium upgrades
+
+The [Cilium upgrade guide](https://docs.cilium.io/en/stable/operations/upgrade/) runs a pre-flight check before an upgrade: a DaemonSet pulls the images of the new version on every node (no `ErrImagePull` leaving a node without an agent in the middle of the rollout), a Deployment validates the CiliumNetworkPolicies against it. `ciliumPreflightMain` runs it on the upgrade PR, against the cluster of the current kubectl context: it shows the context and the two versions, asks for a confirmation (`--yes` not), applies the pre-flight objects, waits for them (as many ready pre-flight pods as Cilium pods), then deletes them whatever happens. Exit 1 on a failure: do not merge.
+
+The project renders its own Cilium chart (its values: Talos, KubePrism, ...), with `CILIUM_PREFLIGHT_VALUES` added. Only the objects named `cilium-pre-flight*` are applied: the chart renders others whatever the values (a `GatewayClass`...), that the guide's apply then delete of the whole render would delete from the running Cilium. A render with other pre-flight objects (a new chart version) is refused.
+
+```ts
+// src/charts/cilium.ts: a `preflight` prop adding CILIUM_PREFLIGHT_VALUES to the values, never synthesized
+// src/tools/cilium-preflight.ts
+import { App } from "cdk8s";
+import { ciliumPreflightMain } from "@vates/cdk8s-gitops";
+import { Cilium } from "../charts/cilium";
+
+if (require.main === module) {
+  ciliumPreflightMain(() => new Cilium(new App(), "cilium-preflight", { preflight: true }).toJson());
+}
+```
+
+```toml
+# mise.toml
+[tasks.cilium-preflight]
+description = "Cilium upgrade pre-flight check on the cluster of the current kubectl context, before merging the upgrade PR (--yes)"
+run = "npm run build && node lib/tools/cilium-preflight.js"
+```
 
 ## Configuration
 

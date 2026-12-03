@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.0
+
+- `ciliumPreflightMain(render)`: the pre-flight check of the Cilium upgrade guide on the cluster of the current kubectl context, before merging an upgrade PR (`mise cilium-preflight` of a project): the new images pulled on every node, the CiliumNetworkPolicies validated, the objects deleted whatever happens. Only the `cilium-pre-flight*` objects of the render are applied (`preflightObjects`), the render of the project with `CILIUM_PREFLIGHT_VALUES`. `runCiliumPreflight`, `KUBECTL`. From internal-it-kubernetes-2
+
 ## 0.14.0
 
 - `cdk8s-gitops init`: the files of a minimal project at the root of a new repository, passing its CI once synthesized: `cdk8s/` (one environment, the namespaces app, the Flux Kustomizations of the cluster, `APPS` for `new`, the tests of the Pod Security levels), and each optional: mise (`--no-mise`), the CI and Renovate of Gitea Actions (`--no-gitea`, `--no-renovate`), sops (`--age-recipient`, `--no-sops`), the pre-commit hook (`--no-hooks`). Nothing overwritten. `init`, `initFiles`, `parseInitArgs`, `k8sApiVersion`
