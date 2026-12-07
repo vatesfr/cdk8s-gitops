@@ -15,7 +15,7 @@ const SHA = "a".repeat(40);
 const PATHS = protectedPaths(DEFAULT_CONFIG, "cdk8s");
 const RULES: AutomergeRules = {
   author: "renovate-bot",
-  authorEmail: "renovate@vates.tech",
+  authorEmail: "renovate@example.com",
   sha: SHA,
   branchPrefix: "renovate/",
   protectedPaths: PATHS
@@ -61,7 +61,7 @@ test("isUnder: the path itself or a file under it, not a sibling with the same p
 
 describe("automergeRefusals", () => {
   test("a PR of the bot that deploys nothing: merged", () => {
-    expect(automergeRefusals(PR, ["renovate@vates.tech"], RULES_BUMP, RULES)).toEqual([]);
+    expect(automergeRefusals(PR, ["renovate@example.com"], RULES_BUMP, RULES)).toEqual([]);
   });
 
   test("a change of the manifests or Secrets deployed, of the CI or of Renovate", () => {
@@ -72,14 +72,14 @@ describe("automergeRefusals", () => {
       ["renovate.json", "it changes renovate.json (1 file)"]
     ]) {
       expect(
-        automergeRefusals(PR, ["renovate@vates.tech"], [...RULES_BUMP, { filename: file }], RULES)
+        automergeRefusals(PR, ["renovate@example.com"], [...RULES_BUMP, { filename: file }], RULES)
       ).toEqual([refusal]);
     }
   });
 
   test("a file renamed out of a protected path", () => {
     const files = [{ filename: "old/a.yaml", previous_filename: "cdk8s-dist/prod/a.yaml" }];
-    expect(automergeRefusals(PR, ["renovate@vates.tech"], files, RULES)).toEqual([
+    expect(automergeRefusals(PR, ["renovate@example.com"], files, RULES)).toEqual([
       "it changes cdk8s-dist (1 file)"
     ]);
   });
@@ -93,7 +93,7 @@ describe("automergeRefusals", () => {
         user: { login: "alice" },
         head: { ref: "feature", sha: "b".repeat(40) }
       },
-      ["renovate@vates.tech", "alice@example.com", "alice@example.com"],
+      ["renovate@example.com", "alice@example.com", "alice@example.com"],
       RULES_BUMP,
       RULES
     );
@@ -108,7 +108,7 @@ describe("automergeRefusals", () => {
   });
 
   test("no file", () => {
-    expect(automergeRefusals(PR, ["renovate@vates.tech"], [], RULES)).toEqual([
+    expect(automergeRefusals(PR, ["renovate@example.com"], [], RULES)).toEqual([
       "it changes no file"
     ]);
   });
@@ -141,7 +141,7 @@ const OPTIONS = { ...RULES, pr: 7, style: "merge", dryRun: false };
 function routes(files: unknown[]): Record<string, unknown> {
   return {
     "GET /pulls/7": PR,
-    [`GET ${COMMITS}&page=1&limit=50`]: [{ commit: { author: { email: "renovate@vates.tech" } } }],
+    [`GET ${COMMITS}&page=1&limit=50`]: [{ commit: { author: { email: "renovate@example.com" } } }],
     [`GET ${COMMITS}&page=2&limit=50`]: [],
     "GET /pulls/7/files?page=1&limit=50": files.slice(0, 1),
     "GET /pulls/7/files?page=2&limit=50": files.slice(1),
