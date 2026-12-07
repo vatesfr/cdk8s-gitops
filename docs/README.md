@@ -14,7 +14,9 @@
 
 ## API reference
 
-What the package exports, by topic. The types are in `lib/index.d.ts`.
+What the package exports, by topic: the whole public API. Anything else is internal and may
+change in any version, and the modules of `lib/` cannot be imported. If you need something that
+is not exported, open an issue. The types are in `lib/index.d.ts`.
 
 ### Charts and apps
 
@@ -46,7 +48,9 @@ What the package exports, by topic. The types are in `lib/index.d.ts`.
 The commands are also exported as functions, for a script of the project: `vendor`,
 `updateImports`, `checkSynth`, `kubeconform`, `checkImages`, `checkVendor`, `checkVersions`,
 `runCi`, `newApp`, `init`, `encryptSecrets`, `decryptSecrets`, `checkSecrets`, and `automerge`
-with the APIs it uses (`forgeApi`, `GiteaApi`, `GitHubApi`).
+with the APIs it uses (`forgeApi`, `GiteaApi`, `GitHubApi`). Also `generateHelmValuesTypes`
+(the types of the values of Helm charts), `distImages` (the images of the manifests), and
+`secretsLayout` with `checkFile` (the secrets check of one file).
 `loadConfig` reads the [configuration](configuration.md) of a project, `loadChartsYaml` its
 `charts.yaml`.
 
