@@ -44,6 +44,7 @@ export interface PullRequest {
   readonly merged?: boolean;
   readonly user: { readonly login: string };
   readonly head: { readonly ref: string; readonly sha: string };
+  readonly base: { readonly ref: string };
 }
 
 // A file of the PR (Gitea API, ChangedFile): a renamed file has its old path too
@@ -163,15 +164,26 @@ export interface AutomergeOptions extends Omit<AutomergeRules, "protectedPaths">
   // the merge style of Gitea (merge, rebase, squash...)
   readonly style: string;
   readonly dryRun: boolean;
+  // the workflow of Renovate (its file, e.g. renovate.yaml) run on the base branch once the PR
+  // merged: see automerge
+  readonly dispatch?: string;
 }
 
 export interface AutomergeResult {
   readonly merged: boolean;
   readonly refusals: readonly string[];
+  // the workflow run once the PR merged
+  readonly dispatched?: string;
 }
 
 // Merges the PR if automergeRefusals finds nothing, at the head commit the CI checked
-// (head_commit_id: Gitea refuses if the branch moved since)
+// (head_commit_id: Gitea refuses if the branch moved since).
+//
+// The other PRs of the same Renovate run are now behind the base branch: Renovate rebases them
+// (rebaseWhen of the preset) and regenerates their output, which a rebase by Gitea would not
+// do (and the lock file conflicts). `dispatch` runs Renovate right away instead of next week:
+// it rebases them, their CI runs again, and the next one that deploys nothing is merged, then
+// runs Renovate again, until none is left.
 export async function automerge(
   api: GiteaApi,
   protectedPathList: readonly string[],
@@ -196,7 +208,23 @@ export async function automerge(
     head_commit_id: options.sha,
     delete_branch_after_merge: true
   });
-  return { merged: true, refusals };
+  if (options.dispatch === undefined) {
+    return { merged: true, refusals };
+  }
+  try {
+    await api.post(`/actions/workflows/${encodeURIComponent(options.dispatch)}/dispatches`, {
+      ref: pr.base.ref
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `PR #${options.pr} merged, but running ${options.dispatch} failed: ${message}`,
+      {
+        cause: err
+      }
+    );
+  }
+  return { merged: true, refusals, dispatched: options.dispatch };
 }
 
 // The directory of the project (the working directory) relative to the root of its git

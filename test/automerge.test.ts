@@ -26,7 +26,8 @@ const PR: PullRequest = {
   draft: false,
   merged: false,
   user: { login: "renovate-bot" },
-  head: { ref: "renovate/victoriametrics-operator-0.x", sha: SHA }
+  head: { ref: "renovate/victoriametrics-operator-0.x", sha: SHA },
+  base: { ref: "main" }
 };
 const RULES_BUMP = [
   { filename: "cdk8s/charts.yaml" },
@@ -145,7 +146,8 @@ function routes(files: unknown[]): Record<string, unknown> {
     "GET /pulls/7/files?page=1&limit=50": files.slice(0, 1),
     "GET /pulls/7/files?page=2&limit=50": files.slice(1),
     "GET /pulls/7/files?page=3&limit=50": [],
-    "POST /pulls/7/merge": null
+    "POST /pulls/7/merge": null,
+    "POST /actions/workflows/renovate.yaml/dispatches": null
   };
 }
 
@@ -176,6 +178,37 @@ describe("automerge", () => {
       refusals: ["it changes cdk8s-dist (1 file)"]
     });
     expect(requests.some((r) => r.method === "POST")).toBe(false);
+  });
+
+  test("--dispatch: Renovate run on the base branch once merged, to rebase the other PRs", async () => {
+    const { api, requests } = fakeGitea(routes(RULES_BUMP));
+    expect(await automerge(api, PATHS, { ...OPTIONS, dispatch: "renovate.yaml" })).toEqual({
+      merged: true,
+      refusals: [],
+      dispatched: "renovate.yaml"
+    });
+    const posts = requests.filter((r) => r.method === "POST");
+    expect(posts.map((r) => r.url.replace(/.*\/repos\/o\/r/, ""))).toEqual([
+      "/pulls/7/merge",
+      "/actions/workflows/renovate.yaml/dispatches"
+    ]);
+    expect(posts[1].body).toEqual({ ref: "main" });
+  });
+
+  test("--dispatch: not merged, Renovate not run", async () => {
+    const { api, requests } = fakeGitea(routes([{ filename: "cdk8s-dist/prod/a.yaml" }]));
+    const result = await automerge(api, PATHS, { ...OPTIONS, dispatch: "renovate.yaml" });
+    expect(result.merged).toBe(false);
+    expect(requests.some((r) => r.method === "POST")).toBe(false);
+  });
+
+  test("--dispatch failing: the error says the PR is merged", async () => {
+    const answered = routes(RULES_BUMP);
+    delete answered["POST /actions/workflows/renovate.yaml/dispatches"];
+    const { api } = fakeGitea(answered);
+    await expect(automerge(api, PATHS, { ...OPTIONS, dispatch: "renovate.yaml" })).rejects.toThrow(
+      "PR #7 merged, but running renovate.yaml failed: POST /actions/workflows/renovate.yaml/dispatches: HTTP 404"
+    );
   });
 
   test("--dry-run: nothing merged", async () => {

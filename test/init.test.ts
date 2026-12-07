@@ -63,6 +63,8 @@ describe("initFiles", () => {
     const merge = ci.jobs.automerge.steps.at(-1);
     expect(merge.env.AUTOMERGE_TOKEN).toBe("${{ secrets.RENOVATE_TOKEN }}");
     expect(merge.run).toContain('--sha "${{ github.event.pull_request.head.sha }}"');
+    // Renovate run again once merged: it rebases the other PRs, merged in turn
+    expect(merge.run).toContain("--dispatch renovate.yaml");
     // no action that would run with the token but the checkout
     expect(ci.jobs.automerge.steps.filter((s: any) => s.uses).map((s: any) => s.uses)).toEqual([
       "actions/checkout@v7"

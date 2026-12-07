@@ -505,7 +505,8 @@ ${renovate ? AUTOMERGE_JOB : ""}`;
 const AUTOMERGE_JOB = `
   # A PR of Renovate that changes nothing deployed (cdk8s-dist/, cdk8s-secrets/) nor the CI,
   # Renovate or sops configuration, of its commits only: merged once the checks passed
-  # (cdk8s-gitops-automerge). The bot token can merge: no action of the PR but the checkout,
+  # (cdk8s-gitops-automerge), then Renovate run again: it rebases the other PRs, merged in
+  # turn. The bot token can merge: no action of the PR but the checkout,
   # no install script, only cdk8s-gitops-automerge sees it.
   automerge:
     needs: check
@@ -536,6 +537,7 @@ const AUTOMERGE_JOB = `
           --repository "\${{ github.repository }}"
           --pr "\${{ github.event.pull_request.number }}"
           --sha "\${{ github.event.pull_request.head.sha }}"
+          --dispatch renovate.yaml
 `;
 
 function renovateWorkflow(): string {

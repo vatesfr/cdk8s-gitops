@@ -8,12 +8,14 @@ import { loadConfig } from "./config";
 // modules see the token.
 const USAGE = `Usage: cdk8s-gitops-automerge --api-url <url> --repository <owner/name> --pr <number>
          --sha <commit> [--author renovate-bot] [--author-email renovate@vates.tech]
-         [--branch-prefix renovate/] [--style merge] [--dry-run]
+         [--branch-prefix renovate/] [--style merge] [--dispatch <workflow>] [--dry-run]
 
   In the directory of the cdk8s project, in the CI of a PR, once its checks passed: merge it
   if it is a PR of the Renovate bot, of its commits only, at the commit the CI checked, and
   changes nothing of what Flux deploys (the synthesized manifests and Secrets), nor the CI,
   Renovate or sops configuration. Else print why and exit 0.
+  --dispatch: once merged, run this workflow (renovate.yaml) on the base branch: Renovate
+  rebases the other PRs, merged in turn by their CI.
   The token (merge permission): environment variable AUTOMERGE_TOKEN.`;
 
 const DEFAULTS: Record<string, string> = {
@@ -23,6 +25,7 @@ const DEFAULTS: Record<string, string> = {
   "--style": "merge"
 };
 const REQUIRED = ["--api-url", "--repository", "--pr", "--sha"];
+const OPTIONAL = ["--dispatch"];
 
 // The value of each --flag, undefined if an argument is unknown or has no value
 function parseArgs(
@@ -33,7 +36,10 @@ function parseArgs(
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--dry-run") {
       dryRun = true;
-    } else if ((REQUIRED.includes(argv[i]) || argv[i] in DEFAULTS) && argv[i + 1] !== undefined) {
+    } else if (
+      ([...REQUIRED, ...OPTIONAL].includes(argv[i]) || argv[i] in DEFAULTS) &&
+      argv[i + 1] !== undefined
+    ) {
       values[argv[i]] = argv[++i];
     } else {
       return undefined;
@@ -57,21 +63,23 @@ async function main(argv: string[]): Promise<number> {
   const v = args.values;
   const paths = protectedPaths(loadConfig(), projectDirInRepository());
   const api = new GiteaApi(v["--api-url"], v["--repository"], token);
-  const { merged, refusals } = await automerge(api, paths, {
+  const { merged, refusals, dispatched } = await automerge(api, paths, {
     pr,
     sha: v["--sha"],
     author: v["--author"],
     authorEmail: v["--author-email"],
     branchPrefix: v["--branch-prefix"],
     style: v["--style"],
-    dryRun: args.dryRun
+    dryRun: args.dryRun,
+    dispatch: v["--dispatch"]
   });
   if (refusals.length > 0) {
     console.log(`PR #${pr} not merged automatically:\n  - ${refusals.join("\n  - ")}`);
   } else {
     console.log(
       merged
-        ? `PR #${pr} merged: it deploys nothing (protected: ${paths.join(", ")})`
+        ? `PR #${pr} merged: it deploys nothing (protected: ${paths.join(", ")})` +
+            (dispatched ? `\n${dispatched} run: Renovate rebases the other PRs` : "")
         : `PR #${pr} would be merged (--dry-run)`
     );
   }

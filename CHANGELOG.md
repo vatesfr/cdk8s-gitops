@@ -2,7 +2,8 @@
 
 ## 0.16.0
 
-- `cdk8s-gitops-automerge`: the CI merges a Renovate PR that deploys nothing once its checks passed (Gitea API): a PR of the bot, of its commits only, at the commit the CI checked, that changes neither the manifests nor the Secrets deployed, nor the encrypted secrets, `renovate.json`, `.gitea/`, `.github/`, `.sops.yaml`; else it prints why. A command of its own loading no package (it has a token that can merge). `init` writes its job in the CI with Renovate. `automerge`, `automergeRefusals`, `protectedPaths`, `GiteaApi`. From internal-it-kubernetes-2
+- `cdk8s-gitops-automerge`: the CI merges a Renovate PR that deploys nothing once its checks passed (Gitea API): a PR of the bot, of its commits only, at the commit the CI checked, that changes neither the manifests nor the Secrets deployed, nor the encrypted secrets, `renovate.json`, `.gitea/`, `.github/`, `.sops.yaml`; else it prints why. A command of its own loading no package (it has a token that can merge). `--dispatch <workflow>`: once merged, Renovate run again, which rebases the other PRs, merged in turn. `init` writes its job in the CI with Renovate. `automerge`, `automergeRefusals`, `protectedPaths`, `GiteaApi`. From internal-it-kubernetes-2
+- `renovate-preset.json`: a PR behind its base branch is rebased (`rebaseWhen: behind-base-branch`), its output regenerated: the CI checks what the merge gives
 
 ## 0.15.0
 
