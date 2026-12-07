@@ -1,0 +1,42 @@
+name: Publish
+
+# A version tag (vX.Y.Z, the version of package.json) publishes the package to npmjs.com,
+# after the checks of the CI, with its provenance (the commit and the workflow that built it,
+# publishConfig of package.json). Token: the Actions secret NPM_TOKEN (an npm granular token,
+# read and write on @vates/cdk8s-gitops).
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  # the provenance: an OIDC token of this run, signed by GitHub
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@v5
+
+      - name: The tag is the version of package.json
+        run: |
+          version="v$(node -p 'require("./package.json").version')"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME, but package.json has $version" >&2
+            exit 1
+          fi
+
+      - run: mise run install
+      - run: mise run ci
+
+      - name: Publish
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
+          npm publish

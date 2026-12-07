@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # node, helm, kubeconform, sops, age at the versions pinned in mise.toml
+      - uses: jdx/mise-action@v5
+
+      - run: mise run install
+      # format, lint, build, test
+      - run: mise run ci
