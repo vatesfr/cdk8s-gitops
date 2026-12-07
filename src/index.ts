@@ -22,6 +22,7 @@ export {
   SharedSecret,
   SharedSecretProps
 } from "./shared-secret";
+export { DEFAULT_POD_SECURITY, Namespaces, NamespacesProps, PodSecurity } from "./namespaces";
 
 // Flux
 export {
