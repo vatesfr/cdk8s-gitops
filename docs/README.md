@@ -40,6 +40,7 @@ is not exported, open an issue. The types are in `lib/index.d.ts`.
 
 | Export | |
 | --- | --- |
+| `Namespaces`, `PodSecurity`, `DEFAULT_POD_SECURITY` | the namespaces of the apps, with their Pod Security level and their clusters ([Pod Security](pod-security.md#the-namespaces-of-the-apps)) |
 | `podSecurityLabels`, `podSecurityProblems`, `readManifests` | the Pod Security levels of the namespaces ([Pod Security](pod-security.md)) |
 | `ciliumPreflightMain`, `CILIUM_PREFLIGHT_VALUES` | the pre-flight check of a Cilium upgrade ([Cilium upgrades](cilium.md)) |
 

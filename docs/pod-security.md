@@ -13,6 +13,28 @@ levels:
 A namespace without a label gets the default level of the cluster: `privileged` in Kubernetes,
 `baseline` on Talos (where `kube-system` is exempted).
 
+## The Namespaces of the apps
+
+`Namespaces` creates the namespace of each app, labeled with its level (`restricted` unless
+told otherwise). `init` writes it as the app `namespaces`:
+
+```ts
+import { Namespaces } from "@vates/cdk8s-gitops";
+
+new Namespaces(app, "ns", {
+  namespaces: { fluxcd: "flux-system", podinfo: "podinfo" },
+  // [enforce, target]: see "Moving a namespace to a stricter level"
+  podSecurity: { fluxcd: ["baseline", "restricted"] },
+  // a namespace only on some clusters; the others are on every cluster
+  clusters: { podinfo: ["dev"] },
+  cluster: env.name
+});
+```
+
+`defaultPodSecurity` sets the level of the namespaces not in `podSecurity`; `false` labels
+none, leaving them at the default of the cluster. That suits a project whose namespaces have
+no level yet: it can then add them one by one in `podSecurity`.
+
 ## Labels and test
 
 `podSecurityLabels(enforce, target = enforce)` returns the labels of a namespace: `enforce`

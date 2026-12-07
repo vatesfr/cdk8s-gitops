@@ -304,14 +304,12 @@ export function initFiles(options: InitOptions): Map<string, string> {
   project("src/main.ts", mainSource(options));
   project("src/config.ts", configSource(options));
   project("src/environments.ts", environmentsSource(options));
-  project("src/charts/namespaces.ts", NAMESPACES_SOURCE);
   if (options.renovate) {
     project("src/versions.ts", VERSIONS_SOURCE);
   }
   if (options.sops) {
     project("src/secrets.example/canary.ts", CANARY_SOURCE);
   }
-  project("test/namespaces.test.ts", NAMESPACES_TEST);
   project("test/clusters.test.ts", CLUSTERS_TEST);
   return files;
 }
@@ -903,13 +901,13 @@ function mainSource(o: InitOptions): string {
   return `import {
   CustomApp,
   FluxKustomizations,
+  Namespaces,
   ObjectKind,
   disablePrune,
   fluxApps,
   forceJobs
 } from "@vates/cdk8s-gitops";
-import { Namespaces } from "./charts/namespaces";
-import { NAMESPACES } from "./config";
+import { NAMESPACE_CLUSTERS, NAMESPACES, POD_SECURITY } from "./config";
 import { DIST_DIR, distDir, Environment, EnvironmentName, ENVIRONMENTS } from "./environments";
 
 interface AppDefinition {
@@ -934,7 +932,13 @@ const APPS: AppDefinition[] = [
   {
     dir: "namespaces",
     name: "ns",
-    build: (app, name, env) => new Namespaces(app, name, env),
+    build: (app, name, env) =>
+      new Namespaces(app, name, {
+        namespaces: NAMESPACES,
+        podSecurity: POD_SECURITY,
+        clusters: NAMESPACE_CLUSTERS,
+        cluster: env.name
+      }),
     // deleting a Namespace deletes everything in it (flux-system included): a namespace
     // removed from NAMESPACES is deleted by hand
     prune: false
@@ -979,7 +983,7 @@ for (const env of Object.values(ENVIRONMENTS)) {
 }
 
 function configSource(o: InitOptions): string {
-  return `import { PodSecurityLevel } from "@vates/cdk8s-gitops";
+  return `import { PodSecurity } from "@vates/cdk8s-gitops";
 import { EnvironmentName } from "./environments";
 
 // The namespace of each app (\`mise new <name>\` adds its own), created by the namespaces app
@@ -992,13 +996,11 @@ export const NAMESPACES = {
 // its apps
 export const NAMESPACE_CLUSTERS: Partial<Record<keyof typeof NAMESPACES, EnvironmentName[]>> = {};
 
-// The Pod Security Standards level of a namespace (podSecurityLabels of @vates/cdk8s-gitops),
-// [enforce, target]: enforce rejects a pod breaking it; target (enforce if absent) is only
-// reported (warn, audit), and test/pod-security.test.ts checks the manifests with it.
-// "privileged" only for node agents (CNI, log collectors...), alone in their namespace.
-export type PodSecurity = readonly [enforce: PodSecurityLevel, target?: PodSecurityLevel];
-// a namespace not in POD_SECURITY
-export const DEFAULT_POD_SECURITY: PodSecurity = ["restricted"];
+// The Pod Security Standards level of a namespace, [enforce, target] (Namespaces of
+// @vates/cdk8s-gitops): enforce rejects a pod breaking it; target (enforce if absent) is only
+// reported (warn, audit), and test/clusters.test.ts checks the manifests with it. A namespace
+// not in it: restricted. "privileged" only for node agents (CNI, log collectors...), alone in
+// their namespace.
 export const POD_SECURITY: Partial<Record<keyof typeof NAMESPACES, PodSecurity>> = {};
 ${
   o.sops
@@ -1036,45 +1038,6 @@ export function distDir(env: Environment, app: string): string {
 `;
 }
 
-const NAMESPACES_SOURCE = `import { Construct } from "constructs";
-import { Chart, podSecurityLabels } from "@vates/cdk8s-gitops";
-import * as k8s from "../imports/k8s";
-import {
-  DEFAULT_POD_SECURITY,
-  NAMESPACE_CLUSTERS,
-  NAMESPACES,
-  POD_SECURITY,
-  PodSecurity
-} from "../config";
-import { Environment, EnvironmentName } from "../environments";
-
-type NamespaceKey = keyof typeof NAMESPACES;
-
-// The Namespaces of NAMESPACES on the cluster \`env\` (NAMESPACE_CLUSTERS), labeled with their Pod
-// Security level
-export class Namespaces extends Chart {
-  constructor(
-    scope: Construct,
-    id: string,
-    env: Environment,
-    podSecurity: Partial<Record<NamespaceKey, PodSecurity>> = POD_SECURITY,
-    clusters: Partial<Record<NamespaceKey, EnvironmentName[]>> = NAMESPACE_CLUSTERS
-  ) {
-    super(scope, id);
-
-    for (const [key, namespace] of Object.entries(NAMESPACES)) {
-      if (!(clusters[key as NamespaceKey] ?? [env.name]).includes(env.name)) {
-        continue;
-      }
-      const [enforce, target] = podSecurity[key as NamespaceKey] ?? DEFAULT_POD_SECURITY;
-      new k8s.KubeNamespace(this, \`\${id}-\${namespace}\`, {
-        metadata: { name: namespace, labels: podSecurityLabels(enforce, target) }
-      });
-    }
-  }
-}
-`;
-
 const VERSIONS_SOURCE = `// The versions set in code, outside charts.yaml (an image of a custom resource...), updated by
 // Renovate: the \`renovate:\` comment right above a constant tells where to look for new
 // versions; a constant without it is never updated (\`cdk8s-gitops check-versions\` fails).
@@ -1101,41 +1064,6 @@ export default class Canary extends Chart {
     });
   }
 }
-`;
-
-const NAMESPACES_TEST = `import { Testing } from "cdk8s";
-import { Namespaces } from "../src/charts/namespaces";
-import { NAMESPACES } from "../src/config";
-import { ENVIRONMENTS } from "../src/environments";
-
-const PREFIX = "pod-security.kubernetes.io/";
-const [env] = Object.values(ENVIRONMENTS);
-
-function labels(...args: ConstructorParameters<typeof Namespaces>) {
-  const objects = Testing.synth(new Namespaces(...args));
-  return new Map(objects.map((o) => [o.metadata.name, o.metadata.labels]));
-}
-
-describe("Namespaces", () => {
-  test("one Namespace per entry of NAMESPACES, on every cluster by default", () => {
-    expect([...labels(Testing.app(), "ns", env, {}, {}).keys()].sort()).toEqual(
-      Object.values(NAMESPACES).sort()
-    );
-  });
-
-  test("not on a cluster NAMESPACE_CLUSTERS leaves out", () => {
-    const names = labels(Testing.app(), "ns", env, {}, { fluxcd: [] });
-    expect(names.has(NAMESPACES.fluxcd)).toBe(false);
-  });
-
-  test("by default: restricted enforced", () => {
-    expect(labels(Testing.app(), "ns", env, {}).get(NAMESPACES.fluxcd)).toEqual({
-      [\`\${PREFIX}enforce\`]: "restricted",
-      [\`\${PREFIX}warn\`]: "restricted",
-      [\`\${PREFIX}audit\`]: "restricted"
-    });
-  });
-});
 `;
 
 // The checks of the synthesized manifests of each cluster

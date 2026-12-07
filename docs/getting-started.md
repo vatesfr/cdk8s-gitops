@@ -111,8 +111,8 @@ It writes:
 
 - `cdk8s/`: the project in the [standard layout](project.md#layout), with its tooling
   (TypeScript, ESLint, Prettier, Jest) at the versions of the package. It has one environment,
-  `prod`; an app `namespaces`, whose namespaces are labeled with their Pod Security level
-  (`restricted` by default); and the [Flux](flux.md) of the cluster (`fluxcd-git`: its
+  `prod`; an app `namespaces` ([`Namespaces`](pod-security.md#the-namespaces-of-the-apps)), whose
+  namespaces are labeled with their Pod Security level (`restricted` by default); and the [Flux](flux.md) of the cluster (`fluxcd-git`: its
   GitRepository, the root Kustomization, one Kustomization per app). `APPS` in `src/main.ts`
   is where [`new`](commands.md#new) adds an app. Tests check the namespaces and the Pod
   Security levels.
