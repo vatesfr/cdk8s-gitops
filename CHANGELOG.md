@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.0
+
+- The public API is what `src/index.ts` exports, listed in the API reference of `docs/README.md`: the helpers of the commands are no longer exported (`toKey`, `vendorPaths`, `kubeconformArgs`, `resourceFileName`, `moveCrds`, `parseInitArgs`...), and `package.json` `exports` forbids importing a module of `lib/` (`@vates/cdk8s-gitops/lib/vendor`): `@vates/cdk8s-gitops`, `@vates/cdk8s-gitops/renovate-preset.json` and `@vates/cdk8s-gitops/package.json` only. `loadHelmValues` (unused, `values/<name>.yaml`) is removed
+
+Upgrading: a project importing a name no longer exported, or a module of `lib/`, opens an issue for what it needs.
+
 ## 0.17.1
 
 - `Helm`: renders with `--skip-tests`. The Pods of `helm test` (podinfo, many charts) were synthesized, so deployed, and their random names made every synth differ: `check-synth` always failed. The synth of a project changes if one of its charts has tests: they disappear

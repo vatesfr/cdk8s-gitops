@@ -1,6 +1,6 @@
 import * as path from "path";
 import * as fs from "fs";
-import { parse, stringify } from "yaml";
+import { stringify } from "yaml";
 import { kubeMinorVersion, loadChartsYaml } from "./charts-yaml";
 import { loadConfig } from "./config";
 import { Construct } from "constructs";
@@ -191,17 +191,6 @@ export function moveCrds(outdir: string): void {
     fs.cpSync(path.join(outdir, f), path.join(crdsDir, f));
     fs.rmSync(path.join(outdir, f));
   }
-}
-
-// Loads the Helm values of a chart from values/<name>.yaml
-export function loadHelmValues(name: string): { [key: string]: any } {
-  const file = path.resolve(`values/${name}.yaml`);
-
-  if (!fs.existsSync(file)) {
-    return {};
-  }
-
-  return parse(fs.readFileSync(file, "utf8")) ?? {};
 }
 
 // Converts a plain TS object to a YAML string (the API schema only accepts

@@ -1,23 +1,96 @@
-export * from "./automerge";
-export * from "./charts-yaml";
-export * from "./check-images";
-export * from "./check-vendor";
-export * from "./check-versions";
-export * from "./checks";
-export * from "./cilium-preflight";
-export * from "./ci";
-export * from "./config";
-export * from "./crd-schemas";
-export * from "./flux";
-export * from "./flux-state-metrics";
-export * from "./helm-values-types";
-export * from "./imports";
-export * from "./init";
-export * from "./new-app";
-export * from "./pod-security";
-export * from "./renovate-preset";
-export * from "./secrets";
-export * from "./secrets-check";
-export * from "./shared-secret";
-export * from "./vendor";
-export * from "./wrapper";
+// The public API of the package (docs/README.md, "API reference"): what is not exported here
+// is internal and may change in any version. The `exports` of package.json forbid importing a
+// module of lib/ directly.
+
+// Charts and apps
+export {
+  applyChartNamespace,
+  Chart,
+  CustomApp,
+  DeepPartial,
+  Helm,
+  HELM_API_VERSIONS,
+  helmObject,
+  toYamlString,
+  TypedHelmProps
+} from "./wrapper";
+export {
+  dockerConfigJson,
+  RegistryCredentials,
+  RegistryPullSecret,
+  RegistryPullSecretProps,
+  SharedSecret,
+  SharedSecretProps
+} from "./shared-secret";
+
+// Flux
+export {
+  disablePrune,
+  FLUX_FORCE_ANNOTATION,
+  FluxApp,
+  fluxApps,
+  FluxKustomizations,
+  FluxKustomizationsProps,
+  FluxSource,
+  forceJobs,
+  GitRef,
+  ObjectKind,
+  PRUNE_ANNOTATION
+} from "./flux";
+export {
+  FLUX_RESOURCES,
+  FLUX_STATE_METRIC,
+  FluxResource,
+  fluxResourceProblems,
+  fluxStateMetricsValues
+} from "./flux-state-metrics";
+
+// Tests and operations
+export {
+  PodSecurityLevel,
+  PodSecurityMode,
+  PodSecurityOptions,
+  podSecurityLabels,
+  podSecurityProblems,
+  readManifests
+} from "./pod-security";
+export {
+  CILIUM_PREFLIGHT_VALUES,
+  ciliumPreflightMain,
+  CiliumPreflightOptions,
+  Kubectl,
+  preflightObjects,
+  runCiliumPreflight
+} from "./cilium-preflight";
+export { checkFile, SecretsLayout, secretsLayout } from "./secrets-check";
+
+// Configuration
+export { AppRegistration, CiStep, DEFAULT_CONFIG, loadConfig, ProjectConfig } from "./config";
+export { ChartsConfig, GitRepository, HelmChart, loadChartsYaml, UrlSource } from "./charts-yaml";
+
+// Tooling: the commands, as functions
+export { vendor } from "./vendor";
+export { updateImports } from "./imports";
+export { generateHelmValuesTypes } from "./helm-values-types";
+export { checkSynth, kubeconform } from "./checks";
+export { checkImages, distImages } from "./check-images";
+export { checkVendor } from "./check-vendor";
+export { checkVersions } from "./check-versions";
+export { CI_COMMANDS, CiResult, ciSummary, runCi } from "./ci";
+export { newApp, NewAppOptions } from "./new-app";
+export { init, InitOptions } from "./init";
+export { checkSecrets, checkStagedSecrets, decryptSecrets, encryptSecrets } from "./secrets";
+export {
+  automerge,
+  AutomergeOptions,
+  AutomergeResult,
+  ChangedFile,
+  ForgeApi,
+  forgeApi,
+  GiteaApi,
+  GitHubApi,
+  Platform,
+  PLATFORMS,
+  protectedPaths,
+  PullRequest
+} from "./automerge";

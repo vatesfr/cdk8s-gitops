@@ -20,6 +20,8 @@ key and fake the APIs (registries, Gitea).
 
 - One subject per pull request, with its tests and its entry in `CHANGELOG.md` (under the next
   version: what changes for a project using the package, and how to upgrade if it must change).
+- A new export goes in `src/index.ts` and in the API reference of `docs/README.md`: the rest
+  of `src/` is internal.
 - [Conventional commits](https://www.conventionalcommits.org) with a scope: `feat(vendor): …`,
   `fix(secrets): …`; `!` for a change a project must adapt to.
 - Code, comments and docs in English. A comment says why, the README what a project gets.
