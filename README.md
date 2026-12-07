@@ -8,6 +8,8 @@ GitOps with [cdk8s](https://cdk8s.io): the Kubernetes manifests of a cluster are
 - **secrets with sops**: the Secrets are cdk8s code too, kept in git encrypted (age), synthesized into encrypted manifests the GitOps engine decrypts, never committed in clear (CI check, pre-commit hook);
 - **Flux**: one `Kustomization` per app directory, in dependency order, generated from the list of apps.
 
+The library (constructs, `vendor`, the checks) needs only node, helm and git. Around it, `init` and the documentation assume an opinionated stack, each part optional: [mise](https://mise.jdx.dev) for the tools and tasks, [Flux](https://fluxcd.io) as the GitOps engine, [sops](https://getsops.io) with [age](https://age-encryption.org) for the secrets, and [Gitea](https://about.gitea.com) Actions for the CI and a self-hosted [Renovate](https://docs.renovatebot.com) (with the automerge of what deploys nothing). It runs the Kubernetes clusters of [Vates](https://vates.tech).
+
 ## What is in it
 
 | | |
@@ -36,14 +38,8 @@ GitOps with [cdk8s](https://cdk8s.io): the Kubernetes manifests of a cluster are
 
 ## Installation
 
-The package is published to the npm registry of git.vates.tech. In the cdk8s project, `.npmrc`:
-
-```ini
-@vates:registry=https://git.vates.tech/api/packages/vates/npm/
-```
-
 ```bash
-npm install --save-dev @vates/cdk8s-gitops
+npm install @vates/cdk8s-gitops
 ```
 
 `cdk8s` and `constructs` are peer dependencies: the ones of the project. The commands need `helm` (vendor, synth), `git` and `curl` (vendor), `kubeconform` (kubeconform), `sops` (secrets).
@@ -62,25 +58,17 @@ mise use -g node@24                                             # node, npm, npx
 node --version && npx --version
 ```
 
-**2. The npm registry of git.vates.tech**, where the package is: a token of your account (git.vates.tech, Settings, Applications, "Generate New Token", the `package` scope read only), in `~/.npmrc`. `read -s` keeps it out of the screen and of the shell history:
-
-```bash
-npm config set @vates:registry https://git.vates.tech/api/packages/vates/npm/
-read -rsp "Gitea token: " T && npm config set //git.vates.tech/api/packages/vates/npm/:_authToken "$T"; unset T
-npm view @vates/cdk8s-gitops version                            # the latest version: the token works
-```
-
-**3. Your age key** (with sops: the secrets are encrypted for it), once per person. Its private part stays in `~/.config/sops/age/keys.txt`, where sops looks for it; the public key (`age1pq1...`) is the one given to `init`, and to the people adding you to a repository. A post-quantum key (`-pq`, the default of `age-keygen` from age 1.4.0; sops from 3.12.0 decrypts with it, and Flux with it: its kustomize-controller v1.10.1 has sops 3.13.3): a classic key (`age1...`, or an `ssh-ed25519` public key, which sops also accepts) could be broken by a quantum computer, and the secrets encrypted for it today, kept in git, decrypted then.
+**2. Your age key** (with sops: the secrets are encrypted for it), once per person. Its private part stays in `~/.config/sops/age/keys.txt`, where sops looks for it; the public key (`age1pq1...`) is the one given to `init`, and to the people adding you to a repository. A post-quantum key (`-pq`, the default of `age-keygen` from age 1.4.0; sops from 3.12.0 decrypts with it, and Flux with it: its kustomize-controller v1.10.1 has sops 3.13.3): a classic key (`age1...`, or an `ssh-ed25519` public key, which sops also accepts) could be broken by a quantum computer, and the secrets encrypted for it today, kept in git, decrypted then.
 
 ```bash
 mkdir -p ~/.config/sops/age
 mise exec age@1.3.2 -- age-keygen -pq -o ~/.config/sops/age/keys.txt   # prints "Public key: age1pq1..."
 ```
 
-**4. The repository**: create it empty on git.vates.tech (no README), clone it, generate the project ([New repository](#new-repository)), then follow the steps `init` prints:
+**3. The repository**: create it empty on your Gitea (no README), clone it, generate the project ([New repository](#new-repository)), then follow the steps `init` prints:
 
 ```bash
-git clone https://git.vates.tech/<org>/<repo>.git && cd <repo>
+git clone https://<gitea>/<org>/<repo>.git && cd <repo>
 npx --yes @vates/cdk8s-gitops@latest init --age-recipient age1... --k8s-version 1.37.3
 mise trust && mise install       # the tools of mise.toml
 mise dependances                 # npm install, the git hooks
@@ -90,15 +78,14 @@ mise ci -- --skip check-images   # the checks of the CI (check-images: with the 
 git add -A && git commit -m "feat: the project" && git push -u origin main
 ```
 
-**5. The Actions secrets of the repository** (Settings, Actions, Secrets), for its CI and its Renovate:
+**4. The Actions secrets of the repository** (Settings, Actions, Secrets), for its CI and its Renovate:
 
 | Secret | |
 | --- | --- |
-| `NPM_TOKEN` | a token with the `package` read scope (the npm registry, as in 2.) |
-| `RENOVATE_TOKEN` | the token of the Renovate bot account, a collaborator of the repository |
-| `RENOVATE_GITHUB_COM_TOKEN` | a read-only github.com token: release lookups, changelogs |
+| `RENOVATE_TOKEN` | a token of the Renovate bot account (`--bot`, default `renovate-bot`), a collaborator of the repository with write access (it merges what deploys nothing) |
+| `RENOVATE_GITHUB_COM_TOKEN` | a github.com token without any permission: release lookups, changelogs, the preset (the GitHub API is rate-limited without a token) |
 
-**6. Flux on the cluster**: the `README.md` that `init` wrote (Flux): Flux installed, the Secrets `git-credentials` and `sops-age` of `flux-system` created by hand (never committed), the public key of the cluster added to `.sops.yaml`, then `kubectl apply -f cdk8s-dist/prod/fluxcd-git/` once. From then on, a merge into `main` is deployed.
+**5. Flux on the cluster**: the `README.md` that `init` wrote (Flux): Flux installed, the Secrets `git-credentials` and `sops-age` of `flux-system` created by hand (never committed), the public key of the cluster added to `.sops.yaml`, then `kubectl apply -f cdk8s-dist/prod/fluxcd-git/` once. From then on, a merge into `main` is deployed.
 
 **Then**, an app: `mise new <name>` (a Helm chart: in `cdk8s/charts.yaml` first, `mise regenerate`), `mise synth`, a pull request; the diff of `cdk8s-dist/` is what changes in the cluster.
 
@@ -107,19 +94,18 @@ git add -A && git commit -m "feat: the project" && git push -u origin main
 `cdk8s-gitops init`, at the root of a new repository (its `origin` is the repository the Flux of the cluster follows), writes a minimal project that passes its CI:
 
 ```bash
-npm config set @vates:registry https://git.vates.tech/api/packages/vates/npm/
 npx --yes @vates/cdk8s-gitops init --age-recipient age1... [--k8s-version 1.37.3]
 ```
 
 - `cdk8s/`: the project in the layout below, its tooling (TypeScript, ESLint, Prettier, Jest) at the versions of the package; one environment `prod`, the app `namespaces` (labeled with their Pod Security level, `restricted` by default) and the [Flux](#flux) of the cluster (`fluxcd-git`: its GitRepository, the root Kustomization, one Kustomization per app); `APPS` of `src/main.ts`, where [`new`](#new-app) adds an app; tests of the namespaces and of the Pod Security levels;
 - `mise.toml`: the tools, `kubectl` at `--k8s-version` (`k8sApiVersion`: its minor, `x.y.0`, the types `cdk8s import` has), and the tasks (`synth`, `regenerate`, `new`, `ci`, `sops`...);
-- `.gitea/workflows/`: the CI (`mise ci`) and the self-hosted [Renovate](#renovate) (Actions secrets `NPM_TOKEN`, `RENOVATE_TOKEN`, `RENOVATE_GITHUB_COM_TOKEN`), `renovate.json` extending the preset at the installed version;
+- `.gitea/workflows/`: the CI (`mise ci`) and the self-hosted [Renovate](#renovate) (Actions secrets `RENOVATE_TOKEN`, `RENOVATE_GITHUB_COM_TOKEN`), `renovate.json` extending the preset at the installed version;
 - [sops](#secrets-sops): `.sops.yaml` for the `--age-recipient`s (once per person; the key of the cluster added once created), `cdk8s-secrets/prod/`, an example secret;
 - `.githooks/`: the pre-commit hook refusing a secret in clear.
 
 **Several clusters** in one repository: `--cluster <name>`, once per cluster (default: one environment, `prod`). Each is an environment: its manifests in `cdk8s-dist/<cluster>/`, its Secrets in `cdk8s-secrets/<cluster>/` with its own rule in `.sops.yaml` (a cluster decrypts its Secrets only), its Flux. An app goes on every cluster, or on the ones of its `clusters` in `APPS`; its namespace on the ones of `NAMESPACE_CLUSTERS` (`src/config.ts`), and a test checks that each cluster has the namespaces of its apps. `crdSourceDir` lists the clusters: the CRDs of each are imported. The Kubernetes version (`k8sApiVersion`, kubectl) is the one of every cluster.
 
-Each part but `cdk8s/` is optional: `--no-mise` (with `--no-gitea --no-renovate`: they run the tasks of mise), `--no-gitea`, `--no-renovate`, `--no-sops`, `--no-hooks`. `--name` (default: the directory) names the project, `--git-url` (default: `origin`) the repository of Flux. Nothing is downloaded and no file overwritten: an existing one fails, nothing written. Then, as it prints: `mise dependances`, `mise run import` (the types of Kubernetes), `mise synth`, `mise ci`, and the bootstrap of Flux (the `README.md` it writes).
+Each part but `cdk8s/` is optional: `--no-mise` (with `--no-gitea --no-renovate`: they run the tasks of mise), `--no-gitea`, `--no-renovate`, `--no-sops`, `--no-hooks`. `--name` (default: the directory) names the project, `--git-url` (default: `origin`) the repository of Flux. Renovate talks to the Gitea of that URL (`--gitea-url https://<host>` otherwise), as the bot `--bot` (default `renovate-bot`), its commits by `--bot-email` (default `renovate@<host>`), the author the automerge accepts. Nothing is downloaded and no file overwritten: an existing one fails, nothing written. Then, as it prints: `mise dependances`, `mise run import` (the types of Kubernetes), `mise synth`, `mise ci`, and the bootstrap of Flux (the `README.md` it writes).
 
 ## Usage
 
@@ -378,16 +364,15 @@ exec npx cdk8s-gitops secrets check --staged
 
 **Release age.** Until it is 3 days old, an update waits under "Pending Status Checks" of the Dependency Dashboard. Not delayed:
 
-- ours: `@vates/cdk8s-gitops` and the images of `git.vates.tech`;
-- what has no release date (`minimumReleaseAgeBehaviour: timestamp-optional`, held forever otherwise): the images and OCI Helm charts outside Docker Hub (ghcr.io, quay.io, git.vates.tech… give none), the dashboards pinned to a commit (`git-refs`). Renovate warns about them in the Dependency Dashboard. The HTTP Helm repositories (`created` of their index), GitHub, npm and Docker Hub have one.
+- what has no release date (`minimumReleaseAgeBehaviour: timestamp-optional`, held forever otherwise): the images and OCI Helm charts outside Docker Hub (ghcr.io, quay.io, Gitea… give none), the dashboards pinned to a commit (`git-refs`). Renovate warns about them in the Dependency Dashboard. The HTTP Helm repositories (`created` of their index), GitHub, npm and Docker Hub have one.
 
 The vulnerability alerts (OSV database) cover the packages (npm…), not the images nor the charts. A critical fix needed now: tick it in the Dependency Dashboard, or bump it by hand (`charts.yaml`, `mise run regenerate`). The urgency is also what an attacker relies on: first check that the advisory comes from the project itself, that the release is published as usual (same repository and maintainers, signed tag if they sign) and that its diff is the announced fix.
 
-A repository extends it at the tag of the installed version, read by Renovate from the git repository of the package:
+A repository extends it at the tag of the installed version, read by Renovate from the git repository of the package on github.com (whatever the platform of the repository):
 
 ```json
 {
-  "extends": ["config:recommended", "local>vates/cdk8s-gitops:renovate-preset#v0.9.0"],
+  "extends": ["config:recommended", "github>vatesfr/cdk8s-gitops:renovate-preset#v0.17.0"],
   "customManagers": [],
   "packageRules": []
 }
@@ -395,11 +380,11 @@ A repository extends it at the tag of the installed version, read by Renovate fr
 
 - Its own managers and rules come after the ones of the preset: a rule of the repository overrides a rule of the preset.
 - The tag is bumped with the package, in the same PR: the preset has a manager of it (same dependency, `@vates/cdk8s-gitops`). `check-versions` fails if it is not the installed version, and reads the custom managers of the installed preset.
-- Renovate needs to read the repository of the package (its token), the npm registry of the package (a `hostRules` entry of `npm` type), and to run the post-upgrade commands (`allowedCommands`: `^mise trust$`, `^mise run install$`, `^mise run regenerate$`).
+- Renovate needs to read github.com (a token without any permission, `GITHUB_COM_TOKEN`: rate limits), and to run the post-upgrade commands (`allowedCommands`: `^mise trust$`, `^mise run install$`, `^mise run regenerate$`).
 
 **Automerge of what deploys nothing.** Renovate decides its `automerge` from the package and the files it bumps, before the post-upgrade commands: it cannot tell whether a bump changes the synthesized manifests (a new tag of a source of alerting rules may have the same file, or not). `cdk8s-gitops-automerge`, a job of the CI once the checks passed (`init` writes it with Renovate), merges a PR through the Gitea API when:
 
-- it is a PR of the bot (`--author`, default `renovate-bot`) on a `renovate/` branch, every commit of the bot (`--author-email`, default `renovate@vates.tech`: a commit pushed by someone else on the branch is reviewed), not a draft;
+- it is a PR of the bot (`--author`, default `renovate-bot`) on a `renovate/` branch, every commit of the bot (`--author-email`, its `RENOVATE_GIT_AUTHOR`: a commit pushed by someone else on the branch is reviewed), not a draft;
 - its head is the commit the CI checked (`--sha`, `head_commit_id` of the merge: a commit pushed since is not merged);
 - it changes nothing Flux deploys (`distDir`, `secretsDistDir`), nor the encrypted code of the secrets (`encryptedSecretsDir`), `renovate.json`, `.gitea/`, `.github/`, `.sops.yaml` (the PR runs its own version of the CI).
 
@@ -600,7 +585,11 @@ mise run ci        # format, lint, build, test (the tests render a local chart a
 
 1. In a pull request: the new version in `package.json` (`npm version <x.y.z> --no-git-tag-version`) and its entry in `CHANGELOG.md`.
 2. Once merged, tag the merge commit: `git tag v<x.y.z> && git push origin v<x.y.z>`.
-3. The `Publish` workflow checks that the tag is the version of `package.json`, runs the checks and publishes the package (Actions secret `NPM_PUBLISH_TOKEN`).
+3. The `Publish` workflow checks that the tag is the version of `package.json`, runs the checks and publishes the package to npmjs.com with its [provenance](https://docs.npmjs.com/generating-provenance-statements) (Actions secret `NPM_TOKEN`: an npm granular token, read and write on the package).
+
+## Contributing
+
+Issues and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md). A vulnerability: [SECURITY.md](SECURITY.md), not a public issue.
 
 ## License
 
