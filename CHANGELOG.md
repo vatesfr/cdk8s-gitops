@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.0
+
+- `cdk8s-gitops-automerge`: the CI merges a Renovate PR that deploys nothing once its checks passed (Gitea API): a PR of the bot, of its commits only, at the commit the CI checked, that changes neither the manifests nor the Secrets deployed, nor the encrypted secrets, `renovate.json`, `.gitea/`, `.github/`, `.sops.yaml`; else it prints why. A command of its own loading no package (it has a token that can merge). `init` writes its job in the CI with Renovate. `automerge`, `automergeRefusals`, `protectedPaths`, `GiteaApi`. From internal-it-kubernetes-2
+
 ## 0.15.0
 
 - `ciliumPreflightMain(render)`: the pre-flight check of the Cilium upgrade guide on the cluster of the current kubectl context, before merging an upgrade PR (`mise cilium-preflight` of a project): the new images pulled on every node, the CiliumNetworkPolicies validated, the objects deleted whatever happens. Only the `cilium-pre-flight*` objects of the render are applied (`preflightObjects`), the render of the project with `CILIUM_PREFLIGHT_VALUES`. `runCiliumPreflight`, `KUBECTL`. From internal-it-kubernetes-2

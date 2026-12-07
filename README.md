@@ -396,6 +396,16 @@ A repository extends it at the tag of the installed version, read by Renovate fr
 - The tag is bumped with the package, in the same PR: the preset has a manager of it (same dependency, `@vates/cdk8s-gitops`). `check-versions` fails if it is not the installed version, and reads the custom managers of the installed preset.
 - Renovate needs to read the repository of the package (its token), the npm registry of the package (a `hostRules` entry of `npm` type), and to run the post-upgrade commands (`allowedCommands`: `^mise trust$`, `^mise run install$`, `^mise run regenerate$`).
 
+**Automerge of what deploys nothing.** Renovate decides its `automerge` from the package and the files it bumps, before the post-upgrade commands: it cannot tell whether a bump changes the synthesized manifests (a new tag of a source of alerting rules may have the same file, or not). `cdk8s-gitops-automerge`, a job of the CI once the checks passed (`init` writes it with Renovate), merges a PR through the Gitea API when:
+
+- it is a PR of the bot (`--author`, default `renovate-bot`) on a `renovate/` branch, every commit of the bot (`--author-email`, default `renovate@vates.tech`: a commit pushed by someone else on the branch is reviewed), not a draft;
+- its head is the commit the CI checked (`--sha`, `head_commit_id` of the merge: a commit pushed since is not merged);
+- it changes nothing Flux deploys (`distDir`, `secretsDistDir`), nor the encrypted code of the secrets (`encryptedSecretsDir`), `renovate.json`, `.gitea/`, `.github/`, `.sops.yaml` (the PR runs its own version of the CI).
+
+Otherwise it prints why and succeeds: the PR waits for a review. The CI (`check-vendor`, `check-synth`) guarantees that the committed output is the one of the code, so nothing changes in the cluster. Merged automatically, e.g.: the TypeScript tooling, `@vates/cdk8s-gitops`, the tools of `mise.toml`, a chart, dashboard or rules source whose render does not change. The release age (above) still applies.
+
+The job has the token of the bot, which can merge (Actions secret `RENOVATE_TOKEN`), in a PR whose packages are not reviewed yet: no action but the checkout (the node of the runner image, not `mise-action`), `npm ci --ignore-scripts`, and `cdk8s-gitops-automerge` is a command of its own that loads no package (the CLI `cdk8s-gitops` loads them all). A branch protection of the base branch must let the bot merge (no approval required of it). An existing repository copies the `automerge` job of the CI that `init` writes.
+
 ## Flux
 
 `FluxKustomizations` is the Flux of an environment, synthesized with the apps, into the directory its root `Kustomization` applies:

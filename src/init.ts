@@ -180,7 +180,7 @@ export function initFiles(options: InitOptions): Map<string, string> {
     files.set(".githooks/pre-merge-commit", hook(options, "pre-merge-commit"));
   }
   if (options.gitea) {
-    files.set(".gitea/workflows/ci.yaml", ciWorkflow());
+    files.set(".gitea/workflows/ci.yaml", ciWorkflow(options.renovate));
   }
   if (options.renovate) {
     files.set("renovate.json", renovateJson());
@@ -468,7 +468,7 @@ exec npx --no-install cdk8s-gitops secrets check --staged
 }`;
 }
 
-function ciWorkflow(): string {
+function ciWorkflow(renovate: boolean): string {
   return `name: CI
 
 on:
@@ -497,8 +497,46 @@ jobs:
       - run: mise run install
       # every step of ciSteps, each in a group of the log, all run even after a failure
       - run: mise run ci
-`;
+${renovate ? AUTOMERGE_JOB : ""}`;
 }
+
+// The job of ciWorkflow merging a Renovate PR that deploys nothing, once the checks passed
+// (cdk8s-gitops-automerge)
+const AUTOMERGE_JOB = `
+  # A PR of Renovate that changes nothing deployed (cdk8s-dist/, cdk8s-secrets/) nor the CI,
+  # Renovate or sops configuration, of its commits only: merged once the checks passed
+  # (cdk8s-gitops-automerge). The bot token can merge: no action of the PR but the checkout,
+  # no install script, only cdk8s-gitops-automerge sees it.
+  automerge:
+    needs: check
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'renovate/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: npm registry token
+        env:
+          NPM_TOKEN: \${{ secrets.NPM_TOKEN }}
+        run: npm config set //git.vates.tech/api/packages/vates/npm/:_authToken "$NPM_TOKEN"
+
+      # the node of the runner image (no mise-action)
+      - name: install @vates/cdk8s-gitops
+        working-directory: ${PROJECT_DIR}
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+
+      - name: merge if it deploys nothing
+        working-directory: ${PROJECT_DIR}
+        env:
+          AUTOMERGE_TOKEN: \${{ secrets.RENOVATE_TOKEN }}
+        run: >-
+          npx --no-install cdk8s-gitops-automerge
+          --api-url "\${{ github.api_url }}"
+          --repository "\${{ github.repository }}"
+          --pr "\${{ github.event.pull_request.number }}"
+          --sha "\${{ github.event.pull_request.head.sha }}"
+`;
 
 function renovateWorkflow(): string {
   return `name: Renovate
