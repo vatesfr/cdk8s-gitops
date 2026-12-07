@@ -27,7 +27,8 @@ package on github.com, whatever the platform of your repository:
   `^mise trust$`, `^mise run install$`, `^mise run regenerate$`).
 
 Renovate must be self-hosted: the post-upgrade commands need the tooling of the repository,
-which the hosted Renovate app cannot run. `init` writes a workflow for Gitea Actions.
+which the hosted Renovate app cannot run. `init` writes a workflow for GitHub or Gitea Actions
+(see [Getting started](getting-started.md#4-add-the-actions-secrets) for the token of the bot).
 
 ## What the preset does
 
@@ -77,7 +78,8 @@ them apart: it decides its `automerge` from the package and the files it bumps, 
 post-upgrade commands regenerate the output.
 
 `cdk8s-gitops-automerge` decides after the CI. It runs in a job of the CI once the checks passed
-(`init` writes it with Renovate), and merges the pull request through the Gitea API when:
+(`init` writes it with Renovate), and merges the pull request through the API of the forge
+(`--platform gitea`, the default, or `github`) when:
 
 - it is a pull request of the bot (`--author`, default `renovate-bot`) on a `renovate/` branch,
   not a draft, and every commit is by the bot (`--author-email`, its `RENOVATE_GIT_AUTHOR`): a
@@ -94,13 +96,19 @@ so nothing changes in the cluster. The release age still applies.
 ### Chaining the merges
 
 Once a pull request is merged, the others of the same Renovate run are behind the base branch.
-Only Renovate can rebase them: it regenerates their output, and Gitea cannot rebase a lock file
-that conflicts. `--dispatch renovate.yaml` runs the Renovate workflow right away instead of next
+Only Renovate can rebase them: it regenerates their output, and the forge cannot rebase a lock
+file that conflicts. `--dispatch renovate.yaml` runs the Renovate workflow right away instead of next
 week (Renovate updates its branches outside its `schedule`, `updateNotScheduled`). It rebases
 them, their CI runs again, and the next one that deploys nothing is merged and runs Renovate
 again, until none is left: one pull request merged per run of Renovate and of the CI. The pull
 requests waiting for a review are rebased too, and their CI runs again. The Renovate workflow
-needs a `workflow_dispatch` trigger, and Gitea 1.23 or later for the API.
+needs a `workflow_dispatch` trigger (on Gitea, 1.23 or later for the API). On GitHub, the
+workflow written by `init` runs one at a time (`concurrency`), and the token of the bot needs
+write access to actions.
+
+On GitHub, the branch is deleted after the merge (already deleted by the "Automatically delete
+head branches" setting: fine). The merge method is `--style` (`merge`, `squash` or `rebase`),
+which the repository must allow.
 
 ### Security
 

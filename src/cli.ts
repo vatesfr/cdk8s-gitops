@@ -15,10 +15,13 @@ import { vendor } from "./vendor";
 const USAGE = `Usage: cdk8s-gitops <command>
 
   init [--name <name>] [--git-url <url>] [--k8s-version <x.y.z>] [--age-recipient <r>]...
-       [--no-mise] [--no-gitea] [--no-renovate] [--no-sops] [--no-hooks]
+       [--cluster <name>]... [--platform gitea|github] [--gitea-url <url>]
+       [--bot <login>] [--bot-email <email>]
+       [--no-mise] [--no-ci] [--no-renovate] [--no-sops] [--no-hooks]
                     at the root of a new repository: the files of a minimal project (cdk8s/,
-                    its Flux), with mise, the CI and Renovate of Gitea, sops, the git hooks
-                    (each optional); nothing overwritten
+                    its Flux), with mise, the CI and Renovate of Gitea or GitHub Actions
+                    (GitHub: --bot and --bot-email), sops, the git hooks (each optional);
+                    nothing overwritten
   vendor [--force]  download what charts.yaml declares into the vendor directory, generate
                     the module of their paths and the types of the Helm values
   update-imports    write the imports of cdk8s.yaml (k8s, synthesized and vendored CRDs);

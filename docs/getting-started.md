@@ -37,12 +37,14 @@ ships sops 3.13.3).
 
 ## 3. Create the repository
 
-Create an empty repository on your Gitea (no README), clone it, and generate the project with
-`init` (see [below](#init)). Then follow the steps it prints:
+Create an empty repository on GitHub or Gitea (no README), clone it, and generate the project
+with `init` (see [below](#init)). On GitHub, also give the Renovate bot (see
+[step 4](#4-add-the-actions-secrets)). Then follow the steps it prints:
 
 ```bash
-git clone https://<gitea>/<org>/<repo>.git && cd <repo>
+git clone https://<forge>/<org>/<repo>.git && cd <repo>
 npx --yes @vates/cdk8s-gitops@latest init --age-recipient age1... --k8s-version 1.37.3
+# on GitHub: ... --bot <login> --bot-email <email>
 mise trust && mise install       # the tools of mise.toml
 mise dependances                 # npm install, and the git hooks
 mise run import                  # the types of the Kubernetes API (src/imports/)
@@ -53,12 +55,31 @@ git add -A && git commit -m "feat: the project" && git push -u origin main
 
 ## 4. Add the Actions secrets
 
-In the settings of the repository (Actions, Secrets), for its CI and its Renovate:
+In the settings of the repository (Actions, Secrets), for its CI and its Renovate. The bot
+pushes branches, opens pull requests and merges what deploys nothing: it needs write access to
+the repository, and the branch protection of `main` must let it merge without an approval.
+
+On **Gitea**:
 
 | Secret | |
 | --- | --- |
-| `RENOVATE_TOKEN` | a token of the Renovate bot account (`--bot`, default `renovate-bot`). The bot must be a collaborator of the repository with write access: it pushes branches and merges what deploys nothing |
+| `RENOVATE_TOKEN` | a token of the Renovate bot account (`--bot`, default `renovate-bot`), a collaborator of the repository |
 | `RENOVATE_GITHUB_COM_TOKEN` | a github.com token without any permission, for release lookups, changelogs and the preset (the GitHub API is rate-limited without a token) |
+
+On **GitHub**, one secret, `RENOVATE_TOKEN`, a token of the bot (`--bot`, required):
+
+- a machine account with a fine-grained personal access token on the repository: read and write
+  on contents, pull requests, issues, workflows and actions, read on commit statuses and
+  Dependabot alerts. `--bot-email` is the email of its commits, e.g. its
+  `<id>+<login>@users.noreply.github.com` address;
+- or a GitHub App with the same permissions: `--bot <app>[bot]`,
+  `--bot-email <id>+<app>[bot]@users.noreply.github.com`. Its installation tokens expire after
+  an hour, so the generated workflows, which read the secret, must be adapted: a step creating
+  the token (e.g. `actions/create-github-app-token`) in the Renovate and `automerge` jobs, its
+  output in place of `secrets.RENOVATE_TOKEN`.
+
+The token of the job (`GITHUB_TOKEN`) cannot be used: the pull requests it opens do not run the
+CI.
 
 ## 5. Bootstrap Flux
 
@@ -95,7 +116,8 @@ It writes:
 - `mise.toml`: the tools, `kubectl` at `--k8s-version`, and the tasks (`synth`, `regenerate`,
   `new`, `ci`, `sops`...). `k8sApiVersion` in `charts.yaml` is the minor of that version
   (`x.y.0`), the one `cdk8s import` has types for.
-- `.gitea/workflows/`: the CI (`mise ci`) and a self-hosted [Renovate](renovate.md), with the
+- `.github/workflows/` or `.gitea/workflows/` (`--platform`): the CI (`mise ci`) and a
+  self-hosted [Renovate](renovate.md), with the
   [automerge](renovate.md#automerge-of-what-deploys-nothing). `renovate.json` extends the
   preset at the installed version.
 - [sops](secrets.md): `.sops.yaml` for the `--age-recipient` keys (one flag per person; add the
@@ -115,11 +137,12 @@ and the bootstrap of Flux (in the `README.md` it writes).
 | `--k8s-version <x.y.z>` | `1.37` | the Kubernetes version of the cluster |
 | `--age-recipient <key>` | | an age or `ssh-ed25519` public key of `.sops.yaml`, once per person (required with sops) |
 | `--cluster <name>` | `prod` | a cluster, once per cluster (see below) |
-| `--gitea-url <url>` | the host of `--git-url` | the Gitea instance Renovate talks to |
-| `--bot <login>` | `renovate-bot` | the account of the Renovate bot |
-| `--bot-email <email>` | `renovate@<host>` | the git email of its commits: the only author the automerge accepts |
-| `--no-mise` | | no `mise.toml` (needs `--no-gitea --no-renovate`: they run the tasks of mise) |
-| `--no-gitea` | | no workflows |
+| `--platform <gitea\|github>` | `github` for a `github.com` URL, else `gitea` | the Actions the workflows are written for, and the API of the automerge (a GitHub Enterprise Server: `--platform github`) |
+| `--gitea-url <url>` | the host of `--git-url` | on Gitea, the instance Renovate talks to |
+| `--bot <login>` | `renovate-bot` on Gitea, required on GitHub | the account of the Renovate bot |
+| `--bot-email <email>` | `renovate@<host>` on Gitea, required on GitHub | the git email of its commits: the only author the automerge accepts |
+| `--no-mise` | | no `mise.toml` (needs `--no-ci --no-renovate`: they run the tasks of mise) |
+| `--no-ci` | | no workflows (formerly `--no-gitea`, still accepted) |
 | `--no-renovate` | | no Renovate |
 | `--no-sops` | | no secrets |
 | `--no-hooks` | | no git hooks |

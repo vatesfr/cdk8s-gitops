@@ -4,7 +4,9 @@ import {
   automerge,
   AutomergeRules,
   automergeRefusals,
+  forgeApi,
   GiteaApi,
+  GitHubApi,
   isUnder,
   PullRequest,
   protectedPaths
@@ -227,6 +229,104 @@ describe("automerge", () => {
     await expect(automerge(api, PATHS, OPTIONS)).rejects.toThrow(
       "POST /pulls/7/merge: HTTP 404: not found"
     );
+  });
+});
+
+// A fake GitHub API: the routes it answers (a number: that HTTP status), the requests it got
+function fakeGitHub(routes: Record<string, unknown>) {
+  const requests: {
+    method: string;
+    route: string;
+    body?: unknown;
+    headers: Record<string, string>;
+  }[] = [];
+  const fetchFn = (async (url: string, init: RequestInit) => {
+    const route = url.replace("https://api.github.com/repos/o/r", "");
+    requests.push({
+      method: init.method ?? "GET",
+      route,
+      body: init.body ? JSON.parse(String(init.body)) : undefined,
+      headers: init.headers as Record<string, string>
+    });
+    const answer = routes[`${init.method} ${route}`];
+    if (answer === undefined) {
+      return new Response("Not Found", { status: 404 });
+    }
+    if (typeof answer === "number") {
+      return new Response("error", { status: answer });
+    }
+    return new Response(JSON.stringify(answer), { status: 200 });
+  }) as unknown as typeof fetch;
+  return { api: new GitHubApi("https://api.github.com", "o/r", "t0k", fetchFn), requests };
+}
+
+const BRANCH = "/git/refs/heads/renovate%2Fvictoriametrics-operator-0.x";
+
+function githubRoutes(files: unknown[]): Record<string, unknown> {
+  return {
+    "GET /pulls/7": PR,
+    "GET /pulls/7/commits?page=1&per_page=100": [
+      { commit: { author: { email: "renovate@example.com" } } }
+    ],
+    "GET /pulls/7/commits?page=2&per_page=100": [],
+    "GET /pulls/7/files?page=1&per_page=100": files,
+    "GET /pulls/7/files?page=2&per_page=100": [],
+    "PUT /pulls/7/merge": { merged: true },
+    [`DELETE ${BRANCH}`]: {},
+    "POST /actions/workflows/renovate.yaml/dispatches": {}
+  };
+}
+
+describe("automerge on GitHub", () => {
+  test("merges at the commit the CI checked, deletes the branch, runs Renovate", async () => {
+    const { api, requests } = fakeGitHub(githubRoutes(RULES_BUMP));
+    expect(await automerge(api, PATHS, { ...OPTIONS, dispatch: "renovate.yaml" })).toEqual({
+      merged: true,
+      refusals: [],
+      dispatched: "renovate.yaml"
+    });
+    const writes = requests.filter((r) => r.method !== "GET");
+    expect(writes.map((r) => [r.method, r.route, r.body])).toEqual([
+      ["PUT", "/pulls/7/merge", { sha: SHA, merge_method: "merge" }],
+      ["DELETE", BRANCH, undefined],
+      ["POST", "/actions/workflows/renovate.yaml/dispatches", { ref: "main" }]
+    ]);
+    for (const { headers } of requests) {
+      expect(headers).toMatchObject({
+        Authorization: "Bearer t0k",
+        Accept: "application/vnd.github+json",
+        "User-Agent": "cdk8s-gitops-automerge"
+      });
+    }
+  });
+
+  test("the same rules: a change of cdk8s-dist is not merged", async () => {
+    const { api, requests } = fakeGitHub(
+      githubRoutes([...RULES_BUMP, { filename: "cdk8s-dist/prod/a.yaml" }])
+    );
+    expect((await automerge(api, PATHS, OPTIONS)).refusals).toEqual([
+      "it changes cdk8s-dist (1 file)"
+    ]);
+    expect(requests.every((r) => r.method === "GET")).toBe(true);
+  });
+
+  test("the branch already deleted by the repository: merged", async () => {
+    const { api } = fakeGitHub({ ...githubRoutes(RULES_BUMP), [`DELETE ${BRANCH}`]: 422 });
+    expect((await automerge(api, PATHS, OPTIONS)).merged).toBe(true);
+  });
+
+  test("a merge refused (the head moved: 409) or a deletion failing: an error", async () => {
+    const moved = fakeGitHub({ ...githubRoutes(RULES_BUMP), "PUT /pulls/7/merge": 409 });
+    await expect(automerge(moved.api, PATHS, OPTIONS)).rejects.toThrow(
+      "PUT /pulls/7/merge: HTTP 409"
+    );
+    const failing = fakeGitHub({ ...githubRoutes(RULES_BUMP), [`DELETE ${BRANCH}`]: 500 });
+    await expect(automerge(failing.api, PATHS, OPTIONS)).rejects.toThrow("HTTP 500");
+  });
+
+  test("forgeApi: the API of the platform", () => {
+    expect(forgeApi("github", "u", "o/r", "t")).toBeInstanceOf(GitHubApi);
+    expect(forgeApi("gitea", "u", "o/r", "t")).toBeInstanceOf(GiteaApi);
   });
 });
 

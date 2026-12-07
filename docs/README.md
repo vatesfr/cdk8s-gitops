@@ -45,7 +45,8 @@ What the package exports, by topic. The types are in `lib/index.d.ts`.
 
 The commands are also exported as functions, for a script of the project: `vendor`,
 `updateImports`, `checkSynth`, `kubeconform`, `checkImages`, `checkVendor`, `checkVersions`,
-`runCi`, `newApp`, `init`, `encryptSecrets`, `decryptSecrets`, `checkSecrets`, `automerge`.
+`runCi`, `newApp`, `init`, `encryptSecrets`, `decryptSecrets`, `checkSecrets`, and `automerge`
+with the APIs it uses (`forgeApi`, `GiteaApi`, `GitHubApi`).
 `loadConfig` reads the [configuration](configuration.md) of a project, `loadChartsYaml` its
 `charts.yaml`.
 

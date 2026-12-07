@@ -112,7 +112,7 @@ Around it, `init` and the guides assume an opinionated stack. Each part is optio
 - [Flux](https://fluxcd.io) as the GitOps engine (the manifests work with any engine that
   applies a directory, such as Argo CD);
 - [sops](https://getsops.io) with [age](https://age-encryption.org) for the secrets;
-- [Gitea](https://about.gitea.com) Actions for the CI and a self-hosted
+- GitHub or [Gitea](https://about.gitea.com) Actions for the CI and a self-hosted
   [Renovate](https://docs.renovatebot.com).
 
 ## Documentation

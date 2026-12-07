@@ -1,13 +1,14 @@
 import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
+import { Platform, PLATFORMS } from "./automerge";
 import { PACKAGE_REPOSITORY_URL, packageVersion, RENOVATE_PRESET } from "./renovate-preset";
 
 // `cdk8s-gitops init`: the files of a new repository, run at its root. The cdk8s project in
 // cdk8s/ (the default layout of ProjectConfig: a Namespaces app, the Flux Kustomizations
 // applying cdk8s-dist/prod/, the tests of the Pod Security levels), and around it what each
 // part brings, every one optional: mise (the tools and the tasks), the CI and Renovate of
-// Gitea Actions, the secrets (sops), the git hooks. Every file is computed before any is
+// Gitea or GitHub Actions, the secrets (sops), the git hooks. Every file is computed before any is
 // written, and none is overwritten: an existing file fails, the repository left as it was.
 // Nothing is downloaded: the next steps it prints install, import and synthesize.
 
@@ -48,19 +49,22 @@ export interface InitOptions {
   // The recipients of .sops.yaml (age1... or ssh-ed25519 ...), with sops
   readonly ageRecipients: readonly string[];
   readonly mise: boolean;
-  readonly gitea: boolean;
+  // The workflows of the CI (and of Renovate, with it), for the Actions of `platform`
+  readonly ci: boolean;
+  readonly platform: Platform;
   readonly renovate: boolean;
   readonly sops: boolean;
   readonly hooks: boolean;
-  // With the CI and Renovate of Gitea: the Gitea instance Renovate talks to (its API, git over
-  // https), the account of the bot (its token: the Actions secret RENOVATE_TOKEN) and the git
+  // With the CI and Renovate: on Gitea, the instance Renovate talks to (its API, git over
+  // https); the account of the bot (its token: the Actions secret RENOVATE_TOKEN) and the git
   // email of its commits (the automerge merges a PR of these commits only)
   readonly giteaUrl?: string;
   readonly bot?: string;
   readonly botEmail?: string;
 }
 
-// The login of the Renovate bot, unless --bot
+// The login of the Renovate bot on Gitea, unless --bot. None on GitHub, where renovate-bot is
+// an account of its own: --bot and --bot-email are required there
 export const DEFAULT_BOT = "renovate-bot";
 
 const VALUE_FLAGS = [
@@ -69,14 +73,15 @@ const VALUE_FLAGS = [
   "--cluster",
   "--k8s-version",
   "--age-recipient",
+  "--platform",
   "--gitea-url",
   "--bot",
   "--bot-email"
 ];
 const USAGE_FLAGS =
   "--name <name> --git-url <url> --cluster <name> --k8s-version <x.y.z> " +
-  "--age-recipient <recipient> --gitea-url <url> --bot <login> --bot-email <email> " +
-  "--no-mise --no-gitea --no-renovate --no-sops --no-hooks";
+  "--age-recipient <recipient> --platform <gitea|github> --gitea-url <url> --bot <login> " +
+  "--bot-email <email> --no-mise --no-ci --no-renovate --no-sops --no-hooks";
 
 // The options of `init <args>`, run in `root`: the name of the directory and the origin of
 // its git repository by default
@@ -87,8 +92,9 @@ export function parseInitArgs(args: readonly string[], root: string): InitOption
   const disabled = new Set<string>();
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (/^--no-(mise|gitea|renovate|sops|hooks)$/.test(arg)) {
-      disabled.add(arg.slice("--no-".length));
+    if (/^--no-(mise|ci|gitea|renovate|sops|hooks)$/.test(arg)) {
+      // --no-gitea: the name of --no-ci before GitHub
+      disabled.add(arg === "--no-gitea" ? "ci" : arg.slice("--no-".length));
     } else if (VALUE_FLAGS.includes(arg)) {
       const value = args[++i];
       if (value === undefined || value.startsWith("--")) {
@@ -106,12 +112,14 @@ export function parseInitArgs(args: readonly string[], root: string): InitOption
     }
   }
   const gitUrl = values["--git-url"] ?? originUrl(root);
-  const gitea = !disabled.has("gitea");
+  const ci = !disabled.has("ci");
   const renovate = !disabled.has("renovate");
+  const platform = (values["--platform"] ?? platformOf(gitUrl)) as Platform;
   // the Gitea instance, the bot: only for the workflow of Renovate and the automerge
-  const giteaUrl =
-    gitea && renovate ? (values["--gitea-url"] ?? giteaUrlOf(gitUrl)) : values["--gitea-url"];
-  const bot = values["--bot"] ?? DEFAULT_BOT;
+  const bots = ci && renovate;
+  const gitea = bots && platform === "gitea";
+  const giteaUrl = gitea ? (values["--gitea-url"] ?? giteaUrlOf(gitUrl)) : values["--gitea-url"];
+  const bot = values["--bot"] ?? (gitea ? DEFAULT_BOT : undefined);
   const options: InitOptions = {
     name: values["--name"] ?? path.basename(path.resolve(root)),
     gitUrl,
@@ -119,14 +127,17 @@ export function parseInitArgs(args: readonly string[], root: string): InitOption
     k8sVersion: (values["--k8s-version"] ?? DEFAULT_K8S_VERSION).replace(/^v/, ""),
     ageRecipients,
     mise: !disabled.has("mise"),
-    gitea,
+    ci,
+    platform,
     renovate,
     sops: !disabled.has("sops"),
     hooks: !disabled.has("hooks"),
     giteaUrl,
     bot,
-    // a default from the host of the instance, if it is a URL (else validateInitOptions fails)
-    botEmail: values["--bot-email"] ?? hostname(giteaUrl, (h) => `renovate@${h}`)
+    // on Gitea, a default from the host of the instance, if it is a URL (else
+    // validateInitOptions fails)
+    botEmail:
+      values["--bot-email"] ?? (gitea ? hostname(giteaUrl, (h) => `renovate@${h}`) : undefined)
   };
   validateInitOptions(options);
   return options;
@@ -153,13 +164,25 @@ function hostname(url: string | undefined, f: (host: string) => string): string 
   return host === undefined ? undefined : f(host);
 }
 
-// The Gitea instance of a git URL of a repository on it: https://<host>, from an https, ssh
-// (ssh://git@host:2222/org/repo.git) or scp-like (git@host:org/repo.git) URL
-export function giteaUrlOf(gitUrl: string): string {
-  const host =
+// The host of a git URL: of an https, ssh (ssh://git@host:2222/org/repo.git) or scp-like
+// (git@host:org/repo.git) URL, with the port of an https one
+function gitHost(gitUrl: string): string | undefined {
+  return (
     /^https?:\/\/(?:[^@/]+@)?([^/]+)\//.exec(gitUrl)?.[1] ??
     /^ssh:\/\/(?:[^@/]+@)?([^/:]+)/.exec(gitUrl)?.[1] ??
-    /^[^@/\s]+@([^:/\s]+):/.exec(gitUrl)?.[1];
+    /^[^@/\s]+@([^:/\s]+):/.exec(gitUrl)?.[1]
+  );
+}
+
+// The platform of a git URL: GitHub for github.com, else Gitea (a GitHub Enterprise Server:
+// --platform github)
+export function platformOf(gitUrl: string): Platform {
+  return gitHost(gitUrl)?.toLowerCase() === "github.com" ? "github" : "gitea";
+}
+
+// The Gitea instance of a git URL of a repository on it: https://<host>
+export function giteaUrlOf(gitUrl: string): string {
+  const host = gitHost(gitUrl);
   if (host === undefined) {
     throw new Error(
       `no Gitea instance in the git URL "${gitUrl}": --gitea-url <https://...>, the Gitea ` +
@@ -191,21 +214,32 @@ export function validateInitOptions(options: InitOptions): void {
       `invalid Kubernetes version "${options.k8sVersion}": x.y or x.y.z (--k8s-version)`
     );
   }
-  if (!options.mise && (options.gitea || options.renovate)) {
+  if (!options.mise && (options.ci || options.renovate)) {
     throw new Error(
-      "--no-mise: the CI and Renovate run the tasks of mise, add --no-gitea --no-renovate"
+      "--no-mise: the CI and Renovate run the tasks of mise, add --no-ci --no-renovate"
     );
+  }
+  if (!PLATFORMS.includes(options.platform)) {
+    throw new Error(`invalid platform "${options.platform}": gitea or github (--platform)`);
   }
   if (options.sops && options.ageRecipients.length === 0) {
     throw new Error(
       "sops: --age-recipient <age1...|ssh-ed25519 ...> (once per person), or --no-sops"
     );
   }
-  if (options.gitea && options.renovate) {
-    if (!/^https?:\/\/[^/\s]+$/.test(options.giteaUrl ?? "")) {
+  if (options.ci && options.renovate) {
+    if (options.platform === "gitea" && !/^https?:\/\/[^/\s]+$/.test(options.giteaUrl ?? "")) {
       throw new Error(`invalid Gitea URL "${options.giteaUrl}": https://<host> (--gitea-url)`);
     }
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(options.bot ?? "")) {
+    if (options.platform === "github" && (!options.bot || !options.botEmail)) {
+      throw new Error(
+        "GitHub: --bot <login> --bot-email <email>, the account whose token is the Actions " +
+          "secret RENOVATE_TOKEN and the git email of its commits (a GitHub App: " +
+          "<app>[bot] and <id>+<app>[bot]@users.noreply.github.com), or --no-renovate"
+      );
+    }
+    // a GitHub App: <app>[bot]
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*(\[bot\])?$/.test(options.bot ?? "")) {
       throw new Error(`invalid bot login "${options.bot}" (--bot)`);
     }
     if (!/^[^@\s]+@[^@\s]+$/.test(options.botEmail ?? "")) {
@@ -240,13 +274,17 @@ export function initFiles(options: InitOptions): Map<string, string> {
     files.set(".githooks/pre-commit", hook(options, "pre-commit"));
     files.set(".githooks/pre-merge-commit", hook(options, "pre-merge-commit"));
   }
-  if (options.gitea) {
-    files.set(".gitea/workflows/ci.yaml", ciWorkflow(options));
+  const workflows = options.platform === "github" ? ".github/workflows" : ".gitea/workflows";
+  if (options.ci) {
+    files.set(`${workflows}/ci.yaml`, ciWorkflow(options));
   }
   if (options.renovate) {
     files.set("renovate.json", renovateJson());
-    if (options.gitea) {
-      files.set(".gitea/workflows/renovate.yaml", renovateWorkflow(options));
+    if (options.ci) {
+      files.set(
+        `${workflows}/renovate.yaml`,
+        options.platform === "github" ? githubRenovateWorkflow(options) : renovateWorkflow(options)
+      );
     }
   }
 
@@ -530,7 +568,7 @@ on:
     paths-ignore: ["**.md", "docs/**"]
   pull_request:
     paths-ignore: ["**.md", "docs/**"]
-
+${o.platform === "github" ? "\n# the job token reads only: the automerge merges with the token of the bot\npermissions:\n  contents: read\n" : ""}
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -579,8 +617,8 @@ function automergeJob(o: InitOptions): string {
           --repository "\${{ github.repository }}"
           --pr "\${{ github.event.pull_request.number }}"
           --sha "\${{ github.event.pull_request.head.sha }}"
-          --author ${o.bot}
-          --author-email ${o.botEmail}
+          --author "${o.bot}"
+          --author-email "${o.botEmail}"${o.platform === "github" ? "\n          --platform github" : ""}
           --dispatch renovate.yaml
 `;
 }
@@ -626,6 +664,56 @@ jobs:
           RENOVATE_REPOSITORIES: \${{ github.repository }}
           RENOVATE_TOKEN: \${{ secrets.RENOVATE_TOKEN }}
           GITHUB_COM_TOKEN: \${{ secrets.RENOVATE_GITHUB_COM_TOKEN }}
+          RENOVATE_GIT_AUTHOR: "Renovate Bot <${o.botEmail}>"
+          RENOVATE_ONBOARDING: "false"
+          RENOVATE_REQUIRE_CONFIG: "required"
+          # the only commands renovate.json may run (postUpgradeTasks of the preset)
+          RENOVATE_ALLOWED_COMMANDS: '["^mise trust$", "^mise run install$", "^mise run regenerate$"]'
+          LOG_LEVEL: info
+`;
+}
+
+// The workflow of Renovate on GitHub: no instance nor git header (the token of the platform
+// also reads github.com), one run at a time
+function githubRenovateWorkflow(o: InitOptions): string {
+  return `name: Renovate
+
+# Self-hosted Renovate (renovate.json): a bump of ${PROJECT_DIR}/ regenerates the vendored sources and
+# the manifests in its PR (mise run regenerate), which the Renovate GitHub App cannot do.
+# Actions secret RENOVATE_TOKEN: a token of ${o.bot}, e.g. a fine-grained personal access token
+# with read and write on contents, pull requests, issues, workflows and actions (the automerge
+# runs this workflow again), read on commit statuses and Dependabot alerts. Not the job token:
+# the PRs it opens would not run the CI.
+on:
+  schedule:
+    - cron: "0 5 * * 1" # Monday morning (renovate.json: "before 9am on monday", UTC)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# one run at a time: the automerge runs it again after each merge
+concurrency:
+  group: renovate
+
+jobs:
+  renovate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # the tools of the post-upgrade tasks (helm...), at the versions pinned in mise.toml
+      - uses: jdx/mise-action@v5
+
+      - name: Renovate
+        run: npx --yes renovate@${RENOVATE_VERSION}
+        env:
+          RENOVATE_PLATFORM: github
+          RENOVATE_ENDPOINT: \${{ github.api_url }}
+          RENOVATE_REPOSITORIES: \${{ github.repository }}
+          RENOVATE_TOKEN: \${{ secrets.RENOVATE_TOKEN }}
           RENOVATE_GIT_AUTHOR: "Renovate Bot <${o.botEmail}>"
           RENOVATE_ONBOARDING: "false"
           RENOVATE_REQUIRE_CONFIG: "required"

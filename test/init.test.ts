@@ -7,6 +7,7 @@ import { checkVersions } from "../src/check-versions";
 import { DEFAULT_CONFIG } from "../src/config";
 import {
   giteaUrlOf,
+  platformOf,
   init,
   initFiles,
   InitOptions,
@@ -25,7 +26,8 @@ const OPTIONS: InitOptions = {
   k8sVersion: "1.37.3",
   ageRecipients: [RECIPIENT],
   mise: true,
-  gitea: true,
+  ci: true,
+  platform: "gitea",
   renovate: true,
   sops: true,
   hooks: true,
@@ -34,11 +36,21 @@ const OPTIONS: InitOptions = {
   botEmail: "renovate@git.example.com"
 };
 
+// On GitHub: a GitHub App as the bot
+const GITHUB: InitOptions = {
+  ...OPTIONS,
+  gitUrl: "https://github.com/org/kubernetes-mgmt.git",
+  platform: "github",
+  giteaUrl: undefined,
+  bot: "cluster-renovate[bot]",
+  botEmail: "123+cluster-renovate[bot]@users.noreply.github.com"
+};
+
 const MINIMAL: InitOptions = {
   ...OPTIONS,
   ageRecipients: [],
   mise: false,
-  gitea: false,
+  ci: false,
   renovate: false,
   sops: false
 };
@@ -75,7 +87,9 @@ describe("initFiles", () => {
     expect(merge.run).toContain('--sha "${{ github.event.pull_request.head.sha }}"');
     // Renovate run again once merged: it rebases the other PRs, merged in turn
     expect(merge.run).toContain("--dispatch renovate.yaml");
-    expect(merge.run).toContain("--author renovate-bot --author-email renovate@git.example.com");
+    expect(merge.run).toContain(
+      '--author "renovate-bot" --author-email "renovate@git.example.com" --dispatch'
+    );
     // no action that would run with the token but the checkout
     expect(ci.jobs.automerge.steps.filter((s: any) => s.uses).map((s: any) => s.uses)).toEqual([
       "actions/checkout@v7"
@@ -97,6 +111,41 @@ describe("initFiles", () => {
     for (const [file, content] of files) {
       expect([file, /vates\.tech|NPM_TOKEN/.exec(content)?.[0]]).toEqual([file, undefined]);
     }
+  });
+
+  test("GitHub: its workflows, Renovate on the platform, the automerge through its API", () => {
+    const files = initFiles(GITHUB);
+    expect([...files.keys()].filter((f) => /^\.(gitea|github)\//.test(f)).sort()).toEqual([
+      ".github/workflows/ci.yaml",
+      ".github/workflows/renovate.yaml"
+    ]);
+    const ci = parse(files.get(".github/workflows/ci.yaml")!);
+    expect(ci.permissions).toEqual({ contents: "read" });
+    const merge = ci.jobs.automerge.steps.at(-1).run;
+    // quoted: [bot] would be a glob for the shell
+    expect(merge).toContain('--author "cluster-renovate[bot]"');
+    expect(merge).toContain('--author-email "123+cluster-renovate[bot]@users.noreply.github.com"');
+    expect(merge).toContain("--platform github");
+
+    const renovate = parse(files.get(".github/workflows/renovate.yaml")!);
+    expect(renovate.concurrency).toEqual({ group: "renovate" });
+    expect(renovate.on.workflow_dispatch).toBeDefined();
+    const steps = renovate.jobs.renovate.steps;
+    // no git header: the token of the platform is enough
+    expect(steps.map((s: any) => s.name ?? s.uses)).toEqual([
+      "actions/checkout@v7",
+      "jdx/mise-action@v5",
+      "Renovate"
+    ]);
+    expect(steps.at(-1).env).toMatchObject({
+      RENOVATE_PLATFORM: "github",
+      RENOVATE_ENDPOINT: "${{ github.api_url }}",
+      RENOVATE_TOKEN: "${{ secrets.RENOVATE_TOKEN }}",
+      RENOVATE_GIT_AUTHOR: "Renovate Bot <123+cluster-renovate[bot]@users.noreply.github.com>"
+    });
+    expect(steps.at(-1).env.GITHUB_COM_TOKEN).toBeUndefined();
+    // the Gitea CI has no permissions key (the job token of Gitea)
+    expect(parse(initFiles(OPTIONS).get(".gitea/workflows/ci.yaml")!).permissions).toBeUndefined();
   });
 
   test("the minimal: the cdk8s project, its hooks without mise, no check-secrets", () => {
@@ -147,7 +196,7 @@ describe("initFiles", () => {
   });
 
   test("invalid options", () => {
-    expect(() => initFiles({ ...OPTIONS, mise: false })).toThrow("add --no-gitea --no-renovate");
+    expect(() => initFiles({ ...OPTIONS, mise: false })).toThrow("add --no-ci --no-renovate");
     expect(() => initFiles({ ...OPTIONS, ageRecipients: [] })).toThrow("--age-recipient");
     expect(() => initFiles({ ...OPTIONS, ageRecipients: ["AGE-SECRET-KEY-1X"] })).toThrow(
       "invalid age recipient"
@@ -191,6 +240,16 @@ test.each([
   expect(giteaUrlOf(gitUrl)).toBe(url);
 });
 
+test.each([
+  ["https://github.com/org/repo.git", "github"],
+  ["git@github.com:org/repo.git", "github"],
+  ["ssh://git@GitHub.com/org/repo.git", "github"],
+  ["https://git.example.com/org/repo.git", "gitea"],
+  ["https://github.example.com/org/repo.git", "gitea"]
+])("platformOf %s", (gitUrl, platform) => {
+  expect(platformOf(gitUrl)).toBe(platform);
+});
+
 describe("parseInitArgs", () => {
   let dir: string;
   beforeEach(() => {
@@ -213,7 +272,7 @@ describe("parseInitArgs", () => {
         ["--name", "x", "--git-url", "u", "--no-mise", "--no-gitea", "--no-renovate", "--no-sops"],
         dir
       )
-    ).toMatchObject({ name: "x", gitUrl: "u", mise: false, sops: false, hooks: true });
+    ).toMatchObject({ name: "x", gitUrl: "u", mise: false, ci: false, sops: false, hooks: true });
     expect(
       parseInitArgs(
         ["--git-url", OPTIONS.gitUrl, "--no-sops", "--cluster", "a", "--cluster", "b"],
@@ -240,6 +299,38 @@ describe("parseInitArgs", () => {
     expect(() =>
       parseInitArgs(["--git-url", "u", "--no-sops", "--gitea-url", "git.example.com"], dir)
     ).toThrow('invalid Gitea URL "git.example.com"');
+  });
+
+  test("GitHub: from the git URL or --platform, the bot required", () => {
+    const github = ["--git-url", GITHUB.gitUrl, "--no-sops"];
+    expect(() => parseInitArgs(github, dir)).toThrow("GitHub: --bot <login> --bot-email <email>");
+    expect(() => parseInitArgs([...github, "--bot", "b"], dir)).toThrow("--bot-email");
+    expect(
+      parseInitArgs([...github, "--bot", GITHUB.bot!, "--bot-email", GITHUB.botEmail!], dir)
+    ).toMatchObject({
+      platform: "github",
+      giteaUrl: undefined,
+      bot: GITHUB.bot,
+      botEmail: GITHUB.botEmail
+    });
+    // no bot without Renovate, or without the workflows
+    expect(parseInitArgs([...github, "--no-renovate"], dir).platform).toBe("github");
+    expect(parseInitArgs([...github, "--no-ci"], dir).bot).toBeUndefined();
+    // a GitHub Enterprise Server
+    expect(
+      parseInitArgs(
+        [...["--git-url", OPTIONS.gitUrl, "--no-sops", "--platform", "github"]].concat([
+          "--bot",
+          "b",
+          "--bot-email",
+          "b@x.y"
+        ]),
+        dir
+      )
+    ).toMatchObject({ platform: "github", giteaUrl: undefined });
+    expect(() => parseInitArgs([...github, "--platform", "gitlab"], dir)).toThrow(
+      'invalid platform "gitlab"'
+    );
   });
 
   test("no origin, an unknown argument, a missing value", () => {

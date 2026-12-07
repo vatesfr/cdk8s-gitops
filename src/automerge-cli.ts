@@ -1,5 +1,12 @@
 #!/usr/bin/env node
-import { automerge, GiteaApi, projectDirInRepository, protectedPaths } from "./automerge";
+import {
+  automerge,
+  forgeApi,
+  Platform,
+  PLATFORMS,
+  projectDirInRepository,
+  protectedPaths
+} from "./automerge";
 import { loadConfig } from "./config";
 
 // cdk8s-gitops-automerge: a command of its own, not of cdk8s-gitops, whose CLI loads every
@@ -8,7 +15,8 @@ import { loadConfig } from "./config";
 // modules see the token.
 const USAGE = `Usage: cdk8s-gitops-automerge --api-url <url> --repository <owner/name> --pr <number>
          --sha <commit> --author-email <email> [--author renovate-bot]
-         [--branch-prefix renovate/] [--style merge] [--dispatch <workflow>] [--dry-run]
+         [--platform gitea|github] [--branch-prefix renovate/] [--style merge]
+         [--dispatch <workflow>] [--dry-run]
 
   In the directory of the cdk8s project, in the CI of a PR, once its checks passed: merge it
   if it is a PR of the Renovate bot, of its commits only, at the commit the CI checked, and
@@ -20,6 +28,7 @@ const USAGE = `Usage: cdk8s-gitops-automerge --api-url <url> --repository <owner
 
 const DEFAULTS: Record<string, string> = {
   "--author": "renovate-bot",
+  "--platform": "gitea",
   "--branch-prefix": "renovate/",
   "--style": "merge"
 };
@@ -61,7 +70,11 @@ async function main(argv: string[]): Promise<number> {
   }
   const v = args.values;
   const paths = protectedPaths(loadConfig(), projectDirInRepository());
-  const api = new GiteaApi(v["--api-url"], v["--repository"], token);
+  if (!(PLATFORMS as readonly string[]).includes(v["--platform"])) {
+    console.error(`ERROR: --platform ${v["--platform"]}: ${PLATFORMS.join(" or ")}`);
+    return 1;
+  }
+  const api = forgeApi(v["--platform"] as Platform, v["--api-url"], v["--repository"], token);
   const { merged, refusals, dispatched } = await automerge(api, paths, {
     pr,
     sha: v["--sha"],
