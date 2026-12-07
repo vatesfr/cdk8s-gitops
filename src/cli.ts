@@ -47,7 +47,7 @@ const USAGE = `Usage: cdk8s-gitops <command>
   secrets check [--staged]
                     fail if a tracked file (--staged: a staged file) has a secret in clear
 
-Paths: the "cdk8s-gitops" field of package.json (see README).`;
+Paths: the "cdk8s-gitops" field of package.json (docs/configuration.md).`;
 
 function secrets(config: ProjectConfig, args: string[]): number {
   const [subcommand, ...flags] = args;

@@ -325,7 +325,7 @@ Flux of the cluster deploys), one directory per app.
 ## Quickstart
 
 From a workstation with nothing installed (mise, node, the age key): the Getting started of
-[@vates/cdk8s-gitops](${PACKAGE_REPOSITORY_URL}#getting-started).
+[@vates/cdk8s-gitops](${PACKAGE_REPOSITORY_URL}/blob/main/docs/getting-started.md).
 
 ${
   o.mise
@@ -799,7 +799,7 @@ imports:
 }
 
 function chartsYaml(o: InitOptions): string {
-  return `# What the apps deploy from outside (README of @vates/cdk8s-gitops), vendored into vendor/:
+  return `# What the apps deploy from outside (docs/project.md of @vates/cdk8s-gitops), vendored into vendor/:
 # \`mise regenerate\` after a change. k8sApiVersion: the Kubernetes version of the clusters (the
 # types of src/imports/k8s, helm template, kubeconform).
 k8sApiVersion: ${k8sApiVersion(o)}

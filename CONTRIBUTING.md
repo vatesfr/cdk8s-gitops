@@ -25,4 +25,17 @@ key and fake the APIs (registries, Gitea).
 - Code, comments and docs in English. A comment says why, the README what a project gets.
 - `mise run ci` passes.
 
-Releases are made by the maintainers (README, Releasing).
+## Releasing
+
+For the maintainers:
+
+1. In a pull request: the new version in `package.json`
+   (`npm version <x.y.z> --no-git-tag-version`) and its entry in `CHANGELOG.md`.
+2. Once merged, tag the merge commit: `git tag v<x.y.z> && git push origin v<x.y.z>`.
+3. The `Publish` workflow checks that the tag is the version of `package.json`, runs the checks
+   and publishes the package to npmjs.com with its
+   [provenance](https://docs.npmjs.com/generating-provenance-statements), through
+   [trusted publishing](https://docs.npmjs.com/trusted-publishers): npmjs trusts the workflow,
+   no token is needed. Only the first version, before the package exists on npmjs, uses the
+   Actions secret `NPM_TOKEN`; delete it once the trusted publisher is set (settings of the
+   package on npmjs.com: GitHub Actions, `vatesfr/cdk8s-gitops`, `publish.yaml`).

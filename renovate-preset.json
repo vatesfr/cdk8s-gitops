@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Renovate preset of a repository with a @vates/cdk8s-gitops project in cdk8s/ (README, Renovate): the sources of cdk8s/charts.yaml and the versions of cdk8s/src/versions.ts, the generated output regenerated in the same PR (mise tasks install and regenerate)",
+  "description": "Renovate preset of a repository with a @vates/cdk8s-gitops project in cdk8s/ (docs/renovate.md): the sources of cdk8s/charts.yaml and the versions of cdk8s/src/versions.ts, the generated output regenerated in the same PR (mise tasks install and regenerate)",
   "semanticCommits": "enabled",
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",

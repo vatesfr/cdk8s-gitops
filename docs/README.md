@@ -1,0 +1,55 @@
+# Documentation
+
+| Guide | |
+| --- | --- |
+| [Getting started](getting-started.md) | from nothing to a cluster deployed by Flux; `init` |
+| [Project setup](project.md) | the layout, `charts.yaml`, charts with typed Helm values, the scripts |
+| [Commands and checks](commands.md) | `vendor`, `synth`, the checks of the CI, `ci`, `new` |
+| [Secrets](secrets.md) | Secrets written as code, encrypted with sops and age |
+| [Renovate](renovate.md) | the preset, the release age, the automerge of what deploys nothing |
+| [Flux](flux.md) | the Kustomizations of an environment, pruning, recovery, alerting |
+| [Pod Security](pod-security.md) | the Pod Security levels of the namespaces, tested |
+| [Cilium upgrades](cilium.md) | the pre-flight check before merging a Cilium upgrade |
+| [Configuration](configuration.md) | the paths and settings of a project |
+
+## API reference
+
+What the package exports, by topic. The types are in `lib/index.d.ts`.
+
+### Charts and apps
+
+| Export | |
+| --- | --- |
+| `Helm<Values>`, `DeepPartial` | `cdk8s.Helm` with typed values, the `--kube-version` of `charts.yaml` and the `--api-versions` of `HELM_API_VERSIONS` ([Project setup](project.md#building-blocks)) |
+| `Chart`, `CustomApp` | stable object names, one file per object, the CRDs of an app in `<app>-crds/` |
+| `applyChartNamespace`, `helmObject` | the namespace `helm template` leaves out; an object of a chart, to patch it |
+| `SharedSecret`, `RegistryPullSecret` | the same Secret in several namespaces; an image pull Secret ([Secrets](secrets.md)) |
+
+### Flux
+
+| Export | |
+| --- | --- |
+| `FluxKustomizations`, `fluxApps` | the GitRepository and the Kustomizations of an environment ([Flux](flux.md)) |
+| `disablePrune`, `ObjectKind`, `PRUNE_ANNOTATION` | objects Flux never deletes |
+| `forceJobs`, `FLUX_FORCE_ANNOTATION` | Jobs recreated when they change |
+| `fluxStateMetricsValues`, `FLUX_RESOURCES`, `fluxResourceProblems` | the Ready condition of Flux as a metric |
+
+### Tests and operations
+
+| Export | |
+| --- | --- |
+| `podSecurityLabels`, `podSecurityProblems`, `readManifests` | the Pod Security levels of the namespaces ([Pod Security](pod-security.md)) |
+| `ciliumPreflightMain`, `CILIUM_PREFLIGHT_VALUES` | the pre-flight check of a Cilium upgrade ([Cilium upgrades](cilium.md)) |
+
+### Tooling
+
+The commands are also exported as functions, for a script of the project: `vendor`,
+`updateImports`, `checkSynth`, `kubeconform`, `checkImages`, `checkVendor`, `checkVersions`,
+`runCi`, `newApp`, `init`, `encryptSecrets`, `decryptSecrets`, `checkSecrets`, `automerge`.
+`loadConfig` reads the [configuration](configuration.md) of a project, `loadChartsYaml` its
+`charts.yaml`.
+
+| Command | |
+| --- | --- |
+| `cdk8s-gitops` | the commands of [Commands and checks](commands.md), `init` and `secrets` |
+| `cdk8s-gitops-automerge` | the [automerge](renovate.md#automerge-of-what-deploys-nothing) of a Renovate pull request that deploys nothing |

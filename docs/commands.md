@@ -1,0 +1,167 @@
+# Commands and checks
+
+The commands run in the directory of the cdk8s project (`cdk8s/`), as `npx cdk8s-gitops
+<command>`. `npx cdk8s-gitops help` lists them.
+
+## Build
+
+| Command | |
+| --- | --- |
+| `vendor [--force]` | Downloads what `charts.yaml` declares into `vendor/`, and generates `src/config-vendor.ts` (one constant per source) and the [types of the Helm values](project.md#typed-helm-values). It deletes the old revisions and the files of a source removed from `charts.yaml` |
+| `update-imports` | Writes the imports of `cdk8s.yaml`: the Kubernetes API at `k8sApiVersion`, the CRDs the project synthesizes, the vendored CRDs. Then run `cdk8s import`. It deletes the types of an import that no longer exists, which `cdk8s import` never does |
+| `synth [args]` | Runs `cdk8s synth`. If it fails, the manifests are restored from git: `cdk8s synth` empties the output directory first, and a failing app would otherwise leave a partial output to commit |
+| `new <name>` | Scaffolds an app (see [below](#new)) |
+| `secrets` | Encrypts, decrypts and checks the secrets (see [Secrets](secrets.md)) |
+
+## Checks
+
+The synth cannot see everything. These checks are meant for the CI:
+
+| Command | Fails when |
+| --- | --- |
+| `check-synth` | the committed manifests differ from a synth from scratch |
+| `kubeconform` | a manifest does not match its schema (offline, see below) |
+| `check-images` | an image of the manifests does not exist in its registry |
+| `check-vendor` | `vendor/` or `src/config-vendor.ts` is not what `charts.yaml` declares |
+| `check-versions` | a version set in code is not updated by Renovate, or `kubectl` does not target the cluster |
+| `secrets check` | a secret is committed in clear (see [Secrets](secrets.md#checks)) |
+
+### check-synth
+
+It regenerates the manifests from scratch (`synthCommand`, default `npm run synth`) and compares
+them with the committed ones. This is what guarantees that the diff of a pull request is what
+will be deployed.
+
+### kubeconform
+
+It validates the manifests offline with [kubeconform](https://github.com/yannh/kubeconform): the
+Kubernetes schemas at `k8sApiVersion`, and for custom resources the schemas of the CRDs of the
+project (the synthesized `<app>-crds/`, the vendored `capi/` and `crds/`: the versions the
+cluster runs). A custom resource whose CRD is not in the project is checked against the
+[CRDs-catalog](https://github.com/datreeio/CRDs-catalog).
+
+### check-images
+
+It checks that every image of the manifests exists in its registry, with a `HEAD` request on its
+manifest: nothing is pulled. It works anonymously, or with the credentials of the Docker config
+for private images: the file `docker login` writes, `$DOCKER_CONFIG/config.json` (default
+`~/.docker/config.json`, its `auths`; credential helpers are not supported). In a CI, write it
+from a secret holding a read-only token:
+
+```bash
+mkdir -p ~/.docker && printf '{"auths":{"%s":{"auth":"%s"}}}' registry.example.com \
+  "$(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_TOKEN" | base64 -w0)" > ~/.docker/config.json
+```
+
+### check-vendor
+
+It checks that every source of `charts.yaml` is vendored at the declared version (the `version`
+of a chart's `Chart.yaml`, the URL recorded in `<file>.source`), with no other revision and no
+undeclared file left in `vendor/`. It also checks that `src/config-vendor.ts` has exactly the
+constants `vendor` generates, and that the import directory of `cdk8s.yaml` has no types of an
+import it no longer lists.
+
+Without it, a revision bumped without running `vendor` would pass the CI: the synth would keep
+using the old vendored chart. This happens with a Renovate pull request whose post-upgrade
+tasks did not run.
+
+### check-versions
+
+Some versions are set in code, outside `charts.yaml`: an image that no chart deploys, for
+example. They live in `src/versions.ts` (`versionsFile`), each an `export const` with a
+`renovate:` comment that tells Renovate where to look for new versions:
+
+```ts
+// renovate: datasource=docker depName=victoriametrics/victoria-logs
+export const VICTORIA_LOGS_VERSION = "v1.53.0";
+```
+
+`check-versions` fails if a constant is not read by a custom manager of `renovate.json` (a
+package, a version and a datasource): without its comment, it would silently stay on its
+version forever. It reads the regexes from `renovate.json` and from the installed
+[preset](renovate.md), so it sees what Renovate sees. The preset has the manager of these
+comments; a project without it declares its own:
+
+```json
+{
+  "customManagers": [{
+    "customType": "regex",
+    "managerFilePatterns": ["cdk8s/src/versions.ts"],
+    "matchStrings": ["// renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\nexport const \\w+ = \"(?<currentValue>[^\"]+)\""]
+  }]
+}
+```
+
+It also checks that the `renovate.json` extends the preset at the installed version of the
+package, and that the `kubectl` of `mise.toml` (if pinned) targets the minor of
+`k8sApiVersion`.
+
+## ci
+
+`cdk8s-gitops ci` runs the steps of `ciSteps` in order. It runs every step, even after a
+failure, so that you see all the problems at once, then prints a summary and fails if a step
+failed. The CI runs it, and so do the developers before pushing: one list of checks instead of
+one per runner. In GitHub or Gitea Actions, each step is a group of the log.
+`--skip <step>[,<step>]` skips steps, for example `check-images` without the credentials of a
+private registry.
+
+A step is a command of `cdk8s-gitops` (`check-vendor`, `check-versions`, `check-synth`,
+`kubeconform`, `check-images`, `check-secrets`), or `{ "name", "run" }`, a shell command of the
+project. By default: Prettier on `src/` and `test/`, `npm run lint`, `npm test`, then the six
+commands. To add a check of your own, list them all:
+
+```json
+{
+  "cdk8s-gitops": {
+    "ciSteps": [
+      { "name": "check-format", "run": "npx --no-install prettier --check \"src/**/*.ts\" \"test/**/*.ts\"" },
+      { "name": "lint", "run": "npm run lint" },
+      { "name": "test", "run": "npm test" },
+      "check-vendor",
+      "check-versions",
+      "check-synth",
+      "kubeconform",
+      "check-images",
+      { "name": "check-gateway-api", "run": "npm run build && node lib/tools/check-gateway-api.js" },
+      "check-secrets"
+    ]
+  }
+}
+```
+
+## new
+
+`cdk8s-gitops new <name> [--resource] [--chart <chart>]` scaffolds an app (`<name>` in
+kebab-case):
+
+- `src/charts/<name>.ts`: the Helm chart `<name>` (or `<chart>`) if it is vendored, with typed
+  values when `vendor` generated their types. Otherwise, or with `--resource`, a Deployment and
+  a Service;
+- its namespace, added first to the `NAMESPACES` object of `src/config.ts` (unless the key
+  exists);
+- its entries in the arrays of `appRegistrations`, with the import of the chart class where an
+  entry uses it.
+
+Every change is computed before any file is written: on an error, the project is left as it
+was. The files are then formatted with the Prettier of the project.
+
+By default, the app is added to `APPS` in `src/main.ts`. A project that lists its Flux apps
+elsewhere registers them there too:
+
+```json
+{
+  "cdk8s-gitops": {
+    "appRegistrations": [
+      {
+        "file": "src/main.ts",
+        "array": "APPS",
+        "entry": "{ dir: \"{{name}}\", name: \"{{name}}\", build: (app, name) => new {{className}}(app, name) }"
+      },
+      { "file": "src/charts/fluxcd-apps.ts", "array": "FLUX_APPS", "entry": "{ dir: \"{{name}}\" }" }
+    ]
+  }
+}
+```
+
+In an entry, `{{name}}` is the app, `{{className}}` its chart class, and `{{namespaceKey}}` its
+key in `NAMESPACES`.
