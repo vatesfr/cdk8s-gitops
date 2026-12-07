@@ -1,11 +1,16 @@
 import * as fs from "fs";
 import * as path from "path";
 
+// The git repository of this package
+export const PACKAGE_REPOSITORY_URL = "https://github.com/vatesfr/cdk8s-gitops";
+
 // The Renovate preset of this package (renovate-preset.json, published with it), extended by
 // the renovate.json of a project at the tag of a version:
-//   "extends": ["local>vates/cdk8s-gitops:renovate-preset#v0.9.0"]
-// Renovate reads it from the git repository of the package; the checks read the installed
-// copy, the same file when the tag is the installed version.
+//   "extends": ["github>vatesfr/cdk8s-gitops:renovate-preset#v0.17.0"]
+// Renovate reads it from the git repository of the package (on github.com, whatever the
+// platform of the project); the checks read the installed copy, the same file when the tag is
+// the installed version.
+export const RENOVATE_PRESET = "github>vatesfr/cdk8s-gitops:renovate-preset";
 export const RENOVATE_PRESET_FILE = path.join(__dirname, "..", "renovate-preset.json");
 
 // The version of the installed package

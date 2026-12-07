@@ -121,7 +121,7 @@ describe("checkVersions", () => {
   });
 
   test("the managers of the preset of cdk8s-gitops, at the installed version", () => {
-    const ref = `local>vates/cdk8s-gitops:renovate-preset#v${packageVersion()}`;
+    const ref = `github>vatesfr/cdk8s-gitops:renovate-preset#v${packageVersion()}`;
     expect(
       checkVersions(project({ ...BASE, "renovate.json": JSON.stringify({ extends: [ref] }) }))
     ).toEqual([]);
@@ -129,11 +129,11 @@ describe("checkVersions", () => {
     const old = project({
       ...BASE,
       "renovate.json": JSON.stringify({
-        extends: ["local>vates/cdk8s-gitops:renovate-preset#v0.1.0"]
+        extends: ["github>vatesfr/cdk8s-gitops:renovate-preset#v0.1.0"]
       })
     });
     expect(checkVersions(old)).toEqual([
-      `${old.renovateFile}: extends local>vates/cdk8s-gitops:renovate-preset#v0.1.0, ` +
+      `${old.renovateFile}: extends github>vatesfr/cdk8s-gitops:renovate-preset#v0.1.0, ` +
         `the installed @vates/cdk8s-gitops is ${packageVersion()}: #v${packageVersion()}`
     ]);
   });

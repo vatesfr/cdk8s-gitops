@@ -7,7 +7,7 @@ import { loadConfig } from "./config";
 // can merge, in the job of a PR whose packages are not reviewed yet: only node and these
 // modules see the token.
 const USAGE = `Usage: cdk8s-gitops-automerge --api-url <url> --repository <owner/name> --pr <number>
-         --sha <commit> [--author renovate-bot] [--author-email renovate@vates.tech]
+         --sha <commit> --author-email <email> [--author renovate-bot]
          [--branch-prefix renovate/] [--style merge] [--dispatch <workflow>] [--dry-run]
 
   In the directory of the cdk8s project, in the CI of a PR, once its checks passed: merge it
@@ -20,11 +20,10 @@ const USAGE = `Usage: cdk8s-gitops-automerge --api-url <url> --repository <owner
 
 const DEFAULTS: Record<string, string> = {
   "--author": "renovate-bot",
-  "--author-email": "renovate@vates.tech",
   "--branch-prefix": "renovate/",
   "--style": "merge"
 };
-const REQUIRED = ["--api-url", "--repository", "--pr", "--sha"];
+const REQUIRED = ["--api-url", "--repository", "--pr", "--sha", "--author-email"];
 const OPTIONAL = ["--dispatch"];
 
 // The value of each --flag, undefined if an argument is unknown or has no value

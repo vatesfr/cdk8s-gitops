@@ -1,7 +1,7 @@
 import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
-import { packageVersion } from "./renovate-preset";
+import { PACKAGE_REPOSITORY_URL, packageVersion, RENOVATE_PRESET } from "./renovate-preset";
 
 // `cdk8s-gitops init`: the files of a new repository, run at its root. The cdk8s project in
 // cdk8s/ (the default layout of ProjectConfig: a Namespaces app, the Flux Kustomizations
@@ -52,11 +52,30 @@ export interface InitOptions {
   readonly renovate: boolean;
   readonly sops: boolean;
   readonly hooks: boolean;
+  // With the CI and Renovate of Gitea: the Gitea instance Renovate talks to (its API, git over
+  // https), the account of the bot (its token: the Actions secret RENOVATE_TOKEN) and the git
+  // email of its commits (the automerge merges a PR of these commits only)
+  readonly giteaUrl?: string;
+  readonly bot?: string;
+  readonly botEmail?: string;
 }
 
+// The login of the Renovate bot, unless --bot
+export const DEFAULT_BOT = "renovate-bot";
+
+const VALUE_FLAGS = [
+  "--name",
+  "--git-url",
+  "--cluster",
+  "--k8s-version",
+  "--age-recipient",
+  "--gitea-url",
+  "--bot",
+  "--bot-email"
+];
 const USAGE_FLAGS =
   "--name <name> --git-url <url> --cluster <name> --k8s-version <x.y.z> " +
-  "--age-recipient <recipient> " +
+  "--age-recipient <recipient> --gitea-url <url> --bot <login> --bot-email <email> " +
   "--no-mise --no-gitea --no-renovate --no-sops --no-hooks";
 
 // The options of `init <args>`, run in `root`: the name of the directory and the origin of
@@ -70,9 +89,7 @@ export function parseInitArgs(args: readonly string[], root: string): InitOption
     const arg = args[i];
     if (/^--no-(mise|gitea|renovate|sops|hooks)$/.test(arg)) {
       disabled.add(arg.slice("--no-".length));
-    } else if (
-      ["--name", "--git-url", "--cluster", "--k8s-version", "--age-recipient"].includes(arg)
-    ) {
+    } else if (VALUE_FLAGS.includes(arg)) {
       const value = args[++i];
       if (value === undefined || value.startsWith("--")) {
         throw new Error(`${arg}: a value is needed`);
@@ -88,17 +105,28 @@ export function parseInitArgs(args: readonly string[], root: string): InitOption
       throw new Error(`unknown argument "${arg}" (${USAGE_FLAGS})`);
     }
   }
+  const gitUrl = values["--git-url"] ?? originUrl(root);
+  const gitea = !disabled.has("gitea");
+  const renovate = !disabled.has("renovate");
+  // the Gitea instance, the bot: only for the workflow of Renovate and the automerge
+  const giteaUrl =
+    gitea && renovate ? (values["--gitea-url"] ?? giteaUrlOf(gitUrl)) : values["--gitea-url"];
+  const bot = values["--bot"] ?? DEFAULT_BOT;
   const options: InitOptions = {
     name: values["--name"] ?? path.basename(path.resolve(root)),
-    gitUrl: values["--git-url"] ?? originUrl(root),
+    gitUrl,
     clusters: clusters.length > 0 ? clusters : [DEFAULT_CLUSTER],
     k8sVersion: (values["--k8s-version"] ?? DEFAULT_K8S_VERSION).replace(/^v/, ""),
     ageRecipients,
     mise: !disabled.has("mise"),
-    gitea: !disabled.has("gitea"),
-    renovate: !disabled.has("renovate"),
+    gitea,
+    renovate,
     sops: !disabled.has("sops"),
-    hooks: !disabled.has("hooks")
+    hooks: !disabled.has("hooks"),
+    giteaUrl,
+    bot,
+    // a default from the host of the instance, if it is a URL (else validateInitOptions fails)
+    botEmail: values["--bot-email"] ?? hostname(giteaUrl, (h) => `renovate@${h}`)
   };
   validateInitOptions(options);
   return options;
@@ -117,6 +145,28 @@ function originUrl(root: string): string {
       "no origin remote: --git-url <url>, the repository the Flux of the cluster follows"
     );
   }
+}
+
+// f(the host name of an http(s) URL), undefined if there is none
+function hostname(url: string | undefined, f: (host: string) => string): string | undefined {
+  const host = /^https?:\/\/([^/:\s]+)/.exec(url ?? "")?.[1];
+  return host === undefined ? undefined : f(host);
+}
+
+// The Gitea instance of a git URL of a repository on it: https://<host>, from an https, ssh
+// (ssh://git@host:2222/org/repo.git) or scp-like (git@host:org/repo.git) URL
+export function giteaUrlOf(gitUrl: string): string {
+  const host =
+    /^https?:\/\/(?:[^@/]+@)?([^/]+)\//.exec(gitUrl)?.[1] ??
+    /^ssh:\/\/(?:[^@/]+@)?([^/:]+)/.exec(gitUrl)?.[1] ??
+    /^[^@/\s]+@([^:/\s]+):/.exec(gitUrl)?.[1];
+  if (host === undefined) {
+    throw new Error(
+      `no Gitea instance in the git URL "${gitUrl}": --gitea-url <https://...>, the Gitea ` +
+        "Renovate talks to (or --no-renovate)"
+    );
+  }
+  return `${/^http:\/\//.test(gitUrl) ? "http" : "https"}://${host}`;
 }
 
 // k8sApiVersion: the .0 of the minor of the cluster
@@ -151,6 +201,17 @@ export function validateInitOptions(options: InitOptions): void {
       "sops: --age-recipient <age1...|ssh-ed25519 ...> (once per person), or --no-sops"
     );
   }
+  if (options.gitea && options.renovate) {
+    if (!/^https?:\/\/[^/\s]+$/.test(options.giteaUrl ?? "")) {
+      throw new Error(`invalid Gitea URL "${options.giteaUrl}": https://<host> (--gitea-url)`);
+    }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(options.bot ?? "")) {
+      throw new Error(`invalid bot login "${options.bot}" (--bot)`);
+    }
+    if (!/^[^@\s]+@[^@\s]+$/.test(options.botEmail ?? "")) {
+      throw new Error(`invalid bot email "${options.botEmail}" (--bot-email)`);
+    }
+  }
   for (const recipient of options.ageRecipients) {
     if (!/^(age1[0-9a-z]+|ssh-(ed25519|rsa) \S+)$/.test(recipient)) {
       throw new Error(`invalid age recipient "${recipient}": age1... or ssh-ed25519 <key>`);
@@ -180,17 +241,16 @@ export function initFiles(options: InitOptions): Map<string, string> {
     files.set(".githooks/pre-merge-commit", hook(options, "pre-merge-commit"));
   }
   if (options.gitea) {
-    files.set(".gitea/workflows/ci.yaml", ciWorkflow(options.renovate));
+    files.set(".gitea/workflows/ci.yaml", ciWorkflow(options));
   }
   if (options.renovate) {
     files.set("renovate.json", renovateJson());
     if (options.gitea) {
-      files.set(".gitea/workflows/renovate.yaml", renovateWorkflow());
+      files.set(".gitea/workflows/renovate.yaml", renovateWorkflow(options));
     }
   }
 
   project("package.json", packageJson(options));
-  project(".npmrc", NPMRC);
   project(
     ".gitignore",
     ["node_modules/", "lib/", ...(options.sops ? ["src/secrets/"] : [])].join("\n") + "\n"
@@ -258,21 +318,14 @@ function readme(o: InitOptions): string {
   return `# ${o.name}
 
 The manifests of ${o.clusters.length > 1 ? `the clusters ${clusters}` : `the cluster ${clusters}`}, written in TypeScript with
-[cdk8s](https://cdk8s.io) and [@vates/cdk8s-gitops](https://git.vates.tech/vates/cdk8s-gitops): the code
+[cdk8s](https://cdk8s.io) and [@vates/cdk8s-gitops](${PACKAGE_REPOSITORY_URL}): the code
 is in \`${PROJECT_DIR}/\`, the manifests it synthesizes in \`cdk8s-dist/<cluster>/\` (committed: what the
 Flux of the cluster deploys), one directory per app.
 
 ## Quickstart
 
 From a workstation with nothing installed (mise, node, the age key): the Getting started of
-[@vates/cdk8s-gitops](https://git.vates.tech/vates/cdk8s-gitops#getting-started).
-
-\`@vates/cdk8s-gitops\` is on the npm registry of git.vates.tech: a token with the \`package\`
-read scope, in \`~/.npmrc\`:
-
-\`\`\`bash
-read -rsp "Gitea token: " T && npm config set //git.vates.tech/api/packages/vates/npm/:_authToken "$T"; unset T
-\`\`\`
+[@vates/cdk8s-gitops](${PACKAGE_REPOSITORY_URL}#getting-started).
 
 ${
   o.mise
@@ -468,7 +521,7 @@ exec npx --no-install cdk8s-gitops secrets check --staged
 }`;
 }
 
-function ciWorkflow(renovate: boolean): string {
+function ciWorkflow(o: InitOptions): string {
   return `name: CI
 
 on:
@@ -487,22 +540,16 @@ jobs:
       # the tools at the versions pinned in mise.toml
       - uses: jdx/mise-action@v5
 
-      # @vates/cdk8s-gitops is on the npm registry of git.vates.tech: a token with the package
-      # read scope (Actions secret NPM_TOKEN), in the ~/.npmrc of the job
-      - name: npm registry token
-        env:
-          NPM_TOKEN: \${{ secrets.NPM_TOKEN }}
-        run: npm config set //git.vates.tech/api/packages/vates/npm/:_authToken "$NPM_TOKEN"
-
       - run: mise run install
       # every step of ciSteps, each in a group of the log, all run even after a failure
       - run: mise run ci
-${renovate ? AUTOMERGE_JOB : ""}`;
+${o.renovate ? automergeJob(o) : ""}`;
 }
 
 // The job of ciWorkflow merging a Renovate PR that deploys nothing, once the checks passed
 // (cdk8s-gitops-automerge)
-const AUTOMERGE_JOB = `
+function automergeJob(o: InitOptions): string {
+  return `
   # A PR of Renovate that changes nothing deployed (cdk8s-dist/, cdk8s-secrets/) nor the CI,
   # Renovate or sops configuration, of its commits only: merged once the checks passed
   # (cdk8s-gitops-automerge), then Renovate run again: it rebases the other PRs, merged in
@@ -516,11 +563,6 @@ const AUTOMERGE_JOB = `
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
-      - name: npm registry token
-        env:
-          NPM_TOKEN: \${{ secrets.NPM_TOKEN }}
-        run: npm config set //git.vates.tech/api/packages/vates/npm/:_authToken "$NPM_TOKEN"
 
       # the node of the runner image (no mise-action)
       - name: install @vates/cdk8s-gitops
@@ -537,19 +579,22 @@ const AUTOMERGE_JOB = `
           --repository "\${{ github.repository }}"
           --pr "\${{ github.event.pull_request.number }}"
           --sha "\${{ github.event.pull_request.head.sha }}"
+          --author ${o.bot}
+          --author-email ${o.botEmail}
           --dispatch renovate.yaml
 `;
+}
 
-function renovateWorkflow(): string {
+function renovateWorkflow(o: InitOptions): string {
   return `name: Renovate
 
 # Self-hosted Renovate (renovate.json): a bump of ${PROJECT_DIR}/ regenerates the vendored sources and
 # the manifests in its PR (mise run regenerate), which the hosted Renovate cannot do.
-# Actions secrets: RENOVATE_TOKEN (the bot account), NPM_TOKEN (package read),
-# RENOVATE_GITHUB_COM_TOKEN (a read-only github.com token: release lookups, changelogs).
+# Actions secrets: RENOVATE_TOKEN (a token of the bot account ${o.bot}), RENOVATE_GITHUB_COM_TOKEN
+# (a github.com token without any permission: release lookups, changelogs, the preset).
 on:
   schedule:
-    - cron: "0 5 * * 1" # Monday morning (renovate.json: "before 9am on monday", Europe/Paris)
+    - cron: "0 5 * * 1" # Monday morning (renovate.json: "before 9am on monday", UTC)
   workflow_dispatch:
 
 jobs:
@@ -563,31 +608,25 @@ jobs:
 
       - uses: jdx/mise-action@v5
 
-      - name: npm registry token
-        env:
-          NPM_TOKEN: \${{ secrets.NPM_TOKEN }}
-        run: npm config set //git.vates.tech/api/packages/vates/npm/:_authToken "$NPM_TOKEN"
-
       # git authenticates with the bot token through this header: in this runner, the token
       # Renovate puts in the URL is dropped after a (wrongly detected) redirect
       - name: Git credentials for Renovate
         env:
           T: \${{ secrets.RENOVATE_TOKEN }}
         run: >-
-          git config --global http.https://git.vates.tech/.extraheader
-          "AUTHORIZATION: basic $(printf 'renovate-bot:%s' "$T" | base64 -w0)"
+          git config --global http.${o.giteaUrl}/.extraheader
+          "AUTHORIZATION: basic $(printf '${o.bot}:%s' "$T" | base64 -w0)"
 
       - name: Renovate
         run: npx --yes renovate@${RENOVATE_VERSION}
         env:
           RENOVATE_PLATFORM: gitea
-          RENOVATE_ENDPOINT: https://git.vates.tech/api/v1
+          RENOVATE_ENDPOINT: ${o.giteaUrl}/api/v1
           RENOVATE_GIT_URL: endpoint
           RENOVATE_REPOSITORIES: \${{ github.repository }}
           RENOVATE_TOKEN: \${{ secrets.RENOVATE_TOKEN }}
-          RENOVATE_HOST_RULES: '[{"matchHost": "git.vates.tech", "hostType": "npm", "token": "\${{ secrets.NPM_TOKEN }}"}]'
           GITHUB_COM_TOKEN: \${{ secrets.RENOVATE_GITHUB_COM_TOKEN }}
-          RENOVATE_GIT_AUTHOR: "Renovate Bot <renovate@vates.tech>"
+          RENOVATE_GIT_AUTHOR: "Renovate Bot <${o.botEmail}>"
           RENOVATE_ONBOARDING: "false"
           RENOVATE_REQUIRE_CONFIG: "required"
           # the only commands renovate.json may run (postUpgradeTasks of the preset)
@@ -601,11 +640,7 @@ function renovateJson(): string {
     JSON.stringify(
       {
         $schema: "https://docs.renovatebot.com/renovate-schema.json",
-        extends: [
-          "config:recommended",
-          `local>vates/cdk8s-gitops:renovate-preset#v${packageVersion()}`
-        ],
-        timezone: "Europe/Paris",
+        extends: ["config:recommended", `${RENOVATE_PRESET}#v${packageVersion()}`],
         schedule: ["before 9am on monday"],
         labels: ["dependencies"],
         customManagers: [],
@@ -688,11 +723,6 @@ function packageJson(o: InitOptions): string {
     ) + "\n"
   );
 }
-
-const NPMRC = `# @vates/cdk8s-gitops is on the npm registry of git.vates.tech, which needs a token with the
-# package read scope: in ~/.npmrc (README, Quickstart), in the CI from the NPM_TOKEN secret.
-@vates:registry=https://git.vates.tech/api/packages/vates/npm/
-`;
 
 const PRETTIERRC = `{
   "semi": true,

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.0
+
+Public: the repository is https://github.com/vatesfr/cdk8s-gitops, the package on npmjs.com (`npm install @vates/cdk8s-gitops`, no registry nor token).
+
+- `renovate-preset.json`: extended as `github>vatesfr/cdk8s-gitops:renovate-preset#v<version>` (Renovate reads it from github.com, whatever the platform of the project). The package is looked up on npmjs. It is no longer exempted from `minimumReleaseAge`: a compromised release would run in the CI of every project
+- `init`: nothing of Vates in the files of a new repository. The Gitea instance of Renovate is the one of the git URL (`--gitea-url` otherwise), its bot `renovate-bot` (`--bot`) with the git email `renovate@<host>` (`--bot-email`), passed to the automerge. No `.npmrc` nor `NPM_TOKEN`. `renovate.json` without timezone (UTC). `giteaUrlOf`, `DEFAULT_BOT`, `PACKAGE_REPOSITORY_URL`, `RENOVATE_PRESET`
+- `cdk8s-gitops-automerge`: `--author-email` is required (it was `renovate@vates.tech`)
+
+Upgrading a project from 0.16 (the registry of git.vates.tech): remove the `@vates:registry` line of `cdk8s/.npmrc` and the `NPM_TOKEN` steps of the workflows (and its `hostRules` entry), extend `github>vatesfr/cdk8s-gitops:renovate-preset#v0.17.0`, pass `--author-email` to `cdk8s-gitops-automerge`.
+
 ## 0.16.0
 
 - `cdk8s-gitops-automerge`: the CI merges a Renovate PR that deploys nothing once its checks passed (Gitea API): a PR of the bot, of its commits only, at the commit the CI checked, that changes neither the manifests nor the Secrets deployed, nor the encrypted secrets, `renovate.json`, `.gitea/`, `.github/`, `.sops.yaml`; else it prints why. A command of its own loading no package (it has a token that can merge). `--dispatch <workflow>`: once merged, Renovate run again, which rebases the other PRs, merged in turn. `init` writes its job in the CI with Renovate. `automerge`, `automergeRefusals`, `protectedPaths`, `GiteaApi`. From internal-it-kubernetes-2

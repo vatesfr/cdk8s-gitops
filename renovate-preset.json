@@ -128,8 +128,7 @@
       "managerFilePatterns": ["renovate.json"],
       "matchStrings": ["cdk8s-gitops:renovate-preset#v(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
       "depNameTemplate": "@vates/cdk8s-gitops",
-      "datasourceTemplate": "npm",
-      "registryUrlTemplate": "https://git.vates.tech/api/packages/vates/npm/"
+      "datasourceTemplate": "npm"
     }
   ],
   "packageRules": [
@@ -221,11 +220,6 @@
       "matchDepTypes": ["devDependencies"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "dev tooling (non-major)"
-    },
-    {
-      "description": "Ours, published by us: no reason to wait (minimumReleaseAge)",
-      "matchPackageNames": ["@vates/cdk8s-gitops", "git.vates.tech/**"],
-      "minimumReleaseAge": null
     }
   ]
 }

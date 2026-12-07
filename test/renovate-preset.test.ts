@@ -104,13 +104,17 @@ export const TALOS_VERSION = "v1.14.5";
 test("the preset itself, in renovate.json, at the version of the package", () => {
   const manager = managers.find((m) => m.managerFilePatterns.includes("renovate.json"))!;
   const renovate = {
-    extends: ["config:recommended", "local>vates/cdk8s-gitops:renovate-preset#v0.9.0"]
+    extends: ["config:recommended", "github>vatesfr/cdk8s-gitops:renovate-preset#v0.9.0"]
   };
   expect(extract(manager, JSON.stringify(renovate, null, 2))).toEqual([{ currentValue: "0.9.0" }]);
   expect(presetReference(renovate)).toEqual({
-    ref: "local>vates/cdk8s-gitops:renovate-preset#v0.9.0",
+    ref: "github>vatesfr/cdk8s-gitops:renovate-preset#v0.9.0",
     version: "0.9.0"
   });
+  // a copy of the repository elsewhere (local>: on the platform of Renovate)
+  expect(
+    presetReference({ extends: ["local>org/cdk8s-gitops:renovate-preset#v0.9.0"] })?.version
+  ).toBe("0.9.0");
   expect(presetReference({ extends: ["config:recommended"] })).toBeUndefined();
 });
 
@@ -127,12 +131,12 @@ test("the preset is published with the package", () => {
   expect(packageVersion()).toBe(pkg.version);
 });
 
-// minimumReleaseAge: what has no release date would be held forever, ours is never delayed
-test("a release is proposed once 3 days old, except ours", () => {
+// minimumReleaseAge: what has no release date would be held forever. This package too: a
+// compromised release of it would run in the CI of every project
+test("a release is proposed once 3 days old, this package too", () => {
   expect(preset.minimumReleaseAge).toBe("3 days");
   expect(preset.minimumReleaseAgeBehaviour).toBe("timestamp-optional");
-  const ours = preset.packageRules.find(
-    (r: { minimumReleaseAge?: string | null }) => r.minimumReleaseAge === null
-  );
-  expect(ours.matchPackageNames).toEqual(["@vates/cdk8s-gitops", "git.vates.tech/**"]);
+  expect(
+    preset.packageRules.filter((r: { minimumReleaseAge?: unknown }) => "minimumReleaseAge" in r)
+  ).toEqual([]);
 });

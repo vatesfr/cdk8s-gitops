@@ -5,9 +5,16 @@ import * as path from "path";
 import { parse } from "yaml";
 import { checkVersions } from "../src/check-versions";
 import { DEFAULT_CONFIG } from "../src/config";
-import { init, initFiles, InitOptions, k8sApiVersion, parseInitArgs } from "../src/init";
+import {
+  giteaUrlOf,
+  init,
+  initFiles,
+  InitOptions,
+  k8sApiVersion,
+  parseInitArgs
+} from "../src/init";
 import { newAppChanges } from "../src/new-app";
-import { packageVersion } from "../src/renovate-preset";
+import { packageVersion, RENOVATE_PRESET } from "../src/renovate-preset";
 
 const RECIPIENT = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p";
 
@@ -21,7 +28,10 @@ const OPTIONS: InitOptions = {
   gitea: true,
   renovate: true,
   sops: true,
-  hooks: true
+  hooks: true,
+  giteaUrl: "https://git.example.com",
+  bot: "renovate-bot",
+  botEmail: "renovate@git.example.com"
 };
 
 const MINIMAL: InitOptions = {
@@ -65,12 +75,28 @@ describe("initFiles", () => {
     expect(merge.run).toContain('--sha "${{ github.event.pull_request.head.sha }}"');
     // Renovate run again once merged: it rebases the other PRs, merged in turn
     expect(merge.run).toContain("--dispatch renovate.yaml");
+    expect(merge.run).toContain("--author renovate-bot --author-email renovate@git.example.com");
     // no action that would run with the token but the checkout
     expect(ci.jobs.automerge.steps.filter((s: any) => s.uses).map((s: any) => s.uses)).toEqual([
       "actions/checkout@v7"
     ]);
     const noRenovate = initFiles({ ...OPTIONS, renovate: false });
     expect(Object.keys(parse(noRenovate.get(".gitea/workflows/ci.yaml")!).jobs)).toEqual(["check"]);
+  });
+
+  test("Renovate talks to the Gitea instance of the options, as its bot", () => {
+    const files = initFiles(OPTIONS);
+    const renovate = parse(files.get(".gitea/workflows/renovate.yaml")!).jobs.renovate.steps;
+    const env = renovate.at(-1).env;
+    expect(env.RENOVATE_ENDPOINT).toBe("https://git.example.com/api/v1");
+    expect(env.RENOVATE_GIT_AUTHOR).toBe("Renovate Bot <renovate@git.example.com>");
+    expect(renovate.at(-2).run).toContain("http.https://git.example.com/.extraheader");
+    expect(renovate.at(-2).run).toContain("printf 'renovate-bot:%s'");
+    // the package is on npmjs: no registry, no token
+    expect(files.has("cdk8s/.npmrc")).toBe(false);
+    for (const [file, content] of files) {
+      expect([file, /vates\.tech|NPM_TOKEN/.exec(content)?.[0]]).toEqual([file, undefined]);
+    }
   });
 
   test("the minimal: the cdk8s project, its hooks without mise, no check-secrets", () => {
@@ -97,7 +123,7 @@ describe("initFiles", () => {
     expect(pkg.devDependencies.typescript).toMatch(/^\^\d/);
     expect(pkg["cdk8s-gitops"]).toBeUndefined();
     expect(JSON.parse(files.get("renovate.json")!).extends).toContain(
-      `local>vates/cdk8s-gitops:renovate-preset#v${packageVersion()}`
+      `${RENOVATE_PRESET}#v${packageVersion()}`
     );
     // cdk8s import has the types of a minor (x.y.0), kubectl is the version of the cluster
     expect(parse(files.get("cdk8s/charts.yaml")!).k8sApiVersion).toBe("1.37.0");
@@ -155,6 +181,16 @@ test("several clusters: an environment, a sops rule, a secrets directory, CRDs e
   expect(() => initFiles({ ...OPTIONS, clusters: ["Prod"] })).toThrow('invalid cluster "Prod"');
 });
 
+test.each([
+  ["https://git.example.com/org/repo.git", "https://git.example.com"],
+  ["https://user@git.example.com:3000/org/repo", "https://git.example.com:3000"],
+  ["http://gitea.local/org/repo.git", "http://gitea.local"],
+  ["ssh://git@git.example.com:2222/org/repo.git", "https://git.example.com"],
+  ["git@git.example.com:org/repo.git", "https://git.example.com"]
+])("giteaUrlOf %s", (gitUrl, url) => {
+  expect(giteaUrlOf(gitUrl)).toBe(url);
+});
+
 describe("parseInitArgs", () => {
   let dir: string;
   beforeEach(() => {
@@ -179,9 +215,31 @@ describe("parseInitArgs", () => {
       )
     ).toMatchObject({ name: "x", gitUrl: "u", mise: false, sops: false, hooks: true });
     expect(
-      parseInitArgs(["--git-url", "u", "--no-sops", "--cluster", "a", "--cluster", "b"], dir)
-        .clusters
+      parseInitArgs(
+        ["--git-url", OPTIONS.gitUrl, "--no-sops", "--cluster", "a", "--cluster", "b"],
+        dir
+      ).clusters
     ).toEqual(["a", "b"]);
+    expect(
+      parseInitArgs(
+        [
+          ...["--git-url", "git@git.example.com:org/repo.git", "--no-sops"],
+          ...["--gitea-url", "https://gitea.example.com", "--bot", "bot", "--bot-email", "b@x.y"]
+        ],
+        dir
+      )
+    ).toMatchObject({ giteaUrl: "https://gitea.example.com", bot: "bot", botEmail: "b@x.y" });
+  });
+
+  test("the Gitea instance of the git URL, needed by Renovate only", () => {
+    expect(() => parseInitArgs(["--git-url", "u", "--no-sops"], dir)).toThrow("--gitea-url");
+    expect(parseInitArgs(["--git-url", "u", "--no-sops", "--no-renovate"], dir)).toMatchObject({
+      giteaUrl: undefined,
+      botEmail: undefined
+    });
+    expect(() =>
+      parseInitArgs(["--git-url", "u", "--no-sops", "--gitea-url", "git.example.com"], dir)
+    ).toThrow('invalid Gitea URL "git.example.com"');
   });
 
   test("no origin, an unknown argument, a missing value", () => {
