@@ -33,9 +33,10 @@ For the maintainers:
    (`npm version <x.y.z> --no-git-tag-version`) and its entry in `CHANGELOG.md`.
 2. Once merged, tag the merge commit: `git tag v<x.y.z> && git push origin v<x.y.z>`.
 3. The `Publish` workflow checks that the tag is the version of `package.json`, runs the checks
-   and publishes the package to npmjs.com with its
+   and stages the package on npmjs.com with its
    [provenance](https://docs.npmjs.com/generating-provenance-statements), through
-   [trusted publishing](https://docs.npmjs.com/trusted-publishers): npmjs trusts the workflow,
-   no token is needed. Only the first version, before the package exists on npmjs, uses the
-   Actions secret `NPM_TOKEN`; delete it once the trusted publisher is set (settings of the
-   package on npmjs.com: GitHub Actions, `vatesfr/cdk8s-gitops`, `publish.yaml`).
+   [trusted publishing](https://docs.npmjs.com/trusted-publishers) (no token: npmjs trusts
+   `publish.yaml` of `vatesfr/cdk8s-gitops`, for `npm stage publish` only).
+4. A maintainer approves the [staged version](https://docs.npmjs.com/staged-publishing), with
+   2FA: on npmjs.com, the Staged Packages tab of the package, or `npm stage list` then
+   `npm stage approve <id>`. It is public once approved.

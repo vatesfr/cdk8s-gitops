@@ -1,10 +1,10 @@
 name: Publish
 
-# A version tag (vX.Y.Z, the version of package.json) publishes the package to npmjs.com,
-# after the checks of the CI, with its provenance (the commit and the workflow that built it).
-# npm trusted publishing: npmjs trusts this workflow (settings of the package on npmjs.com), no
-# token. The first version only, before the package exists on npmjs: the Actions secret
-# NPM_TOKEN (an npm granular token), deleted once the trusted publisher is set.
+# A version tag (vX.Y.Z, the version of package.json) stages the package on npmjs.com, after
+# the checks of the CI, with its provenance (the commit and the workflow that built it). A
+# maintainer then approves it, with 2FA (npmjs.com: the Staged Packages tab of the package, or
+# `npm stage approve`): a compromised CI cannot publish alone. npm trusted publishing: npmjs
+# trusts this workflow (settings of the package), no token; it allows `npm stage publish` only.
 on:
   push:
     tags: ["v*"]
@@ -35,12 +35,6 @@ jobs:
       - run: mise run install
       - run: mise run ci
 
-      # npm >= 11.5.1 (the one of node 24) for trusted publishing
-      - name: Publish
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [ -n "$NPM_TOKEN" ]; then
-            npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
-          fi
-          npm publish
+      # npm >= 11.15.0 (the one of node 24) for staged publishing
+      - name: Stage
+        run: npm stage publish --provenance
