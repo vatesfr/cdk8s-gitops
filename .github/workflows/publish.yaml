@@ -1,16 +1,17 @@
 name: Publish
 
 # A version tag (vX.Y.Z, the version of package.json) publishes the package to npmjs.com,
-# after the checks of the CI, with its provenance (the commit and the workflow that built it,
-# publishConfig of package.json). Token: the Actions secret NPM_TOKEN (an npm granular token,
-# read and write on @vates/cdk8s-gitops).
+# after the checks of the CI, with its provenance (the commit and the workflow that built it).
+# npm trusted publishing: npmjs trusts this workflow (settings of the package on npmjs.com), no
+# token. The first version only, before the package exists on npmjs: the Actions secret
+# NPM_TOKEN (an npm granular token), deleted once the trusted publisher is set.
 on:
   push:
     tags: ["v*"]
 
 permissions:
   contents: read
-  # the provenance: an OIDC token of this run, signed by GitHub
+  # trusted publishing and the provenance: an OIDC token of this run, signed by GitHub
   id-token: write
 
 jobs:
@@ -34,9 +35,12 @@ jobs:
       - run: mise run install
       - run: mise run ci
 
+      # npm >= 11.5.1 (the one of node 24) for trusted publishing
       - name: Publish
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
+          if [ -n "$NPM_TOKEN" ]; then
+            npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
+          fi
           npm publish

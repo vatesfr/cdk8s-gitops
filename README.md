@@ -585,7 +585,7 @@ mise run ci        # format, lint, build, test (the tests render a local chart a
 
 1. In a pull request: the new version in `package.json` (`npm version <x.y.z> --no-git-tag-version`) and its entry in `CHANGELOG.md`.
 2. Once merged, tag the merge commit: `git tag v<x.y.z> && git push origin v<x.y.z>`.
-3. The `Publish` workflow checks that the tag is the version of `package.json`, runs the checks and publishes the package to npmjs.com with its [provenance](https://docs.npmjs.com/generating-provenance-statements) (Actions secret `NPM_TOKEN`: an npm granular token, read and write on the package).
+3. The `Publish` workflow checks that the tag is the version of `package.json`, runs the checks and publishes the package to npmjs.com with its [provenance](https://docs.npmjs.com/generating-provenance-statements), through [trusted publishing](https://docs.npmjs.com/trusted-publishers): npmjs trusts the workflow, no token. The first version only, before the package exists on npmjs: the Actions secret `NPM_TOKEN`, deleted once the trusted publisher is set (settings of the package on npmjs.com: GitHub Actions, `vatesfr/cdk8s-gitops`, `publish.yaml`).
 
 ## Contributing
 
