@@ -683,9 +683,10 @@ function githubRenovateWorkflow(o: InitOptions): string {
 # Self-hosted Renovate (renovate.json): a bump of ${PROJECT_DIR}/ regenerates the vendored sources and
 # the manifests in its PR (mise run regenerate), which the Renovate GitHub App cannot do.
 # Actions secret RENOVATE_TOKEN: a token of ${o.bot}, e.g. a fine-grained personal access token
-# with read and write on contents, pull requests, issues, workflows and actions (the automerge
-# runs this workflow again), read on commit statuses and Dependabot alerts. Not the job token:
-# the PRs it opens would not run the CI.
+# with read and write on contents, pull requests, issues, workflows, actions (the automerge
+# runs this workflow again) and commit statuses (renovate/stability-days: without it, Renovate
+# aborts with "Repository has changed during renovation"), read on Dependabot alerts. Not the
+# job token: the PRs it opens would not run the CI.
 on:
   schedule:
     - cron: "0 5 * * 1" # Monday morning (renovate.json: "before 9am on monday", UTC)

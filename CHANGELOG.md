@@ -3,6 +3,7 @@
 ## 0.17.1
 
 - `Helm`: renders with `--skip-tests`. The Pods of `helm test` (podinfo, many charts) were synthesized, so deployed, and their random names made every synth differ: `check-synth` always failed. The synth of a project changes if one of its charts has tests: they disappear
+- `init`, Getting started: on GitHub, the token of Renovate needs write on commit statuses (it was read): Renovate sets its `renovate/stability-days` status, and aborts with "Repository has changed during renovation" without it
 - `check-synth`: compares with the git index, so what is staged counts. A new repository failed before its first commit, as `init` told to run `mise ci` first; `init` now prints `git add -A`, `mise ci`, `git commit`. In a CI (a clean checkout), nothing changes
 
 ## 0.17.0

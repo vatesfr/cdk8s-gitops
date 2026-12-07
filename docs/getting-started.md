@@ -70,8 +70,10 @@ On **Gitea**:
 On **GitHub**, one secret, `RENOVATE_TOKEN`, a token of the bot (`--bot`, required):
 
 - a machine account with a fine-grained personal access token on the repository: read and write
-  on contents, pull requests, issues, workflows and actions, read on commit statuses and
-  Dependabot alerts. `--bot-email` is the email of its commits, e.g. its
+  on contents, pull requests, issues, workflows, actions and commit statuses, read on
+  Dependabot alerts. Without write on commit statuses, Renovate cannot set its
+  `renovate/stability-days` status and aborts with "Repository has changed during
+  renovation". `--bot-email` is the email of its commits, e.g. its
   `<id>+<login>@users.noreply.github.com` address;
 - or a GitHub App with the same permissions: `--bot <app>[bot]`,
   `--bot-email <id>+<app>[bot]@users.noreply.github.com`. Its installation tokens expire after
