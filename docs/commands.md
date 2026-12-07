@@ -19,7 +19,7 @@ The synth cannot see everything. These checks are meant for the CI:
 
 | Command | Fails when |
 | --- | --- |
-| `check-synth` | the committed manifests differ from a synth from scratch |
+| `check-synth` | the committed (or staged) manifests differ from a synth from scratch |
 | `kubeconform` | a manifest does not match its schema (offline, see below) |
 | `check-images` | an image of the manifests does not exist in its registry |
 | `check-vendor` | `vendor/` or `src/config-vendor.ts` is not what `charts.yaml` declares |
@@ -29,8 +29,9 @@ The synth cannot see everything. These checks are meant for the CI:
 ### check-synth
 
 It regenerates the manifests from scratch (`synthCommand`, default `npm run synth`) and compares
-them with the committed ones. This is what guarantees that the diff of a pull request is what
-will be deployed.
+them with the ones in the git index: the committed ones in a CI, and locally also what you
+staged (`git add`), so you can check a change before committing it. This is what guarantees
+that the diff of a pull request is what will be deployed.
 
 ### kubeconform
 

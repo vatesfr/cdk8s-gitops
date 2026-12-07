@@ -2,7 +2,7 @@ import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { kubeconformArgs, safeSynth } from "../src/checks";
+import { checkSynth, kubeconformArgs, safeSynth } from "../src/checks";
 import { DEFAULT_CONFIG } from "../src/config";
 
 test("kubeconform: the Kubernetes version of charts.yaml, the CRDs-catalog, distDir", () => {
@@ -69,5 +69,41 @@ describe("safeSynth", () => {
     expect(safeSynth(config, ["sh", "-c", partial], proj)).toBe(0);
     expect(read(dir, "dist/prod/a/x.yaml")).toBe("new\n");
     expect(fs.existsSync(path.join(dir, "dist/prod/b"))).toBe(false);
+  });
+});
+
+describe("checkSynth", () => {
+  // A repository with its manifests in dist/ (distDir ../dist), and a synth writing `content`
+  function repo(commit: boolean): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "check-synth-test-"));
+    fs.mkdirSync(path.join(dir, "proj"));
+    fs.mkdirSync(path.join(dir, "dist/prod"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "dist/prod/a.yaml"), "a\n");
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir });
+    git("init", "-q");
+    git("add", ".");
+    if (commit) {
+      git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "init");
+    }
+    return dir;
+  }
+  const synth = (content: string) => ({
+    ...DEFAULT_CONFIG,
+    distDir: "../dist",
+    synthCommand: `mkdir -p ../dist/prod && printf '${content}' > ../dist/prod/a.yaml`
+  });
+
+  test("the committed manifests: up to date, or the changed files", () => {
+    const proj = path.join(repo(true), "proj");
+    expect(checkSynth(synth("a\\n"), proj)).toEqual([]);
+    expect(checkSynth(synth("b\\n"), proj)).toEqual([" M dist/prod/a.yaml"]);
+  });
+
+  // a new repository before its first commit, as init prints: synth, git add, ci, commit
+  test("the staged manifests count", () => {
+    const proj = path.join(repo(false), "proj");
+    expect(checkSynth(synth("a\\n"), proj)).toEqual([]);
+    expect(checkSynth(synth("b\\n"), proj)).toEqual(["AM dist/prod/a.yaml"]);
   });
 });

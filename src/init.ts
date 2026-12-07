@@ -340,8 +340,10 @@ export function nextSteps(options: InitOptions): string[] {
     `  ${run("dependances", `cd ${PROJECT_DIR} && npm install`)}`,
     `  ${run("run import", "npm run vendor && npm run update-imports")}   # the types of Kubernetes ${k8sApiVersion(options)}`,
     `  ${run("synth", "npm run synth")}`,
+    // check-synth compares with the index: staged first
+    "  git add -A",
     `  ${run("ci -- --skip check-images", "npx cdk8s-gitops ci --skip check-images")}`,
-    "  git add -A && git commit",
+    "  git commit",
     `Then the Flux of ${options.clusters.length > 1 ? "each cluster" : "the cluster"}: README.md`
   ];
 }

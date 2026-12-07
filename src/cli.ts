@@ -118,7 +118,9 @@ async function main(argv: string[]): Promise<number> {
       const changes = checkSynth(config);
       if (changes.length > 0) {
         console.error(changes.join("\n"));
-        console.error(`ERROR: ${config.distDir} is out of date: synth and commit the result.`);
+        console.error(
+          `ERROR: ${config.distDir} is out of date: synth, then stage (git add) and commit the result.`
+        );
         return 1;
       }
       console.log(`${config.distDir} is up to date`);

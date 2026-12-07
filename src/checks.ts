@@ -37,17 +37,21 @@ export function safeSynth(
 
 // Fails (returns the changed files) when distDir is not exactly what the synth generates
 // from the code: manifests edited by hand, code changed without a synth, or a stale file
-// left behind (the synth starts from an empty distDir).
-export function checkSynth(config: ProjectConfig): string[] {
-  fs.rmSync(config.distDir, { recursive: true, force: true });
-  const synth = spawnSync(config.synthCommand, { shell: true, stdio: "inherit" });
+// left behind (the synth starts from an empty distDir). Compared with the index: what is
+// staged counts (a new repository before its first commit, or a change checked before it is
+// committed); in a CI, the index is the commit.
+export function checkSynth(config: ProjectConfig, cwd = "."): string[] {
+  fs.rmSync(path.resolve(cwd, config.distDir), { recursive: true, force: true });
+  const synth = spawnSync(config.synthCommand, { shell: true, stdio: "inherit", cwd });
   if (synth.status !== 0) {
     throw new Error(`${config.synthCommand} failed (exit ${synth.status})`);
   }
   const status = execFileSync("git", ["status", "--porcelain", "--", config.distDir], {
+    cwd,
     encoding: "utf8"
   });
-  return status.split("\n").filter((l) => l.trim() !== "");
+  // "XY <path>": Y, the working tree against the index (" ": staged as it is)
+  return status.split("\n").filter((l) => l.trim() !== "" && l[1] !== " ");
 }
 
 // The arguments of kubeconform: every manifest of distDir against the schemas of the

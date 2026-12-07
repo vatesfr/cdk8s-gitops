@@ -49,8 +49,9 @@ mise trust && mise install       # the tools of mise.toml
 mise dependances                 # npm install, and the git hooks
 mise run import                  # the types of the Kubernetes API (src/imports/)
 mise synth                       # cdk8s-dist/
+git add -A                       # check-synth compares the manifests with the staged ones
 mise ci -- --skip check-images   # the checks of the CI (check-images needs the network)
-git add -A && git commit -m "feat: the project" && git push -u origin main
+git commit -m "feat: the project" && git push -u origin main
 ```
 
 ## 4. Add the Actions secrets
@@ -125,8 +126,9 @@ It writes:
 - `.githooks/`: the pre-commit hook that refuses a secret in clear.
 
 Nothing is downloaded, and no file is overwritten: if a file exists, `init` fails and writes
-nothing. Then run what it prints: `mise dependances`, `mise run import`, `mise synth`, `mise ci`,
-and the bootstrap of Flux (in the `README.md` it writes).
+nothing. Then run what it prints: `mise dependances`, `mise run import`, `mise synth`,
+`git add -A`, `mise ci`, `git commit`, and the bootstrap of Flux (in the `README.md` it
+writes).
 
 ### Options
 
