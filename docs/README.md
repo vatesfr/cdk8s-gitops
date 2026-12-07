@@ -52,7 +52,7 @@ with the APIs it uses (`forgeApi`, `GiteaApi`, `GitHubApi`). Also `generateHelmV
 (the types of the values of Helm charts), `distImages` (the images of the manifests), and
 `secretsLayout` with `checkFile` (the secrets check of one file).
 `loadConfig` reads the [configuration](configuration.md) of a project, `loadChartsYaml` its
-`charts.yaml`.
+`charts.yaml`, checked by `chartsConfigErrors`.
 
 | Command | |
 | --- | --- |

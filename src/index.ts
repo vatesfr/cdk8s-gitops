@@ -66,7 +66,14 @@ export { checkFile, SecretsLayout, secretsLayout } from "./secrets-check";
 
 // Configuration
 export { AppRegistration, CiStep, DEFAULT_CONFIG, loadConfig, ProjectConfig } from "./config";
-export { ChartsConfig, GitRepository, HelmChart, loadChartsYaml, UrlSource } from "./charts-yaml";
+export {
+  ChartsConfig,
+  chartsConfigErrors,
+  GitRepository,
+  HelmChart,
+  loadChartsYaml,
+  UrlSource
+} from "./charts-yaml";
 
 // Tooling: the commands, as functions
 export { vendor } from "./vendor";
