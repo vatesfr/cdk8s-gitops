@@ -30,6 +30,10 @@ run = "npx prettier --check \"src/**/*.ts\" \"test/**/*.ts\""
 description = "Run the Jest tests (needs helm, sops, age)"
 run = "npm test"
 
+[tasks.e2e]
+description = "The Getting started end to end with the packed package: init, a Helm chart, a secret, the CI of the project (needs the network)"
+run = "test/e2e.sh"
+
 [tasks.ci]
 description = "The checks of the CI: format, lint, build, test"
 run = "mise run check-format && mise run lint && mise run build && mise run test"
