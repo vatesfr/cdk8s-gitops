@@ -61,7 +61,7 @@ section.
 
 | Export | |
 | --- | --- |
-| `Helm<Values>` | `cdk8s.Helm` with typed values. It renders with the `--kube-version` of `charts.yaml` and the `--api-versions` of a real cluster (`HELM_API_VERSIONS`), since `helm template` has no cluster to ask |
+| `Helm<Values>` | `cdk8s.Helm` with typed values. It renders with the `--kube-version` of `charts.yaml` and the `--api-versions` of a real cluster (`HELM_API_VERSIONS`), since `helm template` has no cluster to ask, and without the Pods of `helm test` (`--skip-tests`: never deployed, and often named at random) |
 | `Chart` | a chart whose objects keep stable names |
 | `CustomApp` | an app writing one file per object, `<Kind>.<name>.k8s.yaml` (`<Kind>.<namespace>.<name>` when two namespaces have an object with the same name). It moves the CRDs of the app to `<app>-crds/`, which Flux applies first and never prunes |
 | `applyChartNamespace` | sets the namespace that `helm template` leaves out of the objects |

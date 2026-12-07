@@ -155,11 +155,16 @@ describe("Helm", () => {
 
   test("renders the APIs gated on the capabilities of the cluster (HELM_API_VERSIONS)", () => {
     const { chart } = render();
+    // and not the Pod of `helm test` (templates/tests/): --skip-tests
     expect(
       Testing.synth(chart)
         .map((o) => o.kind)
         .sort()
     ).toEqual(["Deployment", "PodDisruptionBudget", "ServiceAccount"]);
+  });
+
+  test("the same output at every synth (no test Pod named at random)", () => {
+    expect(Testing.synth(render().chart)).toEqual(Testing.synth(render().chart));
   });
 
   test("applyChartNamespace sets the namespace of the namespaced objects", () => {

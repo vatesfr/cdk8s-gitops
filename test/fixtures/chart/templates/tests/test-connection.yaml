@@ -1,0 +1,13 @@
+# a test of `helm test`, named at random as many charts do: never synthesized (--skip-tests)
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ .Release.Name }}-test-{{ randAlphaNum 5 | lower }}
+  annotations:
+    helm.sh/hook: test
+spec:
+  restartPolicy: Never
+  containers:
+    - name: test
+      image: busybox:1.37
+      command: ["wget", "-q", "{{ .Release.Name }}-web"]

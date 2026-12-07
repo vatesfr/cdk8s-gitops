@@ -68,6 +68,10 @@ export class Helm<V extends object = { [key: string]: any }> extends BaseHelm {
     const charts = loadChartsYaml(loadConfig().chartsFile);
     helmFlags.push("--kube-version", kubeMinorVersion(charts.k8sApiVersion));
 
+    // The Pods of `helm test` (hook `test`): never deployed, and often named at random, which
+    // would make every synth differ (check-synth)
+    helmFlags.push("--skip-tests");
+
     if (props.helmFlags) {
       helmFlags.push(...props.helmFlags);
     }
