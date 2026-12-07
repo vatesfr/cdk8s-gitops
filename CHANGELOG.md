@@ -3,8 +3,9 @@
 ## 0.18.0
 
 - The public API is what `src/index.ts` exports, listed in the API reference of `docs/README.md`: the helpers of the commands are no longer exported (`toKey`, `vendorPaths`, `kubeconformArgs`, `resourceFileName`, `moveCrds`, `parseInitArgs`...), and `package.json` `exports` forbids importing a module of `lib/` (`@vates/cdk8s-gitops/lib/vendor`): `@vates/cdk8s-gitops`, `@vates/cdk8s-gitops/renovate-preset.json` and `@vates/cdk8s-gitops/package.json` only. `loadHelmValues` (unused, `values/<name>.yaml`) is removed
+- `charts.yaml` is checked by every command that reads it (`chartsConfigErrors`): an unknown key (a typo, ignored until now, with the key it is close to), a missing value, a number where YAML needs a quoted string (`k8sApiVersion: 1.30` is `1.3`), a `name` that is not a file name, a URL that is not one, a source named twice in its section (the second overwrote the first in the vendor directory). `httpURLs` documented
 
-Upgrading: a project importing a name no longer exported, or a module of `lib/`, opens an issue for what it needs.
+Upgrading: a project importing a name no longer exported, or a module of `lib/`, opens an issue for what it needs. A `charts.yaml` that `vendor` accepted may now fail: the error says what to fix.
 
 ## 0.17.1
 

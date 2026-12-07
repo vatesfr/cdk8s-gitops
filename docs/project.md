@@ -47,6 +47,12 @@ rules: []           # Prometheus rule files or PrometheusRules
 | `capiComponents` | `name`, `url`: Cluster API provider components, for the types of their CRDs | `capi/` |
 | `dashboards` | `name`, `url`: Grafana dashboards (JSON) | `dashboards/` |
 | `rules` | `name`, `url`: alerting and recording rules (a Prometheus rule file or a PrometheusRule) | `rules/` |
+| `httpURLs` | URLs of plain files, kept under their host and path | `<host>/<path>` |
+
+Every command that reads `charts.yaml` checks it first and lists what is wrong: an unknown key
+(with the one it is close to), a missing value, a number where a string is expected (quote the
+versions: unquoted, `1.30` is the number `1.3`), a `name` that is not a file name, a URL that is
+not one, and a name used twice in a section.
 
 A file fetched from a URL keeps a stable name (`<name>.<ext>`); its URL is recorded next to it
 in `<file>.source`, so a new URL downloads it again without renaming it. Each source gets a

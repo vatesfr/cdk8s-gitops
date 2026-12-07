@@ -45,12 +45,201 @@ export interface ChartsConfig {
   rules?: UrlSource[];
 }
 
+// The keys of an entry of each list of charts.yaml: required, then optional
+const ENTRY_KEYS: Record<string, { required: string[]; optional?: string[] }> = {
+  helmCharts: { required: ["repo", "name", "revision"] },
+  gitRepositories: { required: ["url", "revision"], optional: ["paths", "charts"] },
+  capiComponents: { required: ["name", "url"] },
+  manifests: { required: ["name", "url"] },
+  crdImports: { required: ["name", "url"] },
+  dashboards: { required: ["name", "url"] },
+  rules: { required: ["name", "url"] }
+};
+const CHARTS_KEYS = ["k8sApiVersion", "httpURLs", ...Object.keys(ENTRY_KEYS)];
+// The sections whose entries are vendored as <dir>/<name>.<ext>: a name once per section
+const URL_SOURCE_SECTIONS = ["capiComponents", "manifests", "crdImports", "dashboards", "rules"];
+
+const K8S_VERSION = /^v?(\d+)\.(\d+)(\.\d+)?$/;
+// A name is a file or directory name of the vendor directory (no "/", nor "..")
+const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// The number of single-character edits between a and b, ignoring case
+function editDistance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const same = a[i - 1].toLowerCase() === b[j - 1].toLowerCase();
+      current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (same ? 0 : 1));
+    }
+    previous = current;
+  }
+  return previous[b.length];
+}
+
+function unknownKey(key: string, known: readonly string[]): string {
+  const close = known.find((k) => editDistance(key, k) <= 2);
+  return `unknown key "${key}"${close ? ` (did you mean "${close}"?)` : ""}`;
+}
+
+// A YAML scalar that is not a string (1.30 is the number 1.3): quoted, it is kept as written
+function notString(value: unknown): string {
+  return typeof value === "number" || typeof value === "boolean"
+    ? `must be a string, quote it: "${String(value)}"`
+    : "must be a string";
+}
+
+function urlError(value: string, protocols: readonly string[]): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return `not a URL: ${value}`;
+  }
+  return protocols.includes(url.protocol) && url.hostname !== ""
+    ? undefined
+    : `not a ${protocols.map((p) => `${p}//`).join(" or ")} URL: ${value}`;
+}
+
+// A path inside the repository: relative, without ".."
+function isRepositoryPath(value: unknown): boolean {
+  return (
+    typeof value === "string" &&
+    value !== "" &&
+    !path.isAbsolute(value) &&
+    !value.split("/").includes("..")
+  );
+}
+
+function entryErrors(section: string, entry: Record<string, unknown>): string[] {
+  const { required, optional = [] } = ENTRY_KEYS[section];
+  const errors: string[] = [];
+  for (const key of Object.keys(entry)) {
+    if (!required.includes(key) && !optional.includes(key)) {
+      errors.push(unknownKey(key, [...required, ...optional]));
+    }
+  }
+  for (const key of required) {
+    const value = entry[key];
+    if (value === undefined || value === null || value === "") {
+      errors.push(`missing "${key}"`);
+    } else if (typeof value !== "string") {
+      errors.push(`"${key}" ${notString(value)}`);
+    } else if (key === "name" && !NAME.test(value)) {
+      errors.push(`"name" must be a file name (letters, digits, ".", "_", "-"): ${value}`);
+    } else if (key === "repo" || key === "url") {
+      // a Helm repository over HTTP or an OCI registry; the others, files over HTTP
+      const protocols = key === "repo" ? ["https:", "http:", "oci:"] : ["https:", "http:"];
+      const error = urlError(value, protocols);
+      if (error) {
+        errors.push(`"${key}": ${error}`);
+      }
+    }
+  }
+  if (section === "gitRepositories") {
+    const { paths, charts } = entry;
+    if (paths === undefined && charts === undefined) {
+      errors.push(`"paths" or "charts": what to vendor from the repository`);
+    }
+    if (paths !== undefined && (!Array.isArray(paths) || !paths.every(isRepositoryPath))) {
+      errors.push(`"paths" must be a list of paths in the repository`);
+    }
+    if (
+      charts !== undefined &&
+      (!isObject(charts) ||
+        !Object.entries(charts).every(
+          ([p, name]) => isRepositoryPath(p) && typeof name === "string" && NAME.test(name)
+        ))
+    ) {
+      errors.push(`"charts" must map a path in the repository to a chart name`);
+    }
+  }
+  return errors;
+}
+
+// What is wrong in charts.yaml (its parsed content): an unknown key (a typo, silently ignored
+// otherwise), a missing or mistyped value, a name that is not a file name, a URL that is not
+// one, a source named twice in its section (the second would overwrite the first)
+export function chartsConfigErrors(raw: unknown): string[] {
+  if (raw === null || raw === undefined) {
+    return [];
+  }
+  if (!isObject(raw)) {
+    return ["must be a mapping (k8sApiVersion, helmCharts, ...)"];
+  }
+  const errors: string[] = [];
+  for (const key of Object.keys(raw)) {
+    if (!CHARTS_KEYS.includes(key)) {
+      errors.push(unknownKey(key, CHARTS_KEYS));
+    }
+  }
+  const version = raw.k8sApiVersion;
+  if (version !== undefined) {
+    if (typeof version !== "string") {
+      errors.push(`k8sApiVersion ${notString(version)}`);
+    } else if (!K8S_VERSION.test(version)) {
+      errors.push(`k8sApiVersion must be a Kubernetes version (1.37.0): ${version}`);
+    }
+  }
+  const httpURLs = raw.httpURLs;
+  if (httpURLs !== undefined && httpURLs !== null) {
+    if (!Array.isArray(httpURLs)) {
+      errors.push("httpURLs must be a list of URLs");
+    } else {
+      httpURLs.forEach((url, i) => {
+        const error = typeof url === "string" ? urlError(url, ["https:", "http:"]) : notString(url);
+        if (error) {
+          errors.push(`httpURLs[${i}]: ${error}`);
+        }
+      });
+    }
+  }
+  for (const section of Object.keys(ENTRY_KEYS)) {
+    const entries = raw[section];
+    // `manifests:` with nothing under it: an empty list
+    if (entries === undefined || entries === null) {
+      continue;
+    }
+    if (!Array.isArray(entries)) {
+      errors.push(`${section} must be a list`);
+      continue;
+    }
+    const names = new Set<string>();
+    entries.forEach((entry, i) => {
+      if (!isObject(entry)) {
+        const keys = ENTRY_KEYS[section].required.join(", ");
+        errors.push(`${section}[${i}] must be a mapping (${keys})`);
+        return;
+      }
+      const where = `${section}[${i}]${typeof entry.name === "string" ? ` (${entry.name})` : ""}`;
+      errors.push(...entryErrors(section, entry).map((e) => `${where}: ${e}`));
+      if (URL_SOURCE_SECTIONS.includes(section) && typeof entry.name === "string") {
+        if (names.has(entry.name)) {
+          errors.push(`${where}: "name" used twice in ${section}, it names the vendored file`);
+        }
+        names.add(entry.name);
+      }
+    });
+  }
+  return errors;
+}
+
+// The content of charts.yaml, checked (chartsConfigErrors)
 export function loadChartsYaml(file = "charts.yaml"): ChartsConfig {
   const chartsFile = path.resolve(file);
   if (!fs.existsSync(chartsFile)) {
     throw new Error(`charts.yaml not found at ${chartsFile}`);
   }
-  return (parse(fs.readFileSync(chartsFile, "utf8")) ?? {}) as ChartsConfig;
+  const raw: unknown = parse(fs.readFileSync(chartsFile, "utf8"));
+  const errors = chartsConfigErrors(raw);
+  if (errors.length > 0) {
+    throw new Error(`${file} is invalid:\n  ${errors.join("\n  ")}`);
+  }
+  return (raw ?? {}) as ChartsConfig;
 }
 
 // Rewrites charts.yaml in the canonical YAML format (stable diffs)
@@ -61,7 +250,7 @@ export function formatChartsYaml(file = "charts.yaml"): void {
 // "1.37.0" -> "1.37". `k8sApiVersion` in charts.yaml is the single source of the target
 // Kubernetes version: k8s types import, Helm `--kube-version`.
 export function kubeMinorVersion(version: string | undefined): string {
-  const match = /^v?(\d+)\.(\d+)(\.\d+)?$/.exec(String(version ?? ""));
+  const match = K8S_VERSION.exec(String(version ?? ""));
   if (!match) {
     throw new Error(`Invalid k8sApiVersion in charts.yaml: ${JSON.stringify(version)}`);
   }
