@@ -16,6 +16,11 @@ mise run ci        # format, lint, build, test: what the CI runs
 The tests need no network nor cluster: they render a local chart, encrypt with a throwaway age
 key and fake the APIs (registries, Gitea).
 
+`mise run e2e` (the job `e2e` of the CI) follows the [Getting started](docs/getting-started.md)
+with the package as npm packs it: `init`, then the steps it prints, a Helm chart, a secret, the
+CI of the generated project. It needs the network, and keeps the project in a temporary
+directory when it fails.
+
 ## Pull requests
 
 - One subject per pull request, with its tests and its entry in `CHANGELOG.md` (under the next

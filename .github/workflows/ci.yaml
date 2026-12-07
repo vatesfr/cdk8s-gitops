@@ -22,3 +22,17 @@ jobs:
       - run: mise run install
       # format, lint, build, test
       - run: mise run ci
+
+  # The Getting started end to end, with the package as npm packs it (test/e2e.sh): what the unit
+  # tests cannot see, e.g. the Pods of `helm test` in the manifests of a real chart (0.17.1)
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@v5
+
+      - run: mise run install
+      - run: mise run e2e
