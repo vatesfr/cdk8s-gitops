@@ -373,6 +373,7 @@ exec npx cdk8s-gitops secrets check --staged
 - a custom manager per section of `charts.yaml` (`helmCharts` from an HTTP repository or an OCI registry, `gitRepositories`, `capiComponents`, `manifests` of GitHub releases, `dashboards` by tag or commit, `rules`), each source in its section only, with its `depType` (labels, commit topic), and the versions of `src/versions.ts` (`// renovate:` comment, see [Checks](#checks));
 - a bump in `cdk8s/` regenerates the output in its PR (`mise run install`, `mise run regenerate`: vendor, synth, imports), committed with it; the CI (`check-vendor`, `check-synth`) fails otherwise;
 - commit scopes (`k8s` for what runs in the cluster, `cdk8s`, `tools`, `ci`), `kubectl` on the minor of `k8sApiVersion`, the TypeScript tooling (`node` on its LTS, TypeScript 6, jest grouped, dev tooling grouped).
+- a PR behind its base branch is rebased (`rebaseWhen: behind-base-branch`) and its output regenerated: the CI checks what the merge gives, never a PR merged on an old base (another PR may have changed the same output);
 - a version is proposed once it is 3 days old (`minimumReleaseAge`): a compromised release (a hijacked account, tag or registry) is usually found and withdrawn within days; `osvVulnerabilityAlerts`: a `[SECURITY]` PR right away for a vulnerable package (see below).
 
 **Release age.** Until it is 3 days old, an update waits under "Pending Status Checks" of the Dependency Dashboard. Not delayed:
@@ -395,6 +396,18 @@ A repository extends it at the tag of the installed version, read by Renovate fr
 - Its own managers and rules come after the ones of the preset: a rule of the repository overrides a rule of the preset.
 - The tag is bumped with the package, in the same PR: the preset has a manager of it (same dependency, `@vates/cdk8s-gitops`). `check-versions` fails if it is not the installed version, and reads the custom managers of the installed preset.
 - Renovate needs to read the repository of the package (its token), the npm registry of the package (a `hostRules` entry of `npm` type), and to run the post-upgrade commands (`allowedCommands`: `^mise trust$`, `^mise run install$`, `^mise run regenerate$`).
+
+**Automerge of what deploys nothing.** Renovate decides its `automerge` from the package and the files it bumps, before the post-upgrade commands: it cannot tell whether a bump changes the synthesized manifests (a new tag of a source of alerting rules may have the same file, or not). `cdk8s-gitops-automerge`, a job of the CI once the checks passed (`init` writes it with Renovate), merges a PR through the Gitea API when:
+
+- it is a PR of the bot (`--author`, default `renovate-bot`) on a `renovate/` branch, every commit of the bot (`--author-email`, default `renovate@vates.tech`: a commit pushed by someone else on the branch is reviewed), not a draft;
+- its head is the commit the CI checked (`--sha`, `head_commit_id` of the merge: a commit pushed since is not merged);
+- it changes nothing Flux deploys (`distDir`, `secretsDistDir`), nor the encrypted code of the secrets (`encryptedSecretsDir`), `renovate.json`, `.gitea/`, `.github/`, `.sops.yaml` (the PR runs its own version of the CI).
+
+Otherwise it prints why and succeeds: the PR waits for a review.
+
+Once a PR merged, the other PRs of the same Renovate run are behind the base branch, rebased by Renovate only (their output regenerated; Gitea cannot rebase a lock file that conflicts). `--dispatch renovate.yaml` runs the workflow of Renovate right away instead of next week (Renovate updates its branches outside its `schedule`: `updateNotScheduled`): it rebases them, their CI runs again, the next one that deploys nothing is merged and runs Renovate again, until none is left: one PR merged per run of Renovate and of the CI. The PRs waiting for a review are rebased too (their CI runs again). The workflow must have `workflow_dispatch` (Gitea 1.23 or later for the API). The CI (`check-vendor`, `check-synth`) guarantees that the committed output is the one of the code, so nothing changes in the cluster. Merged automatically, e.g.: the TypeScript tooling, `@vates/cdk8s-gitops`, the tools of `mise.toml`, a chart, dashboard or rules source whose render does not change. The release age (above) still applies.
+
+The job has the token of the bot, which can merge (Actions secret `RENOVATE_TOKEN`), in a PR whose packages are not reviewed yet: no action but the checkout (the node of the runner image, not `mise-action`), `npm ci --ignore-scripts`, and `cdk8s-gitops-automerge` is a command of its own that loads no package (the CLI `cdk8s-gitops` loads them all). A branch protection of the base branch must let the bot merge (no approval required of it). An existing repository copies the `automerge` job of the CI that `init` writes.
 
 ## Flux
 

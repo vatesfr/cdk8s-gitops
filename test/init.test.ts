@@ -56,6 +56,23 @@ describe("initFiles", () => {
     expect(files.get("cdk8s/.gitignore")).toContain("src/secrets/");
   });
 
+  test("the CI merges the Renovate PRs that deploy nothing, without Renovate it does not", () => {
+    const ci = parse(initFiles(OPTIONS).get(".gitea/workflows/ci.yaml")!);
+    expect(Object.keys(ci.jobs)).toEqual(["check", "automerge"]);
+    expect(ci.jobs.automerge.needs).toBe("check");
+    const merge = ci.jobs.automerge.steps.at(-1);
+    expect(merge.env.AUTOMERGE_TOKEN).toBe("${{ secrets.RENOVATE_TOKEN }}");
+    expect(merge.run).toContain('--sha "${{ github.event.pull_request.head.sha }}"');
+    // Renovate run again once merged: it rebases the other PRs, merged in turn
+    expect(merge.run).toContain("--dispatch renovate.yaml");
+    // no action that would run with the token but the checkout
+    expect(ci.jobs.automerge.steps.filter((s: any) => s.uses).map((s: any) => s.uses)).toEqual([
+      "actions/checkout@v7"
+    ]);
+    const noRenovate = initFiles({ ...OPTIONS, renovate: false });
+    expect(Object.keys(parse(noRenovate.get(".gitea/workflows/ci.yaml")!).jobs)).toEqual(["check"]);
+  });
+
   test("the minimal: the cdk8s project, its hooks without mise, no check-secrets", () => {
     const files = initFiles(MINIMAL);
     for (const file of ["mise.toml", ".sops.yaml", "renovate.json", "cdk8s/src/versions.ts"]) {

@@ -5,6 +5,7 @@
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "osvVulnerabilityAlerts": true,
+  "rebaseWhen": "behind-base-branch",
   "ignorePaths": [
     "**/node_modules/**",
     "cdk8s/vendor/**",

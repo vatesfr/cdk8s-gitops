@@ -1,3 +1,4 @@
+export * from "./automerge";
 export * from "./charts-yaml";
 export * from "./check-images";
 export * from "./check-vendor";

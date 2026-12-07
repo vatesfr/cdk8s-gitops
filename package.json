@@ -10,7 +10,8 @@
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
   "bin": {
-    "cdk8s-gitops": "lib/cli.js"
+    "cdk8s-gitops": "lib/cli.js",
+    "cdk8s-gitops-automerge": "lib/automerge-cli.js"
   },
   "files": [
     "lib/",
