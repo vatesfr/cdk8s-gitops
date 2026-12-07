@@ -1,0 +1,231 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Renovate preset of a repository with a @vates/cdk8s-gitops project in cdk8s/ (README, Renovate): the sources of cdk8s/charts.yaml and the versions of cdk8s/src/versions.ts, the generated output regenerated in the same PR (mise tasks install and regenerate)",
+  "semanticCommits": "enabled",
+  "minimumReleaseAge": "3 days",
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "osvVulnerabilityAlerts": true,
+  "rebaseWhen": "behind-base-branch",
+  "ignorePaths": [
+    "**/node_modules/**",
+    "cdk8s/vendor/**",
+    "cdk8s/src/imports/**",
+    "cdk8s-dist/**",
+    "cdk8s-secrets/**"
+  ],
+  "customManagers": [
+    {
+      "description": "Helm charts from an HTTP repository (helmCharts: of cdk8s/charts.yaml)",
+      "customType": "regex",
+      "managerFilePatterns": ["cdk8s/charts.yaml"],
+      "matchStrings": [
+        "- repo: (?<registryUrl>https?://\\S+)\\n\\s+name: (?<depName>\\S+)\\n\\s+revision: (?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "helm",
+      "depTypeTemplate": "helmCharts"
+    },
+    {
+      "description": "Helm charts from an OCI registry (helmCharts: of cdk8s/charts.yaml). Only plain X.Y.Z tags: some registries publish each version twice (1.21.3 and v1.21.3, cert-manager) or signature tags",
+      "customType": "regex",
+      "managerFilePatterns": ["cdk8s/charts.yaml"],
+      "matchStrings": [
+        "- repo: oci://(?<packageName>\\S+)\\n\\s+name: (?<depName>\\S+)\\n\\s+revision: (?<currentValue>\\S+)"
+      ],
+      "packageNameTemplate": "{{{packageName}}}/{{{depName}}}",
+      "datasourceTemplate": "docker",
+      "extractVersionTemplate": "^(?<version>\\d+\\.\\d+\\.\\d+)$",
+      "depTypeTemplate": "helmCharts"
+    },
+    {
+      "description": "GitHub repositories vendored by tag (gitRepositories: of cdk8s/charts.yaml)",
+      "customType": "regex",
+      "managerFilePatterns": ["cdk8s/charts.yaml"],
+      "matchStringsStrategy": "recursive",
+      "matchStrings": [
+        "\\ngitRepositories:\\n(?:  .*\\n?)+",
+        "- url: https://github\\.com/(?<depName>[^/\\s]+/[^/\\s]+)\\n\\s+revision: (?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "github-tags",
+      "depTypeTemplate": "gitRepositories"
+    },
+    {
+      "description": "Cluster API provider components of GitHub releases (capiComponents: of cdk8s/charts.yaml). semver versioning: release candidates",
+      "customType": "regex",
+      "managerFilePatterns": ["cdk8s/charts.yaml"],
+      "matchStringsStrategy": "recursive",
+      "matchStrings": [
+        "\\ncapiComponents:\\n(?:  .*\\n?)+",
+        "url: https://github\\.com/(?<depName>[^/\\s]+/[^/\\s]+)/releases/download/(?<currentValue>[^/\\s]+)/"
+      ],
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "semver",
+      "depTypeTemplate": "capiComponents"
+    },
+    {
+      "description": "YAML manifests of GitHub releases (manifests: of cdk8s/charts.yaml)",
+      "customType": "regex",
+      "managerFilePatterns": ["cdk8s/charts.yaml"],
+      "matchStringsStrategy": "recursive",
+      "matchStrings": [
+        "\\nmanifests:\\n(?:  .*\\n?)+",
+        "- name: (?<depName>\\S+)\\n\\s+url: https://github\\.com/(?<packageName>[^/]+/[^/]+)/releases/download/(?<currentValue>[^/\\s]+)/"
+      ],
+      "datasourceTemplate": "github-releases",
+      "depTypeTemplate": "manifests"
+    },
+    {
+      "description": "Grafana dashboards pinned to a tag of a GitHub repository (dashboards: of cdk8s/charts.yaml, plain vX.Y.Z tags only)",
+      "customType": "regex",
+      "managerFilePatterns": ["cdk8s/charts.yaml"],
+      "matchStringsStrategy": "recursive",
+      "matchStrings": [
+        "\\ndashboards:\\n(?:  .*\\n?)+",
+        "url: https://raw\\.githubusercontent\\.com/(?<depName>[^/]+/[^/]+)/(?<currentValue>v\\d+\\.\\d+\\.\\d+)/"
+      ],
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+      "depTypeTemplate": "dashboards"
+    },
+    {
+      "description": "Grafana dashboards pinned to a commit (repositories without tags) (dashboards: of cdk8s/charts.yaml): the last commit of master",
+      "customType": "regex",
+      "managerFilePatterns": ["cdk8s/charts.yaml"],
+      "matchStringsStrategy": "recursive",
+      "matchStrings": [
+        "\\ndashboards:\\n(?:  .*\\n?)+",
+        "url: https://raw\\.githubusercontent\\.com/(?<depName>[^/]+/[^/]+)/(?<currentDigest>[0-9a-f]{40})/"
+      ],
+      "currentValueTemplate": "master",
+      "packageNameTemplate": "https://github.com/{{{depName}}}",
+      "datasourceTemplate": "git-refs",
+      "depTypeTemplate": "dashboards"
+    },
+    {
+      "description": "Alerting rules pinned to a tag of a GitHub repository (rules: of cdk8s/charts.yaml, plain vX.Y.Z tags only)",
+      "customType": "regex",
+      "managerFilePatterns": ["cdk8s/charts.yaml"],
+      "matchStringsStrategy": "recursive",
+      "matchStrings": [
+        "\\nrules:\\n(?:  .*\\n?)+",
+        "url: https://raw\\.githubusercontent\\.com/(?<depName>[^/]+/[^/]+)/(?<currentValue>v\\d+\\.\\d+\\.\\d+)/"
+      ],
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+      "depTypeTemplate": "rules"
+    },
+    {
+      "description": "Versions set in code (cdk8s/src/versions.ts): a constant annotated with a `// renovate: datasource=... depName=... [versioning=...]` comment, checked by `cdk8s-gitops check-versions`",
+      "customType": "regex",
+      "managerFilePatterns": ["cdk8s/src/versions.ts"],
+      "matchStrings": [
+        "// renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: versioning=(?<versioning>\\S+))?\\n\\s*export const \\w+ = \"(?<currentValue>[^\"]+)\""
+      ],
+      "versioningTemplate": "{{#if versioning}}{{{versioning}}}{{else}}regex:^v?(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)${{/if}}"
+    },
+    {
+      "description": "This preset, at the version of the installed @vates/cdk8s-gitops (checked by `cdk8s-gitops check-versions`): the same dependency, bumped in the same PR",
+      "customType": "regex",
+      "managerFilePatterns": ["renovate.json"],
+      "matchStrings": ["cdk8s-gitops:renovate-preset#v(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "@vates/cdk8s-gitops",
+      "datasourceTemplate": "npm",
+      "registryUrlTemplate": "https://git.vates.tech/api/packages/vates/npm/"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Commit scope by what is updated: cdk8s (TypeScript tooling), tools (mise.toml), ci (workflows); k8s for what runs in the cluster, below",
+      "matchManagers": ["npm"],
+      "semanticCommitType": "chore",
+      "semanticCommitScope": "cdk8s"
+    },
+    {
+      "matchManagers": ["mise"],
+      "semanticCommitType": "chore",
+      "semanticCommitScope": "tools"
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "semanticCommitType": "chore",
+      "semanticCommitScope": "ci"
+    },
+    {
+      "description": "What runs in the cluster: the sources of cdk8s/charts.yaml and the versions of cdk8s/src/. The generated output is regenerated in the PR (re-vendored, types and manifests): the CI (check-vendor, check-synth) fails otherwise. The post-upgrade commands must be allowed (allowedCommands)",
+      "matchFileNames": ["cdk8s/charts.yaml", "cdk8s/src/**"],
+      "semanticCommitType": "chore",
+      "semanticCommitScope": "k8s",
+      "commitMessageExtra": "to {{{newValue}}}",
+      "postUpgradeTasks": {
+        "commands": ["mise trust", "mise run install", "mise run regenerate"],
+        "fileFilters": ["cdk8s/**", "cdk8s-dist/**"],
+        "executionMode": "branch"
+      }
+    },
+    {
+      "matchDepTypes": ["helmCharts"],
+      "addLabels": ["helm-chart"],
+      "commitMessageTopic": "{{depName}} Helm chart"
+    },
+    {
+      "matchDepTypes": ["manifests"],
+      "addLabels": ["manifests"],
+      "commitMessageTopic": "{{depName}} manifests"
+    },
+    {
+      "matchDepTypes": ["capiComponents"],
+      "addLabels": ["cluster-api"],
+      "commitMessageTopic": "{{depName}} provider"
+    },
+    {
+      "matchDepTypes": ["dashboards"],
+      "addLabels": ["dashboards"],
+      "commitMessageTopic": "{{depName}} dashboards"
+    },
+    {
+      "matchDepTypes": ["rules"],
+      "addLabels": ["alerting"],
+      "commitMessageTopic": "{{depName}} alerting rules"
+    },
+    {
+      "description": "kubectl follows the cluster version (k8sApiVersion of cdk8s/charts.yaml, same minor checked by `cdk8s-gitops check-versions`): patches only",
+      "matchManagers": ["mise"],
+      "matchPackageNames": ["kubectl"],
+      "matchUpdateTypes": ["major", "minor"],
+      "enabled": false
+    },
+    {
+      "description": "node: stay on its LTS until a deliberate upgrade",
+      "matchManagers": ["mise"],
+      "matchPackageNames": ["node"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "@types/node matches the node of mise.toml (24)",
+      "matchPackageNames": ["@types/node"],
+      "allowedVersions": "<25"
+    },
+    {
+      "description": "TypeScript 7 (native compiler) has no JS API yet: ts-jest and typescript-eslint cannot use it (https://github.com/typescript-eslint/typescript-eslint/issues/10940, https://github.com/kulshekhar/ts-jest/issues/5366). Remove once both support it",
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<7"
+    },
+    {
+      "description": "jest, ts-jest and their types move together",
+      "matchPackageNames": ["jest", "ts-jest", "@types/jest"],
+      "groupName": "jest"
+    },
+    {
+      "description": "Dev tooling, minor and patch: one PR",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "dev tooling (non-major)"
+    },
+    {
+      "description": "Ours, published by us: no reason to wait (minimumReleaseAge)",
+      "matchPackageNames": ["@vates/cdk8s-gitops", "git.vates.tech/**"],
+      "minimumReleaseAge": null
+    }
+  ]
+}

@@ -1,0 +1,247 @@
+import * as fs from "fs";
+import * as path from "path";
+import { ApiObject } from "cdk8s";
+import { Construct, IConstruct } from "constructs";
+import { Chart } from "./wrapper";
+
+// The Flux of a cluster deploying the synthesized manifests of an environment: a
+// GitRepository and one Kustomization per app directory, layered so that what a directory
+// needs is ready before it is applied:
+//   <dir>-crds    the CRDs of an app                    (no dependency, never pruned)
+//   namespaces    the Namespaces                        (when an app has this dir)
+//   secrets       the sops-encrypted Secrets            (after namespaces)
+//   <dir>         an app                                (after namespaces, its CRDs, its dependsOn)
+// All of them wait for their resources to be ready (wait: true), so a dependent app starts
+// only once, e.g., the cert-manager webhook answers.
+
+// An app directory of the environment, as Flux deploys it
+export interface FluxApp {
+  // Directory in the environment, also the name of its Kustomization
+  readonly dir: string;
+  // Kustomizations that must be ready first: other app dirs, <dir>-crds, "secrets"
+  readonly dependsOn?: readonly string[];
+  // Whether the synth produced a <dir>-crds/ directory (see fluxApps)
+  readonly hasCrds?: boolean;
+  // Whether Flux deletes the resources removed from the directory (default true): false
+  // for what must never be deleted by a mistake (the CNI, Flux itself, the Namespaces)
+  readonly prune?: boolean;
+  // How long Flux waits for the resources to be ready (default DEFAULT_TIMEOUT), e.g.
+  // longer for a DaemonSet rolled out node by node
+  readonly timeout?: string;
+}
+
+// What the Flux of the cluster follows: a branch (every merge is deployed), the highest
+// version tag matching a semver range, or a fixed tag
+export type GitRef =
+  { readonly branch: string } | { readonly semver: string } | { readonly tag: string };
+
+// Where the Kustomizations take the repository from:
+// - a GitRepository of this chart (`name`), checked out on distPath and secretsPath only, and
+//   a root Kustomization of the same name applying fluxDir (this chart, itself included);
+// - or an existing GitRepository (`existingSource`), e.g. the flux-system of `flux
+//   bootstrap`: no GitRepository nor root here, the Kustomization of that bootstrap applies
+//   the directory of this chart.
+export type FluxSource =
+  | {
+      readonly name: string;
+      // The git repository, and the Secret of its credentials (in `namespace`)
+      readonly url: string;
+      readonly ref: GitRef;
+      readonly secretRef?: string;
+      // Directory of this chart in distPath: what the root Kustomization applies
+      readonly fluxDir: string;
+    }
+  | { readonly existingSource: string };
+
+export type FluxKustomizationsProps = FluxSource & {
+  readonly namespace?: string;
+  // Paths in the repository: the synthesized manifests of the environment
+  // (cdk8s-dist/prod) and its sops-encrypted Secrets (cdk8s-secrets/prod, optional)
+  readonly distPath: string;
+  readonly secretsPath?: string;
+  readonly apps: readonly FluxApp[];
+  // The app every other one depends on (its Namespaces), if present
+  readonly namespacesDir?: string;
+  // The Secret holding the age private key decrypting secretsPath (in `namespace`, created
+  // by hand: never committed)
+  readonly sopsSecret?: string;
+};
+
+// Kustomization of secretsPath
+export const SECRETS_KUSTOMIZATION = "secrets";
+export const DEFAULT_TIMEOUT = "5m0s";
+const SOURCE_INTERVAL = "1m0s";
+const INTERVAL = "30m0s";
+const RETRY_INTERVAL = "1m0s";
+
+const KUSTOMIZATION = { apiVersion: "kustomize.toolkit.fluxcd.io/v1", kind: "Kustomization" };
+
+// The apps, with hasCrds from the synthesized manifests of the environment (distDir: the
+// local directory, e.g. ../cdk8s-dist/prod): to call once the apps are synthesized.
+export function fluxApps(distDir: string, apps: readonly FluxApp[]): FluxApp[] {
+  return apps.map((a) => ({ ...a, hasCrds: fs.existsSync(path.join(distDir, `${a.dir}-crds`)) }));
+}
+
+export class FluxKustomizations extends Chart {
+  constructor(scope: Construct, id: string, props: FluxKustomizationsProps) {
+    super(scope, id);
+
+    const namespace = props.namespace ?? "flux-system";
+    const namespacesDir = props.namespacesDir ?? "namespaces";
+    const sourceName = "existingSource" in props ? props.existingSource : props.name;
+    const sourceRef = { kind: "GitRepository", name: sourceName };
+    const repoPath = (p: string): string => `./${path.posix.normalize(p)}`;
+
+    if (!("existingSource" in props)) {
+      new ApiObject(this, `${id}-gitrepo`, {
+        apiVersion: "source.toolkit.fluxcd.io/v1",
+        kind: "GitRepository",
+        metadata: { name: sourceName, namespace, annotations: { [PRUNE_ANNOTATION]: "disabled" } },
+        spec: {
+          sparseCheckout: [props.distPath, ...(props.secretsPath ? [props.secretsPath] : [])],
+          interval: SOURCE_INTERVAL,
+          ref: props.ref,
+          secretRef: props.secretRef ? { name: props.secretRef } : undefined,
+          url: props.url
+        }
+      });
+
+      // Root: applies the directory of this chart, i.e. the GitRepository, itself and the
+      // children below. Pruned: removing an app deletes its Kustomization, hence its
+      // resources (except those never pruned: CRDs, the apps with prune false).
+      // The root and its GitRepository are never pruned: a commit removing them (a revert, a
+      // move) would make the root delete itself, and with it every Kustomization of its
+      // inventory and their resources. Deleted by hand (kubectl delete, a mistake), the root
+      // orphans its inventory (deletionPolicy Orphan): the apps stay and keep reconciling,
+      // applying the root again takes them back. Deleting them is done by hand.
+      new ApiObject(this, `${id}-kustomize`, {
+        ...KUSTOMIZATION,
+        metadata: { name: sourceName, namespace, annotations: { [PRUNE_ANNOTATION]: "disabled" } },
+        spec: {
+          interval: INTERVAL,
+          path: repoPath(`${props.distPath}/${props.fluxDir}`),
+          prune: true,
+          deletionPolicy: "Orphan",
+          sourceRef
+        }
+      });
+    }
+
+    const hasNamespaces = props.apps.some((a) => a.dir === namespacesDir);
+    const known = new Set([
+      ...(props.secretsPath ? [SECRETS_KUSTOMIZATION] : []),
+      ...props.apps.flatMap((a) => (a.hasCrds ? [a.dir, `${a.dir}-crds`] : [a.dir]))
+    ]);
+    const child = (
+      childName: string,
+      childPath: string,
+      dependsOn: readonly string[],
+      prune: boolean,
+      extra: Record<string, unknown> = {},
+      timeout = DEFAULT_TIMEOUT
+    ) => {
+      for (const dep of dependsOn) {
+        if (!known.has(dep)) {
+          throw new Error(`Kustomization ${childName}: unknown dependsOn "${dep}"`);
+        }
+      }
+      new ApiObject(this, `${id}-${childName}`, {
+        ...KUSTOMIZATION,
+        metadata: { name: childName, namespace },
+        spec: {
+          interval: INTERVAL,
+          retryInterval: RETRY_INTERVAL,
+          timeout,
+          path: repoPath(childPath),
+          prune,
+          wait: true,
+          dependsOn: dependsOn.length > 0 ? dependsOn.map((n) => ({ name: n })) : undefined,
+          sourceRef,
+          ...extra
+        }
+      });
+    };
+
+    for (const app of props.apps) {
+      const appPath = `${props.distPath}/${app.dir}`;
+      if (app.hasCrds) {
+        // never pruned: deleting a CRD deletes every resource of its kind
+        child(`${app.dir}-crds`, `${appPath}-crds`, [], false);
+      }
+      child(
+        app.dir,
+        appPath,
+        [
+          ...(hasNamespaces && app.dir !== namespacesDir ? [namespacesDir] : []),
+          ...(app.hasCrds ? [`${app.dir}-crds`] : []),
+          ...(app.dependsOn ?? [])
+        ],
+        app.prune ?? true,
+        {},
+        app.timeout
+      );
+    }
+
+    // If the sops Secret is missing, only this Kustomization (and the apps depending on it)
+    // is blocked.
+    if (props.secretsPath) {
+      child(SECRETS_KUSTOMIZATION, props.secretsPath, hasNamespaces ? [namespacesDir] : [], true, {
+        decryption: {
+          provider: "sops",
+          secretRef: { name: props.sopsSecret ?? "sops-age" }
+        }
+      });
+    }
+  }
+}
+
+// A kind of object, by API group ("" for the core group: PersistentVolumeClaim) and kind: the
+// group tells apart the kinds of the same name (the Cluster of CloudNativePG and the one of
+// Cluster API), and stays the same across the versions of the API
+export interface ObjectKind {
+  readonly group: string;
+  readonly kind: string;
+}
+
+// The annotation by which Flux never deletes an object: neither when it is removed from the
+// code, nor when its Kustomization is deleted (prune of the Kustomization or not)
+export const PRUNE_ANNOTATION = "kustomize.toolkit.fluxcd.io/prune";
+
+// Sets PRUNE_ANNOTATION ("disabled") on every object of `scope` (an app, before its synth) of
+// one of `kinds`: what holds data or whose deletion cascades (a database, a volume, a
+// cluster), so that a mistake in the code or a partial synth does not delete it. Deleting one
+// is then done by hand, after removing it from the code. Returns the annotated objects.
+export function disablePrune(scope: IConstruct, kinds: readonly ObjectKind[]): ApiObject[] {
+  return annotate(scope, kinds, PRUNE_ANNOTATION, "disabled");
+}
+
+// The annotation by which Flux deletes and recreates an object its apply cannot change (an
+// immutable field)
+export const FLUX_FORCE_ANNOTATION = "kustomize.toolkit.fluxcd.io/force";
+
+// Sets FLUX_FORCE_ANNOTATION ("enabled") on every Job of `scope` (an app, before its synth). A
+// Job is immutable: one changed by a new chart version (labels, image) fails the dry-run of
+// its Kustomization, which blocks every app depending on it. Returns the annotated Jobs.
+export function forceJobs(scope: IConstruct): ApiObject[] {
+  return annotate(scope, [{ group: "batch", kind: "Job" }], FLUX_FORCE_ANNOTATION, "enabled");
+}
+
+// Sets `key: value` on every object of `scope` of one of `kinds`, and returns them
+function annotate(
+  scope: IConstruct,
+  kinds: readonly ObjectKind[],
+  key: string,
+  value: string
+): ApiObject[] {
+  const objects = scope.node
+    .findAll()
+    .filter(ApiObject.isApiObject)
+    .filter((obj) => {
+      const group = obj.apiVersion.includes("/") ? obj.apiVersion.split("/")[0] : "";
+      return kinds.some((k) => k.group === group && k.kind === obj.kind);
+    });
+  for (const obj of objects) {
+    obj.metadata.addAnnotation(key, value);
+  }
+  return objects;
+}

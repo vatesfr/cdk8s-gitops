@@ -1,0 +1,179 @@
+#!/usr/bin/env node
+import { checkImages } from "./check-images";
+import { checkVendor } from "./check-vendor";
+import { checkVersions } from "./check-versions";
+import { checkSynth, kubeconform, safeSynth } from "./checks";
+import { ciSummary, runCi } from "./ci";
+import { loadConfig, ProjectConfig } from "./config";
+import { updateImports } from "./imports";
+import { init, parseInitArgs } from "./init";
+import { newApp } from "./new-app";
+import { checkSecrets, checkStagedSecrets, decryptSecrets, encryptSecrets } from "./secrets";
+import { vendor } from "./vendor";
+
+// cdk8s-gitops <command>, run in the directory of the cdk8s project (its cdk8s.yaml)
+const USAGE = `Usage: cdk8s-gitops <command>
+
+  init [--name <name>] [--git-url <url>] [--k8s-version <x.y.z>] [--age-recipient <r>]...
+       [--no-mise] [--no-gitea] [--no-renovate] [--no-sops] [--no-hooks]
+                    at the root of a new repository: the files of a minimal project (cdk8s/,
+                    its Flux), with mise, the CI and Renovate of Gitea, sops, the git hooks
+                    (each optional); nothing overwritten
+  vendor [--force]  download what charts.yaml declares into the vendor directory, generate
+                    the module of their paths and the types of the Helm values
+  update-imports    write the imports of cdk8s.yaml (k8s, synthesized and vendored CRDs);
+                    then run \`cdk8s import\`
+  synth [args]      run \`cdk8s synth [args]\`; if it fails, restore the synthesized
+                    manifests from git (no partial output left to commit)
+  check-synth       fail if the synthesized manifests differ from a synth from scratch
+  kubeconform       validate the synthesized manifests offline (needs kubeconform)
+  check-images      fail if an image of the synthesized manifests is not in its registry
+  check-vendor      fail if the vendor directory or its module is not what charts.yaml
+                    declares (run \`vendor\`)
+  check-versions    fail if a version of the versions file is not updated by Renovate, or
+                    if kubectl (mise.toml) does not target the minor of k8sApiVersion
+  ci [--skip <step>[,<step>]]
+                    run the steps of ciSteps (format, lint, test, the checks above,
+                    secrets), every one, then fail if one failed
+  new <name> [--resource] [--chart <chart>]
+                    scaffold an app: its chart (the vendored Helm chart <name> or <chart>,
+                    else plain resources), its namespace, its registrations
+  secrets encrypt [--prune]
+                    encrypt the code of the secrets and the Secrets it synthesizes, with
+                    sops (the project built first); --prune deletes the encrypted files
+                    with no plain source
+  secrets decrypt [--force]
+                    decrypt the code of the secrets; --force overwrites local changes
+  secrets check [--staged]
+                    fail if a tracked file (--staged: a staged file) has a secret in clear
+
+Paths: the "cdk8s-gitops" field of package.json (see README).`;
+
+function secrets(config: ProjectConfig, args: string[]): number {
+  const [subcommand, ...flags] = args;
+  switch (subcommand) {
+    case "encrypt":
+      encryptSecrets(config, flags.includes("--prune"));
+      return 0;
+    case "decrypt":
+      decryptSecrets(config, flags.includes("--force"));
+      return 0;
+    case "check": {
+      if (flags.includes("--staged")) {
+        const errors = checkStagedSecrets(config);
+        if (errors.length > 0) {
+          console.error(`Commit refused:\n  ${errors.join("\n  ")}`);
+          console.error(
+            "Encrypt with 'cdk8s-gitops secrets encrypt' and stage the encrypted files."
+          );
+          return 1;
+        }
+        return 0;
+      }
+      const { errors, files } = checkSecrets(config);
+      if (errors.length > 0) {
+        console.error(errors.join("\n"));
+        return 1;
+      }
+      console.log(`Secrets OK: nothing in clear (${files} files)`);
+      return 0;
+    }
+    default:
+      console.error(USAGE);
+      return 1;
+  }
+}
+
+// The errors of a check (exit 1), else `ok`
+function report(errors: string[], ok: string): number {
+  if (errors.length > 0) {
+    console.error(errors.map((e) => `ERROR: ${e}`).join("\n"));
+    return 1;
+  }
+  console.log(ok);
+  return 0;
+}
+
+async function main(argv: string[]): Promise<number> {
+  const [command, ...args] = argv;
+  // before loadConfig: there is no project yet
+  if (command === "init") {
+    init(".", parseInitArgs(args, ".")).forEach((line) => console.log(line));
+    return 0;
+  }
+  const config = loadConfig();
+  switch (command) {
+    case "vendor":
+      await vendor(config, args.includes("--force"));
+      return 0;
+    case "update-imports":
+      updateImports(config);
+      return 0;
+    case "synth":
+      return safeSynth(config, ["npx", "cdk8s", "synth", ...args]);
+    case "check-synth": {
+      const changes = checkSynth(config);
+      if (changes.length > 0) {
+        console.error(changes.join("\n"));
+        console.error(`ERROR: ${config.distDir} is out of date: synth and commit the result.`);
+        return 1;
+      }
+      console.log(`${config.distDir} is up to date`);
+      return 0;
+    }
+    case "kubeconform":
+      return kubeconform(config);
+    case "check-images": {
+      const { images, errors } = await checkImages(config.distDir);
+      if (errors.length > 0) {
+        console.error(errors.map((e) => `ERROR: ${e}`).join("\n"));
+        console.error("Check the image name and version.");
+        return 1;
+      }
+      console.log(`Images OK: ${images.length} images exist in their registries`);
+      return 0;
+    }
+    case "check-vendor":
+      return report(checkVendor(config), "Vendor OK: what charts.yaml declares");
+    case "check-versions":
+      return report(checkVersions(config), "Versions OK");
+    case "ci": {
+      const skip = args.flatMap((a, i) => (args[i - 1] === "--skip" ? a.split(",") : []));
+      if (args.some((a, i) => a !== "--skip" && args[i - 1] !== "--skip")) {
+        console.error(USAGE);
+        return 1;
+      }
+      const { ok, message } = ciSummary(runCi(config, skip));
+      (ok ? console.log : console.error)(`\n${message}`);
+      return ok ? 0 : 1;
+    }
+    case "new": {
+      const chart = args.indexOf("--chart");
+      // the argument that is neither a flag nor the value of --chart
+      const name = args.find((a, i) => !a.startsWith("--") && (chart < 0 || i !== chart + 1));
+      if (name === undefined || (chart >= 0 && args[chart + 1] === undefined)) {
+        console.error(USAGE);
+        return 1;
+      }
+      newApp(config, {
+        name,
+        chart: chart >= 0 ? args[chart + 1] : undefined,
+        resource: args.includes("--resource")
+      });
+      return 0;
+    }
+    case "secrets":
+      return secrets(config, args);
+    default:
+      console.error(USAGE);
+      return command === undefined || command === "help" ? 0 : 1;
+  }
+}
+
+main(process.argv.slice(2)).then(
+  (code) => process.exit(code),
+  (err) => {
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  }
+);

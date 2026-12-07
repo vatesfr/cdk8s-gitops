@@ -1,0 +1,343 @@
+import { spawn } from "child_process";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import {
+  ChartsConfig,
+  formatChartsYaml,
+  GitRepository,
+  HelmChart,
+  loadChartsYaml,
+  UrlSource
+} from "./charts-yaml";
+import { ProjectConfig } from "./config";
+import { generateHelmValuesTypes } from "./helm-values-types";
+
+// Downloads what charts.yaml declares into the vendor directory (committed: the synth needs
+// no network, and a bump is a reviewable diff), and generates the module of their paths
+// (vendorConfigFile: one constant per source, e.g. CERT_MANAGER_CHART_DIR) and the types of
+// the values of the Helm charts. What is already vendored at the declared revision or URL is
+// not downloaded again (--force does).
+
+export interface VendoredSource {
+  // Name of the constant: <KEY><suffix>
+  key: string;
+  suffix?: string;
+  // Path of the vendored file or directory, relative to the project
+  path: string;
+}
+
+// "cert-manager" -> "CERT_MANAGER"
+export function toKey(name: string): string {
+  const key = name
+    .replace(/[^a-zA-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2");
+  return (key.startsWith("_") ? "" : key.toUpperCase()) || "ITEM";
+}
+
+// True when a file vendored from a URL must be (re)downloaded: when forced, when the file is
+// missing, or when its recorded source URL differs from the one now declared in charts.yaml
+// (a revision bump: the file name stays the same, the .source marker tells the change).
+export function needsDownload(
+  exists: boolean,
+  recordedUrl: string | undefined,
+  url: string,
+  force = false
+): boolean {
+  return force || !exists || recordedUrl !== url;
+}
+
+// The directories of the vendor directory, by kind of source
+export function vendorPaths(vendorDir: string) {
+  return {
+    helmChart: (chart: HelmChart) => {
+      const url = new URL(chart.repo);
+      return path.join(
+        vendorDir,
+        `${url.hostname}${url.pathname}`,
+        `${chart.name}@${chart.revision}`
+      );
+    },
+    gitRepository: (repo: GitRepository) => {
+      const url = new URL(repo.url);
+      return path.join(vendorDir, `${url.hostname}${url.pathname}@${repo.revision}`);
+    },
+    httpUrl: (rawUrl: string) => {
+      const url = new URL(rawUrl);
+      return path.join(vendorDir, url.hostname, url.pathname.replace(/^\//, ""));
+    },
+    capiComponent: (c: UrlSource) => path.join(vendorDir, "capi", `${c.name}.yaml`),
+    manifest: (m: UrlSource) => path.join(vendorDir, "manifests", `${m.name}.yaml`),
+    crdImport: (c: UrlSource) => path.join(vendorDir, "crds", `${c.name}.yaml`),
+    dashboard: (d: UrlSource) => path.join(vendorDir, "dashboards", `${d.name}.json`),
+    rules: (r: UrlSource) => path.join(vendorDir, "rules", `${r.name}.yaml`)
+  };
+}
+
+// The sources vendored from a URL, each kind in its own directory of the vendor directory
+export function urlSourceKinds(
+  cfg: ChartsConfig,
+  vendorDir: string
+): [string, readonly UrlSource[] | undefined, (s: UrlSource) => string][] {
+  const paths = vendorPaths(vendorDir);
+  return [
+    ["capiComponents", cfg.capiComponents, paths.capiComponent],
+    ["manifests", cfg.manifests, paths.manifest],
+    ["crdImports", cfg.crdImports, paths.crdImport],
+    ["dashboards", cfg.dashboards, paths.dashboard],
+    ["rules", cfg.rules, paths.rules]
+  ];
+}
+
+// The files of those directories that charts.yaml no longer declares (a source removed, or
+// a whole section): `vendor` deletes them, `check-vendor` reports them
+export function undeclaredUrlFiles(
+  cfg: ChartsConfig,
+  vendorDir: string
+): { kind: string; file: string }[] {
+  const undeclared: { kind: string; file: string }[] = [];
+  for (const [kind, sources, file] of urlSourceKinds(cfg, vendorDir)) {
+    const expected = new Set(
+      (sources ?? []).flatMap((s) => [path.basename(file(s)), `${path.basename(file(s))}.source`])
+    );
+    const dir = path.dirname(file({ name: "x", url: "" }));
+    for (const entry of fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []) {
+      if (!expected.has(entry)) {
+        undeclared.push({ kind, file: path.join(dir, entry) });
+      }
+    }
+  }
+  return undeclared;
+}
+
+// The constants of vendorConfigFile: one per vendored source a chart uses
+export function vendoredSources(cfg: ChartsConfig, vendorDir: string): VendoredSource[] {
+  const paths = vendorPaths(vendorDir);
+  const sources: VendoredSource[] = [];
+
+  for (const chart of cfg.helmCharts ?? []) {
+    sources.push({ key: toKey(chart.name), suffix: "_CHART_DIR", path: paths.helmChart(chart) });
+  }
+  for (const repo of cfg.gitRepositories ?? []) {
+    const base = paths.gitRepository(repo);
+    for (const p of repo.paths ?? []) {
+      sources.push({ key: toKey(p), path: path.join(base, path.basename(p)) });
+    }
+    for (const chartName of Object.values(repo.charts ?? {})) {
+      sources.push({
+        key: toKey(chartName),
+        suffix: "_CHART_DIR",
+        path: path.join(base, chartName)
+      });
+    }
+  }
+  for (const rawUrl of cfg.httpURLs ?? []) {
+    const pathname = new URL(rawUrl).pathname.replace(/^\//, "").replace(/\.[^.]+$/, "");
+    sources.push({ key: toKey(pathname), path: paths.httpUrl(rawUrl) });
+  }
+  for (const m of cfg.manifests ?? []) {
+    sources.push({ key: toKey(m.name), suffix: "_MANIFEST", path: paths.manifest(m) });
+  }
+  for (const d of cfg.dashboards ?? []) {
+    sources.push({ key: toKey(d.name), suffix: "_DASHBOARD", path: paths.dashboard(d) });
+  }
+  for (const r of cfg.rules ?? []) {
+    sources.push({ key: toKey(r.name), suffix: "_RULES", path: paths.rules(r) });
+  }
+
+  // the same name with another suffix is another constant (VMAGENT_DASHBOARD, VMAGENT_RULES)
+  const used = new Map<string, number>();
+  for (const s of sources) {
+    const name = `${s.key}${s.suffix ?? ""}`;
+    const n = used.get(name) ?? 0;
+    used.set(name, n + 1);
+    if (n > 0) {
+      s.key = `${s.key}_${n + 1}`;
+    }
+  }
+  return sources;
+}
+
+export function vendorConfigModule(sources: VendoredSource[]): string {
+  const lines = [
+    "// Generated by `cdk8s-gitops vendor` from charts.yaml. Do not edit.",
+    ...sources.map((s) => `export const ${s.key}${s.suffix ?? ""} = ${JSON.stringify(s.path)};`)
+  ];
+  return lines.join("\n") + "\n";
+}
+
+function execCmd(...args: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(args[0], args.slice(1), { stdio: ["ignore", "pipe", "pipe"] });
+    const chunks: Buffer[] = [];
+    proc.stdout?.on("data", (d) => chunks.push(d));
+    proc.stderr?.on("data", (d) => chunks.push(d));
+    proc.on("error", reject);
+    proc.on("close", (code) => {
+      const out = Buffer.concat(chunks).toString();
+      if (code !== 0) {
+        reject(new Error(out));
+      } else {
+        resolve(out);
+      }
+    });
+  });
+}
+
+async function vendorHelm(chart: HelmChart, dest: string, force: boolean): Promise<void> {
+  if (!force && fs.existsSync(dest)) {
+    console.log(`Skipping Helm ${dest}`);
+    return;
+  }
+  console.log(`Vendoring Helm ${dest}`);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-"));
+  try {
+    const cmd =
+      new URL(chart.repo).protocol === "oci:"
+        ? ["helm", "pull", `${chart.repo}/${chart.name}`]
+        : ["helm", "pull", chart.name, "--repo", chart.repo];
+    cmd.push("--version", chart.revision, "--untar", "--untardir", tmp);
+    await execCmd(...cmd);
+
+    fs.rmSync(dest, { recursive: true, force: true });
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.cpSync(path.join(tmp, chart.name), dest, { recursive: true });
+    console.log(`Done Helm ${dest}`);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+async function vendorGit(repo: GitRepository, dest: string, force: boolean): Promise<void> {
+  if (!force && fs.existsSync(dest)) {
+    console.log(`Skipping Git ${dest}`);
+    return;
+  }
+  console.log(`Vendoring Git ${dest}`);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-"));
+  try {
+    const git = ["git", "--git-dir", path.join(tmp, ".git"), "--work-tree", tmp];
+    await execCmd(
+      "git",
+      "clone",
+      repo.url,
+      "--branch",
+      repo.revision,
+      "--depth",
+      "1",
+      "--no-checkout",
+      "--filter=tree:0",
+      "--sparse",
+      tmp
+    );
+    const sparse = [...(repo.paths ?? []), ...Object.keys(repo.charts ?? {})];
+    await execCmd(...git, "sparse-checkout", "set", "--no-cone", ...sparse);
+    await execCmd(...git, "checkout");
+
+    fs.rmSync(dest, { recursive: true, force: true });
+    fs.mkdirSync(dest, { recursive: true });
+    for (const p of repo.paths ?? []) {
+      const src = path.join(tmp, p);
+      if (fs.existsSync(src)) {
+        fs.cpSync(src, path.join(dest, path.basename(p)), { recursive: true });
+      }
+    }
+    for (const [srcPath, chartName] of Object.entries(repo.charts ?? {})) {
+      const src = path.join(tmp, srcPath);
+      if (fs.existsSync(src)) {
+        fs.cpSync(src, path.join(dest, chartName), { recursive: true });
+      }
+    }
+    console.log(`Done Git ${dest}`);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+// A file downloaded from a URL to `dest`, the URL recorded in `dest`.source
+async function vendorUrl(source: UrlSource, dest: string, force: boolean): Promise<void> {
+  const sourceFile = `${dest}.source`;
+  let recorded: string | undefined;
+  try {
+    recorded = fs.readFileSync(sourceFile, "utf8").trim();
+  } catch {
+    recorded = undefined;
+  }
+  if (!needsDownload(fs.existsSync(dest), recorded, source.url, force)) {
+    console.log(`Skipping ${dest}`);
+    return;
+  }
+  console.log(`Vendoring ${source.url} -> ${dest}`);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  await execCmd("curl", "-L", "--fail", "--silent", "--show-error", source.url, "-o", dest);
+  fs.writeFileSync(sourceFile, source.url + "\n");
+}
+
+async function vendorHttp(rawUrl: string, dest: string, force: boolean): Promise<void> {
+  if (!force && fs.existsSync(dest)) {
+    console.log(`Skipping HTTP ${rawUrl}`);
+    return;
+  }
+  console.log(`Vendoring HTTP ${rawUrl}`);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  await execCmd("curl", "-L", "--fail", "--silent", "--show-error", rawUrl, "-o", dest);
+}
+
+// The other revisions of a vendored Helm chart (`<name>@<old revision>` next to the current
+// one): left behind by a revision bump in charts.yaml (e.g. a Renovate PR), they would stay
+// in git forever.
+function pruneOldHelmRevisions(chart: HelmChart, current: string): void {
+  const dir = path.dirname(current);
+  if (!fs.existsSync(dir)) {
+    return;
+  }
+  for (const entry of fs.readdirSync(dir)) {
+    if (entry.startsWith(`${chart.name}@`) && entry !== path.basename(current)) {
+      fs.rmSync(path.join(dir, entry), { recursive: true, force: true });
+      console.log(`Removed old revision ${path.join(dir, entry)}`);
+    }
+  }
+}
+
+export async function vendor(config: ProjectConfig, force = false): Promise<void> {
+  formatChartsYaml(config.chartsFile);
+  const cfg = loadChartsYaml(config.chartsFile);
+  const paths = vendorPaths(config.vendorDir);
+
+  const sources = vendoredSources(cfg, config.vendorDir);
+  fs.mkdirSync(path.dirname(config.vendorConfigFile), { recursive: true });
+  fs.writeFileSync(config.vendorConfigFile, vendorConfigModule(sources));
+  console.log(`${config.vendorConfigFile} updated (${sources.length} source(s))`);
+
+  await Promise.all([
+    ...(cfg.helmCharts ?? []).map((c) => vendorHelm(c, paths.helmChart(c), force)),
+    ...(cfg.gitRepositories ?? []).map((r) => vendorGit(r, paths.gitRepository(r), force)),
+    ...(cfg.httpURLs ?? []).map((u) => vendorHttp(u, paths.httpUrl(u), force)),
+    ...(cfg.capiComponents ?? []).map((c) => vendorUrl(c, paths.capiComponent(c), force)),
+    ...(cfg.manifests ?? []).map((m) => vendorUrl(m, paths.manifest(m), force)),
+    ...(cfg.crdImports ?? []).map((c) => vendorUrl(c, paths.crdImport(c), force)),
+    ...(cfg.dashboards ?? []).map((d) => vendorUrl(d, paths.dashboard(d), force)),
+    ...(cfg.rules ?? []).map((r) => vendorUrl(r, paths.rules(r), force))
+  ]);
+
+  for (const chart of cfg.helmCharts ?? []) {
+    pruneOldHelmRevisions(chart, paths.helmChart(chart));
+  }
+  // a source removed from charts.yaml, and the directory of a section removed with it
+  for (const { file } of undeclaredUrlFiles(cfg, config.vendorDir)) {
+    fs.rmSync(file, { recursive: true, force: true });
+    console.log(`Removed ${file} (not in ${config.chartsFile})`);
+  }
+  for (const [, , file] of urlSourceKinds(cfg, config.vendorDir)) {
+    const dir = path.dirname(file({ name: "x", url: "" }));
+    if (fs.existsSync(dir) && fs.readdirSync(dir).length === 0) {
+      fs.rmdirSync(dir);
+    }
+  }
+
+  await generateHelmValuesTypes(
+    sources.filter((s) => s.suffix === "_CHART_DIR").map((s) => s.path),
+    config.helmValuesTypesDir
+  );
+}

@@ -1,0 +1,106 @@
+# Changelog
+
+## 0.16.0
+
+- `cdk8s-gitops-automerge`: the CI merges a Renovate PR that deploys nothing once its checks passed (Gitea API): a PR of the bot, of its commits only, at the commit the CI checked, that changes neither the manifests nor the Secrets deployed, nor the encrypted secrets, `renovate.json`, `.gitea/`, `.github/`, `.sops.yaml`; else it prints why. A command of its own loading no package (it has a token that can merge). `--dispatch <workflow>`: once merged, Renovate run again, which rebases the other PRs, merged in turn. `init` writes its job in the CI with Renovate. `automerge`, `automergeRefusals`, `protectedPaths`, `GiteaApi`. From internal-it-kubernetes-2
+- `renovate-preset.json`: a PR behind its base branch is rebased (`rebaseWhen: behind-base-branch`), its output regenerated: the CI checks what the merge gives
+
+## 0.15.0
+
+- `ciliumPreflightMain(render)`: the pre-flight check of the Cilium upgrade guide on the cluster of the current kubectl context, before merging an upgrade PR (`mise cilium-preflight` of a project): the new images pulled on every node, the CiliumNetworkPolicies validated, the objects deleted whatever happens. Only the `cilium-pre-flight*` objects of the render are applied (`preflightObjects`), the render of the project with `CILIUM_PREFLIGHT_VALUES`. `runCiliumPreflight`, `KUBECTL`. From internal-it-kubernetes-2
+
+## 0.14.0
+
+- `cdk8s-gitops init`: the files of a minimal project at the root of a new repository, passing its CI once synthesized: `cdk8s/` (one environment, the namespaces app, the Flux Kustomizations of the cluster, `APPS` for `new`, the tests of the Pod Security levels), and each optional: mise (`--no-mise`), the CI and Renovate of Gitea Actions (`--no-gitea`, `--no-renovate`), sops (`--age-recipient`, `--no-sops`), the pre-commit hook (`--no-hooks`). Nothing overwritten. `init`, `initFiles`, `parseInitArgs`, `k8sApiVersion`
+- `init --cluster <name>` (once per cluster): several clusters in one repository, an environment each (`cdk8s-dist/<cluster>/`, `cdk8s-secrets/<cluster>/` and its rule in `.sops.yaml`, its Flux), an app on every cluster or on the ones of its `clusters`, its namespace on the ones of `NAMESPACE_CLUSTERS`; a test of the project checks that each cluster has the namespaces of its apps
+- `crdSourceDir` may list several environments (a project whose clusters have different apps): `update-imports` and `kubeconform` take the CRDs of each, a CRD of several once. `crdSourceDirs`
+- `new`: the Deployment of plain resources meets the Pod Security level `restricted` (the non-root nginx on 8080, `securityContext`): it broke the default level of a namespace
+- `secrets check --staged`: no git error printed without a `.sops.yaml` (a project without sops)
+- `secrets check`: a post-quantum age private key (`AGE-SECRET-KEY-PQ-1...`, `age-keygen -pq`) is found too, it went unnoticed. README, `init`: post-quantum keys for the recipients of `.sops.yaml`
+
+## 0.13.0
+
+- `podSecurityLabels(enforce, target)`: the Pod Security labels of a namespace, `target` reported (`warn`, `audit`) before being enforced. `podSecurityProblems(objects, { defaultLevel, exemptNamespaces })`: the pods of the manifests breaking the `baseline` or `restricted` level of their namespace (the strictest of its labels), for a test of the project; `readManifests(dir)`. README: moving a namespace to a stricter level (dry-run, warn, enforce)
+
+## 0.12.0
+
+- `renovate-preset.json`: a version is proposed once it is 3 days old (`minimumReleaseAge`), a compromised release being usually withdrawn within days; not delayed: `@vates/cdk8s-gitops` and the images of `git.vates.tech`, and what has no release date (`timestamp-optional`: the images and OCI charts outside Docker Hub, the dashboards pinned to a commit, held forever otherwise). `osvVulnerabilityAlerts`: a `[SECURITY]` PR right away for a vulnerable package. README: what to check before forcing a critical fix
+
+## 0.11.0
+
+- `fluxStateMetricsValues(resources)`: the values of the kube-state-metrics chart adding `gotk_resource_info` (`FLUX_STATE_METRIC`: the Ready condition, its reason and `spec.suspend` of each Flux resource), for the alerts of a deployment that fails. `FLUX_RESOURCES`: the kinds of Flux at the storage versions of their CRDs; `fluxResourceProblems(resources, crds)` checks them with the CRDs of a project. From internal-it-kubernetes-2
+
+## 0.10.0
+
+- `FluxKustomizations`: the root Kustomization and its GitRepository are never pruned (`kustomize.toolkit.fluxcd.io/prune: disabled`), and the root orphans its inventory when deleted (`deletionPolicy: Orphan`). A commit removing them made the root delete itself and every app; a `kubectl delete` of the root deleted every Kustomization and their resources (the GitOps meltdown of KubeCon: 39 clusters). The Kustomizations of the apps are unchanged. The synth of a project changes: these three lines of its root. README: the recovery procedure
+
+## 0.9.1
+
+- `vendor`: the files of a source removed from `charts.yaml` (`capiComponents`, `manifests`, `crdImports`, `dashboards`, `rules`) are deleted, and the directory of a section removed with it: they stayed, `check-vendor` failing until deleted by hand. `undeclaredUrlFiles`, `urlSourceKinds`
+- `update-imports`: the types of an import no longer in `cdk8s.yaml` (a CRD no longer rendered or vendored) are deleted from its import directory, which `cdk8s import` never does; `check-vendor` fails on the ones left. `staleImportFiles`
+
+## 0.9.0
+
+- `cdk8s-gitops ci [--skip <step>,...]`: the checks of the project, the steps of `ciSteps` in order (a command of cdk8s-gitops, or `{ name, run }`: a shell command of the project), every one even after a failure, then a summary. One list for the CI and `mise ci`; a group of the log per step in GitHub or Gitea Actions. `runCi`, `resolveCiSteps`, `ciSummary`, `CI_COMMANDS`
+- `renovate-preset.json`, published with the package: the Renovate configuration of a project (`extends: ["local>vates/cdk8s-gitops:renovate-preset#v<version>"]`): a custom manager per section of `charts.yaml` (each source read in its section only, with its `depType`), the versions of `src/versions.ts`, the output regenerated in the PR, commit scopes, kubectl patches only, the TypeScript tooling. The tag of the preset is bumped with the package, in the same PR
+- `check-versions`: the tag of the preset that `renovate.json` extends is the installed version, and the custom managers of the installed preset are checked with the ones of `renovate.json`. `presetReference`, `withPreset`, `RENOVATE_PRESET_FILE`
+
+## 0.8.0
+
+- `cdk8s-gitops new <name> [--resource] [--chart <chart>]`: the scaffold of an app (the `add-chart` of the repositories), its chart (a vendored Helm chart, else a Deployment and a Service), its namespace and its registrations. Configuration: `chartsDir`, `namespacesFile`, `appRegistrations` (several arrays: the apps and their Flux Kustomizations). Fixed from `add-chart`:
+  - the values of a chart whose name has a digit followed by a letter typed by a name that did not exist (`VictoriaMetricsK8sStackValues` for `VictoriaMetricsK8SStackValues`): `valuesTypeName`, also used by `vendor`
+  - the namespace not added when its key was in another object of the file (`SECRETS`)
+  - an app registered in one array only: never deployed where the Flux apps are listed apart
+  - an import inserted inside the last import when it spans several lines
+  - a failure leaving the project half changed: every change is computed before any file is written
+  - plain resources: the port of the image (80, not 8080), a pinned image, no Ingress (an Ingress or an HTTPRoute, as the cluster exposes its apps)
+- `cdk8s-gitops check-vendor`: fail if the vendor directory or `src/config-vendor.ts` is not what `charts.yaml` declares (a revision bumped without `vendor`, an old revision or an undeclared file left). `checkVendor`, `vendorConstants`
+- `cdk8s-gitops check-versions`: fail if a version of `src/versions.ts` is not read by a custom manager of `renovate.json`, or if the `kubectl` of `mise.toml` does not target the minor of `k8sApiVersion`. Configuration: `versionsFile`, `renovateFile`, `miseFile`. `checkVersions`, `untrackedVersions`, `miseKubectlVersion`
+- `forceJobs(scope)`: `kustomize.toolkit.fluxcd.io/force: enabled` (`FLUX_FORCE_ANNOTATION`) on every Job, recreated by Flux when it changes (immutable)
+
+## 0.7.0
+
+- `disablePrune(scope, kinds)`: `kustomize.toolkit.fluxcd.io/prune: disabled` on the objects of `kinds` (`ObjectKind`: API group and kind, any version), which Flux then never deletes, neither when they are removed from the code nor when their Kustomization is deleted: the databases, volumes and clusters of every app, whatever the `prune` of its Kustomization. `PRUNE_ANNOTATION`
+
+## 0.6.0
+
+- `cdk8s-gitops synth [args]`: `cdk8s synth`, and if it fails, `distDir` restored from git (`git checkout` and `git clean`, the ignored files left as they are). `cdk8s synth` empties its output before running the app: an app that failed left only the apps before it, and a commit of that (a post-upgrade task of Renovate goes on after a failure) deleted the manifests of all the others. `safeSynth`. In the `synth` script of the project: `npm run build && cdk8s-gitops synth`
+
+## 0.5.1
+
+- `DeepPartial`: the keys under an optional key are optional too. It stopped at an optional key (`{...} | undefined` is not an object), whose required subkeys (the keys with a default of `values.schema.json`) had to be set
+
+## 0.5.0
+
+- `cdk8s-gitops vendor`: the types of the Helm values of a chart without `values.schema.json` are inferred from its `values.yaml`, merged with the ones of its subcharts under their key (alias, else name). An object accepts the keys of its defaults only, an empty object, empty array or `null` anything, the items of an array the merged keys of its elements. `inferValuesSchema`, `chartDefaultValues`
+- `DeepPartial`: the values a chart sets, `Helm<DeepPartial<Values>>`
+
+## 0.4.0
+
+- `FluxKustomizations`: `existingSource`, the GitRepository of a repository bootstrapped by `flux bootstrap` (`flux-system`): only the Kustomizations of the apps are generated, no GitRepository nor root. `FluxKustomizationsProps` is a union: `name`, `url`, `ref`, `secretRef` and `fluxDir` go together
+
+## 0.3.0
+
+- `cdk8s-gitops secrets encrypt | decrypt | check [--staged]`: the Secrets as cdk8s code, encrypted with sops (the code file by file, the synthesized Secrets value by value, for every environment), and the checks that nothing is committed in clear (CI, pre-commit hook). Configuration: `secretsDir`, `encryptedSecretsDir`, `secretsDistDir`, `compiledSecretsDir`, `environmentsModule`
+- `SharedSecret`, `RegistryPullSecret`, `dockerConfigJson`
+- `FluxKustomizations`, `fluxApps`: the `GitRepository` and the `Kustomization`s of an environment, one per app directory (CRDs, namespaces and secrets first, `dependsOn`, `wait`)
+
+## 0.2.0
+
+- License: Apache-2.0
+- `kubeconform`: the custom resources are validated against the schemas of the CRDs of the project (synthesized `<app>-crds/`, vendored `capi/` and `crds/`), before the CRDs-catalog: the versions the cluster runs, and the CRDs the catalog does not have
+- `check-images`: private images, with the credentials of the Docker config (`dockerAuths`)
+- `check-images`: a registry sending several `WWW-Authenticate` challenges (Gitea: Bearer and Basic) failed with "Invalid URL": only the Bearer one is read
+
+## 0.1.0
+
+First version, extracted from the tooling of the internal-it-kubernetes repositories:
+
+- `Helm`, `Chart`, `CustomApp`, `applyChartNamespace`, `helmObject`, `splitCollidingFiles`, `moveCrds`, `loadHelmValues`, `toYamlString`
+- `cdk8s-gitops vendor`, `update-imports`, `check-synth`, `kubeconform`, `check-images`
+- the paths of a project in the `cdk8s-gitops` field of its package.json
+
+Changes from the original tooling:
+
+- Git sources: the `charts` paths are checked out too (only `paths` were)
+- HTTP sources: `curl --fail` (an error page was saved as the file)
