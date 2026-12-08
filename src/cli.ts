@@ -8,7 +8,7 @@ import { loadConfig, ProjectConfig } from "./config";
 import { updateImports } from "./imports";
 import { init, parseInitArgs } from "./init";
 import { newApp } from "./new-app";
-import { newSecret } from "./new-secret";
+import { newSecret, SecretType } from "./new-secret";
 import { checkSecrets, checkStagedSecrets, decryptSecrets, encryptSecrets } from "./secrets";
 import { vendor } from "./vendor";
 
@@ -42,9 +42,10 @@ const USAGE = `Usage: cdk8s-gitops <command>
   new <name> [--resource] [--chart <chart>]
                     scaffold an app: its chart (the vendored Helm chart <name> or <chart>,
                     else plain resources), its namespace, its registrations
-  secrets new <name>
+  secrets new [generic|docker-registry|tls] <name>
                     the secrets of an app to fill in: a copy of its example
-                    (src/secrets.example/<name>.ts), else a Secret written to both
+                    (src/secrets.example/<name>.ts), else a Secret of this type (generic by
+                    default) written to both
   secrets encrypt [--prune]
                     encrypt the code of the secrets and the Secrets it synthesizes, with
                     sops (the project built first); --prune deletes the encrypted files
@@ -60,12 +61,13 @@ function secrets(config: ProjectConfig, args: string[]): number {
   const [subcommand, ...flags] = args;
   switch (subcommand) {
     case "new": {
-      const [name, ...rest] = flags;
-      if (name === undefined || name.startsWith("--") || rest.length > 0) {
+      // [<type>] <name>, as `kubectl create secret <type> <name>`
+      const [type, name] = flags.length === 2 ? flags : [undefined, ...flags];
+      if (name === undefined || flags.length > 2 || flags.some((f) => f.startsWith("--"))) {
         console.error(USAGE);
         return 1;
       }
-      newSecret(config, name);
+      newSecret(config, name, type as SecretType | undefined);
       return 0;
     }
     case "encrypt":
