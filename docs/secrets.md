@@ -16,15 +16,7 @@ Secret, see [Flux](flux.md)). The commands below are the mise tasks of a project
 
 ## Workflow
 
-```
- src/secrets/<app>.ts ──mise sops──▶ secrets/<app>.ts.sops      (the code, for the people)
-   (in clear, local)      │
-                          └────────▶ cdk8s-secrets/<env>/<app>/ (the Secrets, for the clusters)
-                                          │ commit, merge
-                                          ▼
-                                     Flux decrypts and applies them
- src/secrets/<app>.ts ◀──mise unsops── secrets/<app>.ts.sops     (after a pull)
-```
+![The workflow of the secrets: mise secret-new writes src/secrets/<app>.ts, in clear on your workstation; mise sops encrypts it into secrets/<app>.ts.sops (the code, for the people) and cdk8s-secrets/<env>/<app>/ (the Secrets, for the clusters), committed; after the merge, Flux decrypts and applies them; mise unsops decrypts the code back after a pull](images/secrets-workflow.svg)
 
 Only the encrypted files are committed: a teammate gets the code back with `mise unsops`.
 
