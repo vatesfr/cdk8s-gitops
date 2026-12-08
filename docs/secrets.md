@@ -37,12 +37,19 @@ export default class DatabaseSecrets extends Chart {
 }
 ```
 
+`npx cdk8s-gitops secrets new <app>` (`mise secret-new <app>`) starts the file of an app:
+a copy of its example `src/secrets.example/<app>.ts` (fake values, committed) when there is
+one, else a `Secret` in the namespace of the app (its key in `NAMESPACES`), written to both.
+It writes nothing if the app already has secrets, in `src/secrets/` or encrypted
+(`secrets decrypt` first). Then set the values and encrypt.
+
 `SharedSecret` is the same Secret in several namespaces. `RegistryPullSecret` is an image pull
 Secret (`dockerConfigJson`).
 
 ## Commands
 
 ```bash
+npx cdk8s-gitops secrets new <app>                  # the file of an app, from its example
 npm run build && npx cdk8s-gitops secrets encrypt   # after a change of src/secrets/ (--prune: delete what was removed)
 npx cdk8s-gitops secrets decrypt                    # after a pull (--force: discard your local changes)
 npx cdk8s-gitops secrets check                      # in the CI: nothing in clear (no key needed)

@@ -128,7 +128,7 @@ export function addArrayEntry(source: string, name: string, entry: string): stri
 }
 
 // The module path of `file` imported from a file of `fromDir` ("./x", "../config")
-function modulePath(fromDir: string, file: string): string {
+export function modulePath(fromDir: string, file: string): string {
   const rel = path
     .relative(fromDir, file)
     .replace(/\.(ts|js)$/, "")
@@ -138,7 +138,7 @@ function modulePath(fromDir: string, file: string): string {
 }
 
 // The directory of the imports of `cdk8s import` (importDirectory of cdk8s.yaml)
-function importDirectory(config: ProjectConfig): string {
+export function importDirectory(config: ProjectConfig): string {
   const cdk8s = fs.existsSync(config.cdk8sFile)
     ? parse(fs.readFileSync(config.cdk8sFile, "utf8"))
     : undefined;
@@ -325,7 +325,15 @@ export function newAppChanges(
 
 // Writes the changes of newAppChanges, then formats them with the Prettier of the project
 export function newApp(config: ProjectConfig, options: NewAppOptions, format = true): void {
-  const { files, messages } = newAppChanges(config, options);
+  writeChanges(newAppChanges(config, options), format);
+}
+
+// Writes `files` (path -> content), prints `messages`, then formats the files with the
+// Prettier of the project
+export function writeChanges(
+  { files, messages }: { files: Map<string, string>; messages: string[] },
+  format: boolean
+): void {
   for (const [file, content] of files) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, content);

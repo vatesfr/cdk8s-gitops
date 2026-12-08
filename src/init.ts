@@ -400,7 +400,8 @@ ${
     ? `
 ## Secrets
 
-Written as cdk8s code in \`${PROJECT_DIR}/src/secrets/\` (gitignored, see \`src/secrets.example/\`),
+Written as cdk8s code in \`${PROJECT_DIR}/src/secrets/\` (gitignored, see \`src/secrets.example/\`;
+${o.mise ? "`mise secret-new <app>`" : "`npx cdk8s-gitops secrets new <app>`"} starts one),
 encrypted with sops for the recipients of \`.sops.yaml\`: \`mise sops\` (the code in
 \`${PROJECT_DIR}/secrets/\`, the Secrets in \`cdk8s-secrets/<cluster>/\`), \`mise unsops\` to get the code back.
 Each cluster decrypts its own Secrets only (its rule in \`.sops.yaml\`).
@@ -488,6 +489,11 @@ dir = "{{config_root}}/${PROJECT_DIR}"
             "sops",
             "Encrypt src/secrets/ into secrets/ and ../cdk8s-secrets/ (--prune deletes the encrypted files with no source)",
             "npm run build && npx cdk8s-gitops secrets encrypt"
+          ),
+          task(
+            "secret-new",
+            "The secrets of an app <name> to fill in, in src/secrets/: a copy of src/secrets.example/<name>.ts, else a Secret written to both",
+            "npx cdk8s-gitops secrets new"
           ),
           task(
             "unsops",

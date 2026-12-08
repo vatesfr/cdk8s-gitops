@@ -48,7 +48,7 @@ is not exported, open an issue. The types are in `lib/index.d.ts`.
 
 The commands are also exported as functions, for a script of the project: `vendor`,
 `updateImports`, `checkSynth`, `kubeconform`, `checkImages`, `checkVendor`, `checkVersions`,
-`runCi`, `newApp`, `init`, `encryptSecrets`, `decryptSecrets`, `checkSecrets`, and `automerge`
+`runCi`, `newApp`, `newSecret`, `init`, `encryptSecrets`, `decryptSecrets`, `checkSecrets`, and `automerge`
 with the APIs it uses (`forgeApi`, `GiteaApi`, `GitHubApi`). Also `generateHelmValuesTypes`
 (the types of the values of Helm charts), `distImages` (the images of the manifests), and
 `secretsLayout` with `checkFile` (the secrets check of one file).

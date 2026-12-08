@@ -1,0 +1,109 @@
+import * as fs from "fs";
+import * as path from "path";
+import { ProjectConfig } from "./config";
+import { addObjectEntry, importDirectory, modulePath, newAppNames, writeChanges } from "./new-app";
+
+// `cdk8s-gitops secrets new <name>`: the file of the secrets of an app in secretsDir, to fill
+// in, then encrypt. Its example (<secretsDir>.example/<name>.ts, fake values, committed) when
+// there is one, else a Secret written to both: the example, and the copy to fill in. Nothing
+// written if the app already has secrets, in clear or encrypted.
+
+const KEBAB = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
+export interface SecretTemplate {
+  readonly name: string;
+  readonly className: string;
+  // the module of the k8s imports, from the file
+  readonly k8s: string;
+  // the module of NAMESPACES and the key of the app there, when it has one
+  readonly namespace?: { readonly module: string; readonly key: string };
+}
+
+export function secretSource(t: SecretTemplate): string {
+  const namespace = t.namespace
+    ? `NAMESPACES.${t.namespace.key}`
+    : // a Secret in a missing namespace blocks the reconciliation of the whole Kustomization
+      `"default"`;
+  return `// The Secrets of ${t.name}: an app of cdk8s-secrets/<env>/, synthesized for every environment
+// (its third argument). The example (src/secrets.example/, fake values) is committed; its copy
+// in src/secrets/ (gitignored) has the real values, encrypted by \`secrets encrypt\` (mise sops).
+import { Construct } from "constructs";
+import { Chart } from "@vates/cdk8s-gitops";
+${t.namespace ? `import { NAMESPACES } from "${t.namespace.module}";\n` : ""}import * as k8s from "${t.k8s}";
+
+export default class ${t.className} extends Chart {
+  constructor(scope: Construct, id: string) {
+    super(scope, id);
+
+    new k8s.KubeSecret(this, "${t.name}", {${t.namespace ? "" : "\n      // default: the namespace of the app instead"}
+      metadata: { name: "${t.name}", namespace: ${namespace} },
+      stringData: { password: "change-me" }
+    });
+  }
+}
+`;
+}
+
+// The key of the app `name` in the NAMESPACES object of namespacesFile, if it has one
+function namespaceKey(config: ProjectConfig, name: string): string | undefined {
+  const key = newAppNames(name).namespaceKey;
+  try {
+    const source = fs.readFileSync(config.namespacesFile, "utf8");
+    return addObjectEntry(source, "NAMESPACES", key, name) === undefined ? key : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// The files `secrets new` writes (path -> content), and what it prints. Throws, before anything
+// is written, if the app already has secrets.
+export function newSecretChanges(
+  config: ProjectConfig,
+  name: string
+): { files: Map<string, string>; messages: string[] } {
+  if (!KEBAB.test(name)) {
+    throw new Error(`invalid name "${name}": kebab-case, e.g. external-secrets`);
+  }
+  const plainFile = path.join(config.secretsDir, `${name}.ts`);
+  const encryptedFile = path.join(config.encryptedSecretsDir, `${name}.ts.sops`);
+  const exampleDir = `${config.secretsDir}.example`;
+  const exampleFile = path.join(exampleDir, `${name}.ts`);
+  if (fs.existsSync(plainFile)) {
+    throw new Error(`${plainFile} already exists`);
+  }
+  // encrypting the new file would replace the secrets of the others
+  if (fs.existsSync(encryptedFile)) {
+    throw new Error(`${encryptedFile} exists: decrypt it ('cdk8s-gitops secrets decrypt')`);
+  }
+
+  const files = new Map<string, string>();
+  const messages: string[] = [];
+  if (fs.existsSync(exampleFile)) {
+    files.set(plainFile, fs.readFileSync(exampleFile, "utf8"));
+    messages.push(`Created ${plainFile}, from ${exampleFile}`);
+  } else {
+    const key = namespaceKey(config, name);
+    // the example and the secrets: the same depth, the same module paths
+    const source = secretSource({
+      name,
+      className: `${newAppNames(name).className}Secrets`,
+      k8s: modulePath(config.secretsDir, path.join(importDirectory(config), "k8s")),
+      namespace:
+        key === undefined
+          ? undefined
+          : { module: modulePath(config.secretsDir, config.namespacesFile), key }
+    });
+    files.set(exampleFile, source);
+    files.set(plainFile, source);
+    messages.push(`Created ${exampleFile} (commit it) and ${plainFile}`);
+  }
+  messages.push(
+    `Set the values in ${plainFile}, then encrypt: npm run build && cdk8s-gitops secrets encrypt`
+  );
+  return { files, messages };
+}
+
+// Writes the changes of newSecretChanges, then formats them with the Prettier of the project
+export function newSecret(config: ProjectConfig, name: string, format = true): void {
+  writeChanges(newSecretChanges(config, name), format);
+}
