@@ -98,6 +98,9 @@ run `mise regenerate`), run `mise synth`, and open a pull request. The diff of `
 what will change in the cluster. See [Project setup](project.md) and
 [Commands and checks](commands.md).
 
+Its passwords and tokens: `mise secret-new <app>`, set the values, `mise sops`, commit the
+encrypted files (see the [workflow of the secrets](secrets.md#workflow)).
+
 ## init
 
 `cdk8s-gitops init` runs at the root of a new repository. Its `origin` is the repository that

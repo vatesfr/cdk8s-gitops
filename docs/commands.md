@@ -11,7 +11,7 @@ The commands run in the directory of the cdk8s project (`cdk8s/`), as `npx cdk8s
 | `update-imports` | Writes the imports of `cdk8s.yaml`: the Kubernetes API at `k8sApiVersion`, the CRDs the project synthesizes, the vendored CRDs. Then run `cdk8s import`. It deletes the types of an import that no longer exists, which `cdk8s import` never does |
 | `synth [args]` | Runs `cdk8s synth`. If it fails, the manifests are restored from git: `cdk8s synth` empties the output directory first, and a failing app would otherwise leave a partial output to commit |
 | `new <name>` | Scaffolds an app (see [below](#new)) |
-| `secrets` | Encrypts, decrypts and checks the secrets (see [Secrets](secrets.md)) |
+| `secrets` | `new` starts the secrets of an app, `encrypt` and `decrypt` them, `check` (see [Secrets](secrets.md#commands), and its [workflow](secrets.md#workflow)) |
 
 ## Checks
 

@@ -11,7 +11,47 @@ cdk8s-secrets/<env>/<app>/          the Secrets it synthesizes, values encrypted
 ```
 
 The GitOps engine decrypts the Secrets with the age key of the cluster (Flux: the `sops-age`
-Secret, see [Flux](flux.md)).
+Secret, see [Flux](flux.md)). The commands below are the mise tasks of a project made by
+`init`; without mise, see [Commands](#commands).
+
+## Workflow
+
+```
+ src/secrets/<app>.ts ──mise sops──▶ secrets/<app>.ts.sops      (the code, for the people)
+   (in clear, local)      │
+                          └────────▶ cdk8s-secrets/<env>/<app>/ (the Secrets, for the clusters)
+                                          │ commit, merge
+                                          ▼
+                                     Flux decrypts and applies them
+ src/secrets/<app>.ts ◀──mise unsops── secrets/<app>.ts.sops     (after a pull)
+```
+
+Only the encrypted files are committed: a teammate gets the code back with `mise unsops`.
+
+**Add the secrets of an app**
+
+1. `mise secret-new [<type>] <app>`: `src/secrets/<app>.ts`, to fill in (see
+   [Writing a secret](#writing-a-secret)).
+2. Set the real values in it.
+3. `mise sops`: the code encrypted in `secrets/`, the Secrets in `cdk8s-secrets/<env>/<app>/`.
+4. Commit the encrypted files, and the example if a new one was written
+   (`src/secrets.example/<app>.ts`); never `src/secrets/`, the pre-commit hook refuses it.
+5. If an app reads the Secret, its Kustomization depends on `secrets` (`dependsOn` in `APPS`).
+
+**Change a secret**
+
+1. `mise unsops`: the code of every secret in `src/secrets/`, as on `main`. It refuses to
+   overwrite a file changed locally and not encrypted yet (`--force` discards the change).
+2. Change the values (a password rotated, a new key).
+3. `mise sops`: only what changed is encrypted again, so the diff is the Secrets changed.
+4. Commit. Flux applies them; a pod reading the Secret as environment variables must be
+   restarted to see the new values (a mounted Secret is updated by the kubelet, except with `subPath`).
+
+**Remove the secrets of an app**: delete `src/secrets/<app>.ts`, then `mise sops --prune`,
+which deletes its encrypted files. Without `--prune`, `mise sops` refuses: an encrypted file
+with no source is usually a secret not decrypted yet.
+
+**After a pull**: `mise unsops`, so that the next `mise sops` does not work on an old copy.
 
 ## Writing a secret
 
@@ -52,6 +92,29 @@ It writes nothing if the app already has secrets, in `src/secrets/` or encrypted
 `SharedSecret` is the same Secret in several namespaces. `RegistryPullSecret` is an image pull
 Secret (`dockerConfigJson`).
 
+## Reading a secret
+
+Reading needs an age private key among the recipients of the file (see
+[Recipients](#recipients)). The values then print in clear: never paste them in an issue, a
+chat or a log.
+
+- **The code**: `mise unsops`, then read `src/secrets/<app>.ts`.
+- **A Secret as it is deployed**, its values decrypted:
+
+  ```bash
+  sops -d cdk8s-secrets/prod/<app>/Secret.<name>.k8s.yaml   # from the root of the repository
+  ```
+
+  Its metadata (name, namespace, keys) is readable without a key: only the values are encrypted.
+- **In the cluster**, a value (a Secret holds it in base64):
+
+  ```bash
+  kubectl get secret <name> -n <namespace> -o jsonpath='{.data.<key>}' | base64 -d
+  ```
+
+  A difference with the file is a change not deployed yet (`flux get kustomizations secrets`),
+  or a Secret changed by hand: Flux overwrites it at its next reconciliation.
+
 ## Commands
 
 ```bash
@@ -88,6 +151,11 @@ creation_rules:
 
 Use post-quantum keys (`age-keygen -pq`, see [Getting started](getting-started.md#2-create-your-age-key)).
 After a change of the recipients, `secrets encrypt` re-encrypts every file.
+
+**Add a person** (or a cluster): someone who can already decrypt adds the public key to the
+rules of `.sops.yaml`, then `mise unsops && mise sops` and commits. **Remove one**: the same.
+The files are then encrypted for the others only, but the person removed still has the old
+versions in the git history: change the values they knew.
 
 ## Checks
 

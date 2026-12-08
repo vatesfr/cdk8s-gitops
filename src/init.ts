@@ -406,6 +406,7 @@ encrypted with sops for the recipients of \`.sops.yaml\`: \`mise sops\` (the cod
 \`${PROJECT_DIR}/secrets/\`, the Secrets in \`cdk8s-secrets/<cluster>/\`), \`mise unsops\` to get the code back.
 Each cluster decrypts its own Secrets only (its rule in \`.sops.yaml\`).
 Never commit a secret in clear${o.hooks ? ": the pre-commit hook refuses it" : ""}.
+Adding, changing, reading a secret: [Secrets](${PACKAGE_REPOSITORY_URL}/blob/main/docs/secrets.md).
 `
     : ""
 }
