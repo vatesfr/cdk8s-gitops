@@ -3,20 +3,53 @@ import * as path from "path";
 import { ProjectConfig } from "./config";
 import { addObjectEntry, importDirectory, modulePath, newAppNames, writeChanges } from "./new-app";
 
-// `cdk8s-gitops secrets new <name>`: the file of the secrets of an app in secretsDir, to fill
-// in, then encrypt. Its example (<secretsDir>.example/<name>.ts, fake values, committed) when
-// there is one, else a Secret written to both: the example, and the copy to fill in. Nothing
-// written if the app already has secrets, in clear or encrypted.
+// `cdk8s-gitops secrets new [<type>] <name>`: the file of the secrets of an app in secretsDir,
+// to fill in, then encrypt. Its example (<secretsDir>.example/<name>.ts, fake values, committed)
+// when there is one, else a Secret of `type` (the ones of `kubectl create secret`) written to
+// both: the example, and the copy to fill in. Nothing written if the app already has secrets, in
+// clear or encrypted.
 
 const KEBAB = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
+// The types of `kubectl create secret`: values (Opaque), image pull credentials
+// (kubernetes.io/dockerconfigjson), a certificate and its key (kubernetes.io/tls)
+export const SECRET_TYPES = ["generic", "docker-registry", "tls"] as const;
+export type SecretType = (typeof SECRET_TYPES)[number];
 
 export interface SecretTemplate {
   readonly name: string;
   readonly className: string;
+  readonly type: SecretType;
   // the module of the k8s imports, from the file
   readonly k8s: string;
   // the module of NAMESPACES and the key of the app there, when it has one
   readonly namespace?: { readonly module: string; readonly key: string };
+}
+
+// The construct of each type, `namespace` its namespace expression
+function secretConstruct(t: SecretTemplate, namespace: string): string {
+  switch (t.type) {
+    case "generic":
+      return `new k8s.KubeSecret(this, "${t.name}", {
+      metadata: { name: "${t.name}", namespace: ${namespace} },
+      stringData: { password: "change-me" }
+    });`;
+    case "docker-registry":
+      return `// imagePullSecrets: [{ name: "${t.name}" }] in the pods (or their ServiceAccount)
+    new RegistryPullSecret(this, "${t.name}", {
+      name: "${t.name}",
+      namespaces: [${namespace}],
+      // read-only access is enough to pull
+      credentials: [{ registry: "registry.example.com", username: "change-me", password: "change-me" }]
+    });`;
+    case "tls":
+      return `new k8s.KubeSecret(this, "${t.name}", {
+      metadata: { name: "${t.name}", namespace: ${namespace} },
+      type: "kubernetes.io/tls",
+      // PEM: the certificate followed by its intermediates, and its private key
+      stringData: { "tls.crt": "change-me", "tls.key": "change-me" }
+    });`;
+  }
 }
 
 export function secretSource(t: SecretTemplate): string {
@@ -24,21 +57,18 @@ export function secretSource(t: SecretTemplate): string {
     ? `NAMESPACES.${t.namespace.key}`
     : // a Secret in a missing namespace blocks the reconciliation of the whole Kustomization
       `"default"`;
+  const lib = t.type === "docker-registry" ? "Chart, RegistryPullSecret" : "Chart";
   return `// The Secrets of ${t.name}: an app of cdk8s-secrets/<env>/, synthesized for every environment
 // (its third argument). The example (src/secrets.example/, fake values) is committed; its copy
 // in src/secrets/ (gitignored) has the real values, encrypted by \`secrets encrypt\` (mise sops).
 import { Construct } from "constructs";
-import { Chart } from "@vates/cdk8s-gitops";
-${t.namespace ? `import { NAMESPACES } from "${t.namespace.module}";\n` : ""}import * as k8s from "${t.k8s}";
-
+import { ${lib} } from "@vates/cdk8s-gitops";
+${t.namespace ? `import { NAMESPACES } from "${t.namespace.module}";\n` : ""}${t.type === "docker-registry" ? "" : `import * as k8s from "${t.k8s}";\n`}
 export default class ${t.className} extends Chart {
   constructor(scope: Construct, id: string) {
     super(scope, id);
-
-    new k8s.KubeSecret(this, "${t.name}", {${t.namespace ? "" : "\n      // default: the namespace of the app instead"}
-      metadata: { name: "${t.name}", namespace: ${namespace} },
-      stringData: { password: "change-me" }
-    });
+${t.namespace ? "" : "\n    // default: the namespace of the app instead"}
+    ${secretConstruct(t, namespace)}
   }
 }
 `;
@@ -57,12 +87,17 @@ function namespaceKey(config: ProjectConfig, name: string): string | undefined {
 
 // The files `secrets new` writes (path -> content), and what it prints. Throws, before anything
 // is written, if the app already has secrets.
+// `type`: generic if not given; not with an example (its type is the one of the example).
 export function newSecretChanges(
   config: ProjectConfig,
-  name: string
+  name: string,
+  type?: SecretType
 ): { files: Map<string, string>; messages: string[] } {
   if (!KEBAB.test(name)) {
     throw new Error(`invalid name "${name}": kebab-case, e.g. external-secrets`);
+  }
+  if (type !== undefined && !SECRET_TYPES.includes(type)) {
+    throw new Error(`invalid type "${type}": ${SECRET_TYPES.join(", ")}`);
   }
   const plainFile = path.join(config.secretsDir, `${name}.ts`);
   const encryptedFile = path.join(config.encryptedSecretsDir, `${name}.ts.sops`);
@@ -79,6 +114,9 @@ export function newSecretChanges(
   const files = new Map<string, string>();
   const messages: string[] = [];
   if (fs.existsSync(exampleFile)) {
+    if (type !== undefined) {
+      throw new Error(`${exampleFile} exists: its copy, without a type`);
+    }
     files.set(plainFile, fs.readFileSync(exampleFile, "utf8"));
     messages.push(`Created ${plainFile}, from ${exampleFile}`);
   } else {
@@ -87,6 +125,7 @@ export function newSecretChanges(
     const source = secretSource({
       name,
       className: `${newAppNames(name).className}Secrets`,
+      type: type ?? "generic",
       k8s: modulePath(config.secretsDir, path.join(importDirectory(config), "k8s")),
       namespace:
         key === undefined
@@ -95,7 +134,7 @@ export function newSecretChanges(
     });
     files.set(exampleFile, source);
     files.set(plainFile, source);
-    messages.push(`Created ${exampleFile} (commit it) and ${plainFile}`);
+    messages.push(`Created ${exampleFile} (commit it) and ${plainFile}: ${type ?? "generic"}`);
   }
   messages.push(
     `Set the values in ${plainFile}, then encrypt: npm run build && cdk8s-gitops secrets encrypt`
@@ -104,6 +143,11 @@ export function newSecretChanges(
 }
 
 // Writes the changes of newSecretChanges, then formats them with the Prettier of the project
-export function newSecret(config: ProjectConfig, name: string, format = true): void {
-  writeChanges(newSecretChanges(config, name), format);
+export function newSecret(
+  config: ProjectConfig,
+  name: string,
+  type?: SecretType,
+  format = true
+): void {
+  writeChanges(newSecretChanges(config, name, type), format);
 }

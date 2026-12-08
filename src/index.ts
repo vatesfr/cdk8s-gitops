@@ -86,7 +86,7 @@ export { checkVendor } from "./check-vendor";
 export { checkVersions } from "./check-versions";
 export { CI_COMMANDS, CiResult, ciSummary, runCi } from "./ci";
 export { newApp, NewAppOptions } from "./new-app";
-export { newSecret } from "./new-secret";
+export { newSecret, SECRET_TYPES, SecretType } from "./new-secret";
 export { init, InitOptions } from "./init";
 export { checkSecrets, checkStagedSecrets, decryptSecrets, encryptSecrets } from "./secrets";
 export {

@@ -59,7 +59,7 @@ git commit -qm "feat(podinfo): the app"
 step "Secrets, encrypted with sops"
 # the copy of an example, and a new one in the namespace of an app (compiled by mise sops)
 mise secret-new canary
-mise secret-new podinfo
+mise secret-new docker-registry podinfo
 mise sops
 git add -A
 mise ci

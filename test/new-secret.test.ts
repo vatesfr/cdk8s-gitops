@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { DEFAULT_CONFIG } from "../src/config";
-import { newSecret, newSecretChanges } from "../src/new-secret";
+import { newSecret, newSecretChanges, SecretType } from "../src/new-secret";
 
 describe("secrets new", () => {
   const config = DEFAULT_CONFIG;
@@ -47,8 +47,36 @@ describe("secrets new", () => {
   test("an app without namespace: default, to change", () => {
     const source = newSecretChanges(config, "canary").files.get("src/secrets/canary.ts");
     expect(source).not.toContain("NAMESPACES");
-    expect(source).toContain(
-      '// default: the namespace of the app instead\n      metadata: { name: "canary", namespace: "default" }'
+    expect(source).toContain("// default: the namespace of the app instead\n");
+    expect(source).toContain('metadata: { name: "canary", namespace: "default" }');
+  });
+
+  // the types of kubectl create secret
+  test("docker-registry: a RegistryPullSecret, without the k8s imports", () => {
+    const source = newSecretChanges(config, "cert-manager", "docker-registry").files.get(
+      "src/secrets/cert-manager.ts"
+    );
+    expect(source).toContain('import { Chart, RegistryPullSecret } from "@vates/cdk8s-gitops";');
+    expect(source).not.toContain("imports/k8s");
+    expect(source).toContain("namespaces: [NAMESPACES.certManager]");
+    expect(source).toContain('registry: "registry.example.com"');
+  });
+
+  test("tls: a kubernetes.io/tls Secret", () => {
+    const source = newSecretChanges(config, "cert-manager", "tls").files.get(
+      "src/secrets/cert-manager.ts"
+    );
+    expect(source).toContain('type: "kubernetes.io/tls"');
+    expect(source).toContain('stringData: { "tls.crt": "change-me", "tls.key": "change-me" }');
+  });
+
+  test("a type: unknown, or with an example, refused", () => {
+    expect(() => newSecretChanges(config, "grafana", "opaque" as SecretType)).toThrow(
+      'invalid type "opaque": generic, docker-registry, tls'
+    );
+    write("src/secrets.example/grafana.ts", "// fake values\n");
+    expect(() => newSecretChanges(config, "grafana", "tls")).toThrow(
+      "src/secrets.example/grafana.ts exists: its copy, without a type"
     );
   });
 
@@ -58,7 +86,7 @@ describe("secrets new", () => {
       "src/secrets/grafana.ts already exists"
     );
     write("secrets/loki.ts.sops", "encrypted");
-    expect(() => newSecret(config, "loki", false)).toThrow(
+    expect(() => newSecret(config, "loki", undefined, false)).toThrow(
       "secrets/loki.ts.sops exists: decrypt it"
     );
     expect(fs.existsSync("src/secrets/loki.ts")).toBe(false);
@@ -66,7 +94,7 @@ describe("secrets new", () => {
   });
 
   test("written", () => {
-    newSecret(config, "grafana", false);
+    newSecret(config, "grafana", undefined, false);
     expect(fs.readFileSync("src/secrets/grafana.ts", "utf8")).toBe(
       fs.readFileSync("src/secrets.example/grafana.ts", "utf8")
     );
