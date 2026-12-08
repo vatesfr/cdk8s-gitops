@@ -1,6 +1,6 @@
 {
   "name": "@vates/cdk8s-gitops",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "description": "GitOps with cdk8s: vendored Helm charts and manifests, typed imports, synthesized manifests committed and checked",
   "keywords": [
     "cdk8s",
