@@ -56,12 +56,14 @@ git add -A
 mise ci
 git commit -qm "feat(podinfo): the app"
 
-step "A secret, encrypted with sops"
-cp -r cdk8s/src/secrets.example/. cdk8s/src/secrets/
+step "Secrets, encrypted with sops"
+# the copy of an example, and a new one in the namespace of an app (compiled by mise sops)
+mise secret-new canary
+mise secret-new podinfo
 mise sops
 git add -A
 mise ci
-git commit -qm "feat(secrets): the canary"
+git commit -qm "feat(secrets): the canary and podinfo"
 
 step "A second synth changes nothing"
 mise synth

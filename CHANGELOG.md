@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `secrets new <app>` (the `mise secret-new` task of `init`): the file of the secrets of an app in `src/secrets/`, a copy of its example `src/secrets.example/<app>.ts`, else a `Secret` in the namespace of the app written to both. Nothing written if the app already has secrets, in clear or encrypted. Copying a file by hand from another project kept its names, which did not compile. `newSecret`
+- The end-to-end test creates its secrets with `mise secret-new`
+
 ## 0.18.0
 
 - The public API is what `src/index.ts` exports, listed in the API reference of `docs/README.md`: the helpers of the commands are no longer exported (`toKey`, `vendorPaths`, `kubeconformArgs`, `resourceFileName`, `moveCrds`, `parseInitArgs`...), and `package.json` `exports` forbids importing a module of `lib/` (`@vates/cdk8s-gitops/lib/vendor`): `@vates/cdk8s-gitops`, `@vates/cdk8s-gitops/renovate-preset.json` and `@vates/cdk8s-gitops/package.json` only. `loadHelmValues` (unused, `values/<name>.yaml`) is removed
