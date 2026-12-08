@@ -4,6 +4,7 @@
 
 - `secrets new [<type>] <app>` (the `mise secret-new` task of `init`): the file of the secrets of an app in `src/secrets/`, a copy of its example `src/secrets.example/<app>.ts`, else a Secret in the namespace of the app written to both, of a type of `kubectl create secret`: `generic` (the default), `docker-registry` (`RegistryPullSecret`), `tls`. Nothing written if the app already has secrets, in clear or encrypted. Copying a file by hand from another project kept its names, which did not compile. `newSecret`, `SECRET_TYPES`, `SecretType`
 - The end-to-end test creates its secrets with `mise secret-new`
+- `docs/secrets.md`: the workflow (add, change, remove the secrets of an app, after a pull), reading a secret (the code, a deployed manifest, the cluster), adding or removing a recipient. Linked from the Getting started, the commands, and the `README.md` that `init` writes
 
 ## 0.18.0
 
