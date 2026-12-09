@@ -26,8 +26,10 @@ Only the encrypted files are committed: a teammate gets the code back with `mise
    [Writing a secret](#writing-a-secret)).
 2. Set the real values in it.
 3. `mise sops`: the code encrypted in `secrets/`, the Secrets in `cdk8s-secrets/<env>/<app>/`.
-4. Commit the encrypted files, and the example if a new one was written
-   (`src/secrets.example/<app>.ts`); never `src/secrets/`, the pre-commit hook refuses it.
+4. Commit the encrypted files, both `secrets/<app>.ts.sops` and `cdk8s-secrets/`, and the
+   example if a new one was written (`src/secrets.example/<app>.ts`); never `src/secrets/`.
+   The pre-commit hook refuses both: a file of `src/secrets/`, and the code without its
+   Secrets (the cluster would never get them).
 5. If an app reads the Secret, its Kustomization depends on `secrets` (`dependsOn` in `APPS`).
 
 **Change a secret**
@@ -114,7 +116,7 @@ npx cdk8s-gitops secrets new [<type>] <app>         # the file of an app, from i
 npm run build && npx cdk8s-gitops secrets encrypt   # after a change of src/secrets/ (--prune: delete what was removed)
 npx cdk8s-gitops secrets decrypt                    # after a pull (--force: discard your local changes)
 npx cdk8s-gitops secrets check                      # in the CI: nothing in clear (no key needed)
-npx cdk8s-gitops secrets check --staged             # in the pre-commit hook: the same, on the staged files
+npx cdk8s-gitops secrets check --staged             # in the pre-commit hook: the same, on the staged files, and none left out
 ```
 
 `encrypt` re-encrypts only what changed. sops is not deterministic, so this keeps the diffs
@@ -164,7 +166,11 @@ versions in the git history: change the values they knew.
 - a `.sops.yaml` that sops cannot load.
 
 The pre-commit hook runs it on the staged files, for example in `.githooks/pre-commit`
-(enabled by `git config core.hooksPath .githooks`):
+(enabled by `git config core.hooksPath .githooks`). When the commit has an encrypted file, it
+also fails on an encrypted file `encrypt` wrote and left out of the commit (untracked, changed
+or deleted, not staged): the code of an app committed without its Secrets passes the CI, but
+its Secrets are never deployed. The CI cannot see it: without a key, it cannot tell the code
+of an app from a helper.
 
 ```bash
 #!/usr/bin/env bash

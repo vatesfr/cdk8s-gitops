@@ -5,7 +5,13 @@ import * as path from "path";
 import { isDeepStrictEqual } from "util";
 import { parse } from "yaml";
 import { ProjectConfig } from "./config";
-import { checkFile, checkRecipients, secretsLayout, validateSopsConfig } from "./secrets-check";
+import {
+  checkFile,
+  checkRecipients,
+  SecretsLayout,
+  secretsLayout,
+  validateSopsConfig
+} from "./secrets-check";
 import { CustomApp } from "./wrapper";
 
 // Secrets are written as cdk8s code in secretsDir (gitignored), never committed in clear.
@@ -15,7 +21,8 @@ import { CustomApp } from "./wrapper";
 //                     (Flux decrypts them when applying).
 // - `secrets decrypt` decrypts encryptedSecretsDir/**/*.sops back into secretsDir.
 // - `secrets check`   fails if a tracked file has a secret in clear (CI); `--staged`: the
-//                     staged files (pre-commit hook).
+//                     staged files, and an encrypted file left out of a commit of the others
+//                     (pre-commit hook).
 // Encryption rules (age recipients, encrypted keys) are in the .sops.yaml of the repository
 // root.
 
@@ -131,8 +138,40 @@ export function checkStagedSecrets(config: ProjectConfig): string[] {
   }
 
   errors.push(
-    ...staged.flatMap((f) => checkFile(layout, f, git("show", `:${f}`).toString(), sopsConfig))
+    ...staged.flatMap((f) => checkFile(layout, f, git("show", `:${f}`).toString(), sopsConfig)),
+    ...unstagedEncryptedFiles(git, layout)
   );
+  return errors;
+}
+
+// `secrets encrypt` writes the code and the Secrets of the clusters together: a commit of some
+// of the encrypted files must have the others, or the code says a Secret exists that no cluster
+// gets (e.g. a <app>.ts.sops committed without its cdk8s-secrets/<env>/<app>/: the Secret is
+// never deployed). Only when the commit has an encrypted file: other commits are not concerned.
+function unstagedEncryptedFiles(
+  git: (...args: string[]) => Buffer,
+  layout: SecretsLayout
+): string[] {
+  const dirs = [layout.encryptedSources, layout.encryptedManifests].map((d) => d || ".");
+  if (lines(git("diff", "--cached", "--name-only", "-z", "--", ...dirs)).length === 0) {
+    return [];
+  }
+  // "XY <path>" (a rename or copy: then its old path); Y, the working tree against the index
+  const entries = lines(git("status", "--porcelain", "-z", "--untracked-files=all", "--", ...dirs));
+  const errors: string[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    const [x, y, file] = [entries[i][0], entries[i][1], entries[i].slice(3)];
+    if (x === "R" || x === "C") {
+      i++;
+    }
+    if (y === "?") {
+      errors.push(`${file}: encrypted with the staged files, not staged (git add it)`);
+    } else if (y === "D") {
+      errors.push(`${file}: deleted with the staged files, not staged (git rm it)`);
+    } else if (y !== " ") {
+      errors.push(`${file}: encrypted again with the staged files, not staged (git add it)`);
+    }
+  }
   return errors;
 }
 

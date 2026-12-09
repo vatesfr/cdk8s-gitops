@@ -53,7 +53,8 @@ const USAGE = `Usage: cdk8s-gitops <command>
   secrets decrypt [--force]
                     decrypt the code of the secrets; --force overwrites local changes
   secrets check [--staged]
-                    fail if a tracked file (--staged: a staged file) has a secret in clear
+                    fail if a tracked file (--staged: a staged file) has a secret in clear;
+                    --staged: also if an encrypted file is left out of a commit of others
 
 Paths: the "cdk8s-gitops" field of package.json (docs/configuration.md).`;
 
