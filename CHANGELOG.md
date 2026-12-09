@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Renovate preset: its tag in `extends` is no longer bumped alone by the built-in manager of Renovate for presets (`renovate-config`, branch `renovate/vatesfr-cdk8s-gitops-*`), before the package (a tag has no release date, so no release age): `check-versions` failed. It is bumped with the package, in its PR, by the custom manager of the preset
+
 ## 0.20.0
 
 - `secrets remove <app>` (the `mise secret-rm` task of `init`): deletes the secrets of an app, its code (in clear, encrypted, its example) and its Secrets of every environment. No key needed: it runs where the private keys are not. Removing them meant `unsops`, deleting the file, `sops --prune`, on a workstation with a key. `removeSecrets`

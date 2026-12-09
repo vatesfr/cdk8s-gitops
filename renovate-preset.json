@@ -133,6 +133,12 @@
   ],
   "packageRules": [
     {
+      "description": "This preset, in the extends of renovate.json: bumped with the package only (the custom manager above, same PR). The built-in manager of Renovate for presets bumps its tag alone, before the package (a tag has no release date: no release age), and check-versions fails",
+      "matchManagers": ["renovate-config"],
+      "matchPackageNames": ["vatesfr/cdk8s-gitops"],
+      "enabled": false
+    },
+    {
       "description": "Commit scope by what is updated: cdk8s (TypeScript tooling), tools (mise.toml), ci (workflows); k8s for what runs in the cluster, below",
       "matchManagers": ["npm"],
       "semanticCommitType": "chore",

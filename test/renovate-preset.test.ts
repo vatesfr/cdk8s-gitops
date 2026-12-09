@@ -131,6 +131,14 @@ test("the preset is published with the package", () => {
   expect(packageVersion()).toBe(pkg.version);
 });
 
+// the built-in manager of the presets would bump the tag alone, without the package
+test("the tag of the preset is bumped by its custom manager only", () => {
+  const rule = preset.packageRules.find((r: { matchManagers?: string[] }) =>
+    r.matchManagers?.includes("renovate-config")
+  );
+  expect(rule).toMatchObject({ matchPackageNames: ["vatesfr/cdk8s-gitops"], enabled: false });
+});
+
 // minimumReleaseAge: what has no release date would be held forever. This package too: a
 // compromised release of it would run in the CI of every project
 test("a release is proposed once 3 days old, this package too", () => {
