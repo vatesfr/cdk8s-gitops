@@ -41,11 +41,15 @@ Only the encrypted files are committed: a teammate gets the code back with `mise
 4. Commit. Flux applies them; a pod reading the Secret as environment variables must be
    restarted to see the new values (a mounted Secret is updated by the kubelet, except with `subPath`).
 
-**Remove the secrets of an app**: delete `src/secrets/<app>.ts`, then `mise sops --prune`,
-which deletes its encrypted files. Without `--prune`, `mise sops` refuses: an encrypted file
-with no source is usually a secret not decrypted yet.
+**Remove the secrets of an app**: `mise secret-rm <app>` deletes its code (in clear, encrypted,
+its example) and its Secrets of every environment, then commit. No key needed: it runs anywhere,
+the CI or an agent included. The other workstations still have the code in clear: their next
+`mise unsops` deletes it, if it is the version the commit deleted (decrypted from the git
+history); a version changed since is kept, with a warning. Without that, their next `mise sops`
+would encrypt the secrets again.
 
-**After a pull**: `mise unsops`, so that the next `mise sops` does not work on an old copy.
+**After a pull**: `mise unsops`, so that the next `mise sops` does not work on an old copy, nor
+on the secrets removed since.
 
 ## Writing a secret
 
@@ -114,7 +118,8 @@ chat or a log.
 ```bash
 npx cdk8s-gitops secrets new [<type>] <app>         # the file of an app, from its example
 npm run build && npx cdk8s-gitops secrets encrypt   # after a change of src/secrets/ (--prune: delete what was removed)
-npx cdk8s-gitops secrets decrypt                    # after a pull (--force: discard your local changes)
+npx cdk8s-gitops secrets decrypt                    # after a pull (--force: discard your local changes), deletes what was removed
+npx cdk8s-gitops secrets remove <app>               # the secrets of an app, encrypted and in clear (no key needed)
 npx cdk8s-gitops secrets check                      # in the CI: nothing in clear (no key needed)
 npx cdk8s-gitops secrets check --staged             # in the pre-commit hook: the same, on the staged files, and none left out
 ```

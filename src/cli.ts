@@ -9,7 +9,13 @@ import { updateImports } from "./imports";
 import { init, parseInitArgs } from "./init";
 import { newApp } from "./new-app";
 import { newSecret, SecretType } from "./new-secret";
-import { checkSecrets, checkStagedSecrets, decryptSecrets, encryptSecrets } from "./secrets";
+import {
+  checkSecrets,
+  checkStagedSecrets,
+  decryptSecrets,
+  encryptSecrets,
+  removeSecrets
+} from "./secrets";
 import { vendor } from "./vendor";
 
 // cdk8s-gitops <command>, run in the directory of the cdk8s project (its cdk8s.yaml)
@@ -51,7 +57,11 @@ const USAGE = `Usage: cdk8s-gitops <command>
                     sops (the project built first); --prune deletes the encrypted files
                     with no plain source
   secrets decrypt [--force]
-                    decrypt the code of the secrets; --force overwrites local changes
+                    decrypt the code of the secrets, delete the plain files whose encrypted
+                    file a commit deleted; --force overwrites local changes
+  secrets remove <name>
+                    delete the secrets of an app: its code (in clear, encrypted, its
+                    example) and its Secrets of every environment; no key needed
   secrets check [--staged]
                     fail if a tracked file (--staged: a staged file) has a secret in clear;
                     --staged: also if an encrypted file is left out of a commit of others
@@ -76,6 +86,14 @@ function secrets(config: ProjectConfig, args: string[]): number {
       return 0;
     case "decrypt":
       decryptSecrets(config, flags.includes("--force"));
+      return 0;
+    case "remove":
+      if (flags.length !== 1 || flags[0].startsWith("--")) {
+        console.error(USAGE);
+        return 1;
+      }
+      removeSecrets(config, flags[0]);
+      console.log("Commit the deletions; the others run 'cdk8s-gitops secrets decrypt'");
       return 0;
     case "check": {
       if (flags.includes("--staged")) {

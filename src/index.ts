@@ -88,7 +88,13 @@ export { CI_COMMANDS, CiResult, ciSummary, runCi } from "./ci";
 export { newApp, NewAppOptions } from "./new-app";
 export { newSecret, SECRET_TYPES, SecretType } from "./new-secret";
 export { init, InitOptions } from "./init";
-export { checkSecrets, checkStagedSecrets, decryptSecrets, encryptSecrets } from "./secrets";
+export {
+  checkSecrets,
+  checkStagedSecrets,
+  decryptSecrets,
+  encryptSecrets,
+  removeSecrets
+} from "./secrets";
 export {
   automerge,
   AutomergeOptions,

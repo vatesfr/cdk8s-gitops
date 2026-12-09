@@ -497,8 +497,13 @@ dir = "{{config_root}}/${PROJECT_DIR}"
             "npx cdk8s-gitops secrets new"
           ),
           task(
+            "secret-rm",
+            "Delete the secrets of an app <name>: its code in src/secrets/, secrets/ and src/secrets.example/, its Secrets in ../cdk8s-secrets/ (no key needed)",
+            "npx cdk8s-gitops secrets remove"
+          ),
+          task(
             "unsops",
-            "Decrypt secrets/ into src/secrets/ (--force overwrites local changes)",
+            "Decrypt secrets/ into src/secrets/, delete what a commit removed (--force overwrites local changes)",
             "npx cdk8s-gitops secrets decrypt"
           )
         ]

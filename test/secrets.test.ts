@@ -10,7 +10,8 @@ import {
   checkStagedSecrets,
   decryptSecrets,
   encryptSecrets,
-  loadEnvironments
+  loadEnvironments,
+  removeSecrets
 } from "../src/secrets";
 
 // A repository with the default layout (the cdk8s project in cdk8s/), a .sops.yaml for an
@@ -199,6 +200,58 @@ describe("secrets", () => {
     expect(fs.existsSync(manifest("prod"))).toBe(false);
     // the environment directories stay
     expect(fs.readdirSync(path.join(root, "cdk8s-secrets/prod"))).toEqual([".gitkeep"]);
+  });
+
+  test("remove: the code, its example and its Secrets of every environment, without a key", () => {
+    // the app db back, as committed, with an example
+    git("checkout", "--", ".");
+    decryptSecrets(config);
+    write("src/secrets.example/db.ts", "// the example of the Db secrets\n");
+    const removed = [
+      "src/secrets/db.ts",
+      "secrets/db.ts.sops",
+      "src/secrets.example/db.ts",
+      "../cdk8s-secrets/dev/db",
+      "../cdk8s-secrets/prod/db"
+    ];
+    expect(removeSecrets(config, "db")).toEqual(removed);
+    for (const p of removed) expect(fs.existsSync(p)).toBe(false);
+    expect(fs.existsSync("secrets/helper.ts.sops")).toBe(true);
+    expect(fs.readdirSync(path.join(root, "cdk8s-secrets/prod"))).toEqual([".gitkeep"]);
+  });
+
+  test("remove: an app without secrets, or a name that is not one, fails", () => {
+    expect(() => removeSecrets(config, "db")).toThrow(/no secrets/);
+    expect(() => removeSecrets(config, "../db")).toThrow(/invalid name/);
+  });
+
+  test("decrypt: a plain file whose encrypted file a commit deleted is deleted", () => {
+    git("add", "-A");
+    git("commit", "-qm", "remove the secrets of db");
+    // another workstation: its plain copy of before the commit
+    write("src/secrets/db.ts", "// the code of the Db secrets\n");
+    decryptSecrets(config);
+    expect(fs.existsSync("src/secrets/db.ts")).toBe(false);
+    expect(fs.existsSync("src/secrets/helper.ts")).toBe(true);
+  });
+
+  test("decrypt: changed since, it is kept with a warning; never encrypted, it is kept", () => {
+    write("src/secrets/db.ts", "// changed\n");
+    write("src/secrets/new.ts", "// a new secret, not encrypted yet\n");
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      decryptSecrets(config);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toMatch(
+        /^Kept src\/secrets\/db\.ts: .* deleted in [0-9a-f]{7}/
+      );
+    } finally {
+      warn.mockRestore();
+    }
+    expect(fs.existsSync("src/secrets/db.ts")).toBe(true);
+    expect(fs.existsSync("src/secrets/new.ts")).toBe(true);
+    fs.rmSync("src/secrets/db.ts");
+    fs.rmSync("src/secrets/new.ts");
   });
 });
 

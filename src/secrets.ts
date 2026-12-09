@@ -12,6 +12,7 @@ import {
   secretsLayout,
   validateSopsConfig
 } from "./secrets-check";
+import { KEBAB } from "./new-secret";
 import { CustomApp } from "./wrapper";
 
 // Secrets are written as cdk8s code in secretsDir (gitignored), never committed in clear.
@@ -19,7 +20,9 @@ import { CustomApp } from "./wrapper";
 //                     the code) and synthesizes each secretsDir/<app>.ts, for every
 //                     environment, into encrypted manifests in secretsDistDir/<env>/<app>/
 //                     (Flux decrypts them when applying).
-// - `secrets decrypt` decrypts encryptedSecretsDir/**/*.sops back into secretsDir.
+// - `secrets decrypt` decrypts encryptedSecretsDir/**/*.sops back into secretsDir, and deletes
+//                     the plain files whose encrypted file a commit deleted.
+// - `secrets remove`  deletes the secrets of an app, encrypted and in clear (no key needed).
 // - `secrets check`   fails if a tracked file has a secret in clear (CI); `--staged`: the
 //                     staged files, and an encrypted file left out of a commit of the others
 //                     (pre-commit hook).
@@ -366,8 +369,86 @@ export function encryptSecrets(config: ProjectConfig, prune = false): void {
   }
 }
 
-// Decrypts encryptedSecretsDir into secretsDir. A plain file changed since its last
-// encryption fails, unless `force` (overwritten).
+// The commit of git that deleted `file` (a path from the current directory), if it was
+// tracked and is deleted now
+function deletedIn(file: string): string | undefined {
+  const sha = execFileSync("git", ["log", "-1", "--format=%H", "--diff-filter=D", "--", file])
+    .toString()
+    .trim();
+  return sha || undefined;
+}
+
+// The plain files of secretsDir whose encrypted file a commit deleted (`secrets remove`, on
+// another workstation): encrypting would bring their Secrets back. Deleted if they are the last
+// encrypted version (decrypted from git), kept with a warning otherwise. A file never encrypted
+// (a new secret, not committed yet) is left alone.
+function removeStaleSources(config: ProjectConfig): void {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "stale-secrets-"));
+  try {
+    for (const src of walk(config.secretsDir)) {
+      const rel = path.relative(config.secretsDir, src);
+      const encrypted = path.join(config.encryptedSecretsDir, `${rel}.sops`);
+      const sha = isJunk(src) || fs.existsSync(encrypted) ? undefined : deletedIn(encrypted);
+      if (sha === undefined) {
+        continue;
+      }
+      const short = sha.slice(0, 7);
+      // its last version: "./" makes the path relative to the current directory
+      const last = path.join(tmp, "last.sops");
+      fs.writeFileSync(last, execFileSync("git", ["show", `${sha}^:./${encrypted}`]));
+      let unchanged = false;
+      try {
+        unchanged = sopsDecrypt(last, "binary").equals(fs.readFileSync(src));
+      } catch {
+        // not readable with this key: kept
+      }
+      if (unchanged) {
+        fs.rmSync(src);
+        console.log(`Deleted ${src}: its encrypted file was deleted in ${short}`);
+      } else {
+        console.warn(
+          `Kept ${src}: its encrypted file was deleted in ${short}, but it differs from it. ` +
+            `Delete it if its secrets are gone, or encrypt it to bring them back`
+        );
+      }
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+// `secrets remove <app>`: the secrets of an app deleted, no key needed: its code in clear and
+// encrypted, its example, its Secrets of every environment (the directories of secretsDistDir).
+// Returns what was deleted; throws if the app has no secrets.
+export function removeSecrets(config: ProjectConfig, name: string): string[] {
+  if (!KEBAB.test(name)) {
+    throw new Error(`invalid name "${name}": kebab-case, e.g. external-secrets`);
+  }
+  const envs = fs.existsSync(config.secretsDistDir)
+    ? fs
+        .readdirSync(config.secretsDistDir, { withFileTypes: true })
+        .filter((e) => e.isDirectory())
+        .map((e) => path.join(config.secretsDistDir, e.name, name))
+    : [];
+  const paths = [
+    path.join(config.secretsDir, `${name}.ts`),
+    path.join(config.encryptedSecretsDir, `${name}.ts.sops`),
+    path.join(`${config.secretsDir}.example`, `${name}.ts`),
+    ...envs
+  ].filter((p) => fs.existsSync(p));
+  if (paths.length === 0) {
+    throw new Error(`${name}: no secrets (${config.encryptedSecretsDir}/${name}.ts.sops)`);
+  }
+  for (const p of paths) {
+    fs.rmSync(p, { recursive: true });
+    console.log(`Deleted ${p}`);
+  }
+  return paths;
+}
+
+// Decrypts encryptedSecretsDir into secretsDir, and deletes the plain files whose encrypted
+// file a commit deleted (removeStaleSources). A plain file changed since its last encryption
+// fails, unless `force` (overwritten).
 export function decryptSecrets(config: ProjectConfig, force = false): void {
   const conflicts: string[] = [];
 
@@ -388,6 +469,8 @@ export function decryptSecrets(config: ProjectConfig, force = false): void {
     fs.chmodSync(dest, 0o600); // also when the file already existed
     console.log(`Decrypted ${dest}`);
   }
+
+  removeStaleSources(config);
 
   // compiled plain secrets, if any: only encrypt needs them (and the build recreates them)
   fs.rmSync(config.compiledSecretsDir, { recursive: true, force: true });
