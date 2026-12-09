@@ -20,7 +20,7 @@ package on github.com, whatever the platform of your repository:
 - Your own managers and rules come after the ones of the preset: a rule of the repository
   overrides a rule of the preset.
 - The tag is bumped with the package, in the same pull request (the preset has a manager for
-  it). `check-versions` fails if the tag is not the installed version, and checks your versions
+  it, and turns off the one of Renovate for presets, which bumped the tag alone). `check-versions` fails if the tag is not the installed version, and checks your versions
   with the custom managers of the installed preset.
 - Renovate must be able to read github.com (a token without any permission, `GITHUB_COM_TOKEN`,
   to avoid rate limits), and to run the post-upgrade commands (`allowedCommands`:
