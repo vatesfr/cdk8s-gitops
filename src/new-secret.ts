@@ -9,7 +9,7 @@ import { addObjectEntry, importDirectory, modulePath, newAppNames, writeChanges 
 // both: the example, and the copy to fill in. Nothing written if the app already has secrets, in
 // clear or encrypted.
 
-const KEBAB = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+export const KEBAB = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
 // The types of `kubectl create secret`: values (Opaque), image pull credentials
 // (kubernetes.io/dockerconfigjson), a certificate and its key (kubernetes.io/tls)

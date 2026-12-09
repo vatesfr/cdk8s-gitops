@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `secrets remove <app>` (the `mise secret-rm` task of `init`): deletes the secrets of an app, its code (in clear, encrypted, its example) and its Secrets of every environment. No key needed: it runs where the private keys are not. Removing them meant `unsops`, deleting the file, `sops --prune`, on a workstation with a key. `removeSecrets`
+- `secrets decrypt` deletes the plain files whose encrypted file a commit deleted, when they are its last version (decrypted from the git history): otherwise the next `encrypt` of another workstation brought the secrets back. A version changed since is kept, with a warning; a file never encrypted is left alone
 - `secrets check --staged` (the pre-commit hook): a commit with encrypted files fails if `encrypt` wrote another one left out of it (untracked, changed or deleted, not staged). The code of an app (`secrets/<app>.ts.sops`) committed without its Secrets (`cdk8s-secrets/<env>/<app>/`) passed the CI, and the cluster never got them: a Job waiting for its image pull Secret
 
 ## 0.19.0
