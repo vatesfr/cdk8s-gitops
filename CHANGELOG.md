@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.20.1
 
 - Renovate preset: its tag in `extends` is no longer bumped alone by the built-in manager of Renovate for presets (`renovate-config`, branch `renovate/vatesfr-cdk8s-gitops-*`), before the package (a tag has no release date, so no release age): `check-versions` failed. It is bumped with the package, in its PR, by the custom manager of the preset
+
+Upgrading: nothing to change. Until then, close without merging a pull request `renovate/vatesfr-cdk8s-gitops-*` (the tag of the preset alone): Renovate does not propose a closed version again.
 
 ## 0.20.0
 
