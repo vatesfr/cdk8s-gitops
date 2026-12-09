@@ -139,6 +139,41 @@ describe("secrets", () => {
     expect(checkStagedSecrets(config)).toEqual([]);
   });
 
+  test("check --staged: the code of an app committed without its Secrets is refused", () => {
+    // a new app: its code staged, its Secrets forgotten
+    const secret = path.join(root, "cdk8s-secrets/prod/new/Secret.db.k8s.yaml");
+    fs.copyFileSync("secrets/db.ts.sops", "secrets/new.ts.sops");
+    write(secret, fs.readFileSync(manifest("prod"), "utf8"));
+    git("add", "cdk8s/secrets");
+    expect(checkStagedSecrets(config)).toEqual([
+      "cdk8s-secrets/prod/new/Secret.db.k8s.yaml: encrypted with the staged files, not staged (git add it)"
+    ]);
+    git("add", "cdk8s-secrets");
+    expect(checkStagedSecrets(config)).toEqual([]);
+    git("rm", "-q", "-r", "-f", "cdk8s/secrets/new.ts.sops", "cdk8s-secrets/prod/new");
+  });
+
+  test("check --staged: an app deleted without its Secrets is refused", () => {
+    git("rm", "-q", "cdk8s/secrets/db.ts.sops");
+    fs.rmSync(manifest("prod"));
+    expect(checkStagedSecrets(config)).toEqual([
+      "cdk8s-secrets/prod/db/Secret.db.k8s.yaml: deleted with the staged files, not staged (git rm it)"
+    ]);
+    git("reset", "-q");
+    git("checkout", "--", ".");
+  });
+
+  test("check --staged: a commit without encrypted files is not concerned", () => {
+    const secret = path.join(root, "cdk8s-secrets/prod/new/Secret.db.k8s.yaml");
+    write(secret, fs.readFileSync(manifest("prod"), "utf8"));
+    write(path.join(root, "README.md"), "# test\n");
+    git("add", "README.md");
+    expect(checkStagedSecrets(config)).toEqual([]);
+    git("rm", "-q", "--cached", "README.md");
+    fs.rmSync(path.join(root, "README.md"));
+    fs.rmSync(path.dirname(secret), { recursive: true });
+  });
+
   test("decrypt: the code back, readable by the owner only", () => {
     fs.rmSync("src/secrets", { recursive: true });
     decryptSecrets(config);
