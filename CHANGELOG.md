@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.23.0
 
 - `vendor` also downloads the `metadata.yaml` of the release of each `capiComponents` (next to its components, `capi/<name>.metadata.yaml`), checked by `check-vendor`, ignored by `update-imports`. The vendor config module has their constants: `<NAME>_COMPONENTS`, `<NAME>_METADATA`
 - `CapiComponents`: a Cluster API provider installed by cluster-api-operator from the vendored files, the ConfigMap of its `fetchConfig.selector` (compressed when large: the core of Cluster API), instead of the URL of the release downloaded at install time. `CAPI_VERSION_LABEL`, `CAPI_COMPRESSED_ANNOTATION`, `CAPI_COMPRESS_ABOVE`
