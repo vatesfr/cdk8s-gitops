@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.21.0
 
 - `FluxApp.healthCheckExprs`: the health checks in CEL of the Kustomization of an app (`healthCheckExprs` of Flux), for the custom resources whose conditions kstatus does not read (only `Reconciling` and `Stalled`): `wait: true` found them ready once applied, e.g. the `Cluster` of Cluster API with a dead node. `conditionHealthCheck(apiVersion, kind, condition)`: ready when a condition is `True`. `HealthCheckExpr`
 
