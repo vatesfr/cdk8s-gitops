@@ -111,6 +111,32 @@ export const NODES_DASHBOARD = "vendor/dashboards/nodes.json";
     ]);
   });
 
+  // what cluster-api-operator installs a provider from (CapiComponents): its components and
+  // the metadata.yaml of their release
+  test("a Cluster API provider: its components and their metadata", () => {
+    const URL = "https://example.com/v1.0.0/infrastructure-components.yaml";
+    const capi = {
+      ...VENDORED,
+      "charts.yaml": `${CHARTS}capiComponents:\n  - name: vates\n    url: ${URL}\n`,
+      "vendor/capi/vates.yaml": "kind: CustomResourceDefinition\n",
+      "vendor/capi/vates.yaml.source": `${URL}\n`,
+      "src/config-vendor.ts": `${VENDORED["src/config-vendor.ts"]}export const VATES_COMPONENTS = "vendor/capi/vates.yaml";
+export const VATES_METADATA = "vendor/capi/vates.metadata.yaml";
+`
+    };
+    expect(check(capi)).toEqual([
+      "capiComponents metadata vates: https://example.com/v1.0.0/metadata.yaml not vendored " +
+        "(vendor/capi/vates.metadata.yaml)"
+    ]);
+    expect(
+      check({
+        ...capi,
+        "vendor/capi/vates.metadata.yaml": "kind: Metadata\n",
+        "vendor/capi/vates.metadata.yaml.source": "https://example.com/v1.0.0/metadata.yaml\n"
+      })
+    ).toEqual([]);
+  });
+
   test("the types of an import no longer in cdk8s.yaml", () => {
     expect(
       check({

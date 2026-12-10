@@ -33,7 +33,7 @@ manifests:
   - name: gateway-api
     url: https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml
 crdImports: []      # CRDs created at runtime by an operator: imported for their types, never deployed
-capiComponents: []  # Cluster API provider components: their CRDs, imported only
+capiComponents: []  # Cluster API provider components: their CRDs imported, installed by cluster-api-operator
 dashboards: []      # Grafana dashboards (JSON)
 rules: []           # Prometheus rule files or PrometheusRules
 ```
@@ -44,7 +44,7 @@ rules: []           # Prometheus rule files or PrometheusRules
 | `gitRepositories` | `url`, `revision`, and `paths` (plain files) or `charts` (a path in the repository → the name of the vendored chart) | the files or charts |
 | `manifests` | `name`, `url`: plain YAML to deploy (e.g. the CRDs of a release) | `manifests/` |
 | `crdImports` | `name`, `url`: CRDs an operator creates at runtime, imported for their types only | `crds/` |
-| `capiComponents` | `name`, `url`: Cluster API provider components, for the types of their CRDs | `capi/` |
+| `capiComponents` | `name`, `url`: Cluster API provider components (the `components.yaml` of a release), for the types of their CRDs and for cluster-api-operator (`CapiComponents`, below); the `metadata.yaml` of the same release next to them | `capi/` |
 | `dashboards` | `name`, `url`: Grafana dashboards (JSON) | `dashboards/` |
 | `rules` | `name`, `url`: alerting and recording rules (a Prometheus rule file or a PrometheusRule) | `rules/` |
 | `httpURLs` | URLs of plain files, kept under their host and path | `<host>/<path>` |
@@ -152,3 +152,34 @@ npm run vendor && npm run synth && npm run update-imports && npm run synth
 The first synth writes the CRDs of a new chart, `update-imports` turns them into types, and the
 second synth uses them. The CI then runs the [checks](commands.md#checks), for example with
 [`cdk8s-gitops ci`](commands.md#ci).
+
+## Cluster API providers from git
+
+cluster-api-operator installs a provider from the URL of its release (`fetchConfig.url`, or the
+defaults it knows), downloaded at each install or upgrade: what it applies, with every right on
+the cluster, is not what the review of the vendored file saw. `CapiComponents` gives it the
+vendored files instead, in the ConfigMap of its `fetchConfig.selector` (the components and the
+`metadata.yaml` of their release, the version in a label, compressed above
+`CAPI_COMPRESS_ABOVE`: the core of Cluster API is larger than a ConfigMap):
+
+```ts
+import { CapiComponents } from "@vates/cdk8s-gitops";
+import { VATESINFRA_COMPONENTS, VATESINFRA_METADATA } from "../config-vendor";
+
+const components = new CapiComponents(this, "vates-components", {
+  name: "vates-components",
+  namespace: "caipv-system", // the namespace of the provider
+  version: "v1.1.0", // the release of its URL in charts.yaml
+  componentsFile: VATESINFRA_COMPONENTS,
+  metadataFile: VATESINFRA_METADATA,
+  selector: { "example.com/capi-components": "vates" }
+});
+new InfrastructureProvider(this, "vates", {
+  metadata: { name: "vates", namespace: "caipv-system" },
+  spec: { version: "v1.1.0", fetchConfig: components.fetchConfig }
+});
+```
+
+One ConfigMap per provider matches its selector (the operator refuses more). A bump of its URL
+in `charts.yaml` (Renovate) vendors the new files: the pull request shows what will be
+installed.

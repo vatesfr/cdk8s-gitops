@@ -45,14 +45,15 @@ export function collectLocalCrds(dists: string | readonly string[]): string[] {
   return imports;
 }
 
-// `<name>:=<file>` for each <name>.yaml of a vendor directory (the .source markers ignored)
+// `<name>:=<file>` for each <name>.yaml of a vendor directory (the .source markers and the
+// metadata of the Cluster API providers, <name>.metadata.yaml, ignored)
 export function collectVendoredCrds(dir: string): string[] {
   if (!fs.existsSync(dir)) {
     return [];
   }
   return fs
     .readdirSync(dir)
-    .filter((f) => f.endsWith(".yaml"))
+    .filter((f) => f.endsWith(".yaml") && !f.endsWith(".metadata.yaml"))
     .sort()
     .map((f) => `${f.replace(/\.yaml$/, "")}:=${path.join(dir, f)}`);
 }

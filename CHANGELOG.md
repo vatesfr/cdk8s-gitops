@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `vendor` also downloads the `metadata.yaml` of the release of each `capiComponents` (next to its components, `capi/<name>.metadata.yaml`), checked by `check-vendor`, ignored by `update-imports`. The vendor config module has their constants: `<NAME>_COMPONENTS`, `<NAME>_METADATA`
+- `CapiComponents`: a Cluster API provider installed by cluster-api-operator from the vendored files, the ConfigMap of its `fetchConfig.selector` (compressed when large: the core of Cluster API), instead of the URL of the release downloaded at install time. `CAPI_VERSION_LABEL`, `CAPI_COMPRESSED_ANNOTATION`, `CAPI_COMPRESS_ABOVE`
+
+Upgrading: a project with `capiComponents` runs `mise run import` (or `npx cdk8s-gitops vendor`): the metadata vendored, the new constants in the vendor config module; `check-vendor` fails until then. Then, if it wants, its providers from `CapiComponents` (docs/project.md, "Cluster API providers from git").
+
 ## 0.22.0
 
 - The tasks of the `mise.toml` of `init` depend on `install`, which runs `npm ci` only when `package.json` or `package-lock.json` is newer than `node_modules` (`sources`, `outputs`): after a pull bumping this package, `mise sops` or `mise synth` ran with the old version of `node_modules` (a type not exported, a check of another version). Not `dependances` (`npm install` itself)

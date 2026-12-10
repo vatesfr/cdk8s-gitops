@@ -3,6 +3,7 @@ import * as os from "os";
 import * as path from "path";
 import { DEFAULT_CONFIG } from "../src/config";
 import {
+  capiMetadataUrl,
   needsDownload,
   toKey,
   undeclaredUrlFiles,
@@ -44,6 +45,9 @@ describe("vendoredSources", () => {
         { repo: "oci://quay.io/jetstack/charts", name: "cert-manager", revision: "1.21.2" }
       ],
       manifests: [{ name: "gateway-api", url: "https://example.com/standard-install.yaml" }],
+      capiComponents: [
+        { name: "vatesinfra", url: "https://example.com/v1.0.0/infrastructure-components.yaml" }
+      ],
       dashboards: [{ name: "vmagent", url: "https://example.com/vmagent.json" }],
       rules: [
         { name: "vmagent", url: "https://example.com/vmagent.yaml" },
@@ -56,12 +60,41 @@ describe("vendoredSources", () => {
   test("one constant per source, its path in the vendor directory", () => {
     expect(vendorConfigModule(sources).split("\n").slice(1, -1)).toEqual([
       'export const CERT_MANAGER_CHART_DIR = "vendor/quay.io/jetstack/charts/cert-manager@1.21.2";',
+      'export const VATESINFRA_COMPONENTS = "vendor/capi/vatesinfra.yaml";',
+      'export const VATESINFRA_METADATA = "vendor/capi/vatesinfra.metadata.yaml";',
       'export const GATEWAY_API_MANIFEST = "vendor/manifests/gateway-api.yaml";',
       'export const VMAGENT_DASHBOARD = "vendor/dashboards/vmagent.json";',
       'export const VMAGENT_RULES = "vendor/rules/vmagent.yaml";',
       'export const VMAGENT_2_RULES = "vendor/rules/vmagent.yaml";'
     ]);
   });
+});
+
+// the contract of the Cluster API providers: metadata.yaml next to the components
+test("capiMetadataUrl: the metadata.yaml of the release of the components", () => {
+  expect(
+    capiMetadataUrl(
+      "https://github.com/org/provider/releases/download/v1.0.0/infrastructure-components.yaml"
+    )
+  ).toBe("https://github.com/org/provider/releases/download/v1.0.0/metadata.yaml");
+});
+
+// the components and their metadata in the same directory: neither is undeclared
+test("undeclaredUrlFiles: the metadata of the Cluster API providers are declared", () => {
+  const v = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-test-"));
+  fs.mkdirSync(path.join(v, "capi"));
+  for (const f of [
+    "capi.yaml",
+    "capi.yaml.source",
+    "capi.metadata.yaml",
+    "capi.metadata.yaml.source",
+    "old.yaml"
+  ]) {
+    fs.writeFileSync(path.join(v, "capi", f), "x");
+  }
+  expect(
+    undeclaredUrlFiles({ capiComponents: [{ name: "capi", url: "https://e.com/v1/core.yaml" }] }, v)
+  ).toEqual([{ kind: "capiComponents", file: path.join(v, "capi", "old.yaml") }]);
 });
 
 describe("a source removed from charts.yaml", () => {
