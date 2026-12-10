@@ -20,11 +20,13 @@ describe("collectVendoredCrds", () => {
     expect(collectVendoredCrds(path.join(tmpdir(), "missing"))).toEqual([]);
   });
 
-  test("one import per .yaml file, named after the file (.source markers ignored)", () => {
+  test("one import per .yaml file, named after the file (.source, metadata ignored)", () => {
     const dir = tmpdir();
     fs.writeFileSync(path.join(dir, "capi.yaml"), "x");
     fs.writeFileSync(path.join(dir, "capi.yaml.source"), "https://example.com/capi");
     fs.writeFileSync(path.join(dir, "README.md"), "x");
+    // the metadata of a Cluster API provider: not a CRD
+    fs.writeFileSync(path.join(dir, "capi.metadata.yaml"), "kind: Metadata");
     expect(collectVendoredCrds(dir)).toEqual([`capi:=${path.join(dir, "capi.yaml")}`]);
   });
 });

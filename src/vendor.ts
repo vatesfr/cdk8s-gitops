@@ -68,6 +68,7 @@ export function vendorPaths(vendorDir: string) {
       return path.join(vendorDir, url.hostname, url.pathname.replace(/^\//, ""));
     },
     capiComponent: (c: UrlSource) => path.join(vendorDir, "capi", `${c.name}.yaml`),
+    capiMetadata: (c: UrlSource) => path.join(vendorDir, "capi", `${c.name}.metadata.yaml`),
     manifest: (m: UrlSource) => path.join(vendorDir, "manifests", `${m.name}.yaml`),
     crdImport: (c: UrlSource) => path.join(vendorDir, "crds", `${c.name}.yaml`),
     dashboard: (d: UrlSource) => path.join(vendorDir, "dashboards", `${d.name}.json`),
@@ -75,7 +76,15 @@ export function vendorPaths(vendorDir: string) {
   };
 }
 
-// The sources vendored from a URL, each kind in its own directory of the vendor directory
+// The metadata.yaml of a Cluster API provider: next to its components in the release (the
+// contract of the providers), what cluster-api-operator reads with them (the version and the
+// contract of each release series) when it installs them from a ConfigMap
+export function capiMetadataUrl(componentsUrl: string): string {
+  return componentsUrl.replace(/[^/]*$/, "metadata.yaml");
+}
+
+// The sources vendored from a URL, each kind in a directory of the vendor directory (the
+// metadata of the Cluster API providers next to their components)
 export function urlSourceKinds(
   cfg: ChartsConfig,
   vendorDir: string
@@ -83,6 +92,11 @@ export function urlSourceKinds(
   const paths = vendorPaths(vendorDir);
   return [
     ["capiComponents", cfg.capiComponents, paths.capiComponent],
+    [
+      "capiComponents metadata",
+      cfg.capiComponents?.map((c) => ({ name: c.name, url: capiMetadataUrl(c.url) })),
+      paths.capiMetadata
+    ],
     ["manifests", cfg.manifests, paths.manifest],
     ["crdImports", cfg.crdImports, paths.crdImport],
     ["dashboards", cfg.dashboards, paths.dashboard],
@@ -96,12 +110,19 @@ export function undeclaredUrlFiles(
   cfg: ChartsConfig,
   vendorDir: string
 ): { kind: string; file: string }[] {
-  const undeclared: { kind: string; file: string }[] = [];
+  // the files expected in each directory, by every kind vendored there
+  const dirs = new Map<string, { kind: string; expected: Set<string> }>();
   for (const [kind, sources, file] of urlSourceKinds(cfg, vendorDir)) {
-    const expected = new Set(
-      (sources ?? []).flatMap((s) => [path.basename(file(s)), `${path.basename(file(s))}.source`])
-    );
     const dir = path.dirname(file({ name: "x", url: "" }));
+    const entry = dirs.get(dir) ?? { kind, expected: new Set<string>() };
+    for (const s of sources ?? []) {
+      entry.expected.add(path.basename(file(s)));
+      entry.expected.add(`${path.basename(file(s))}.source`);
+    }
+    dirs.set(dir, entry);
+  }
+  const undeclared: { kind: string; file: string }[] = [];
+  for (const [dir, { kind, expected }] of dirs) {
     for (const entry of fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []) {
       if (!expected.has(entry)) {
         undeclared.push({ kind, file: path.join(dir, entry) });
@@ -135,6 +156,12 @@ export function vendoredSources(cfg: ChartsConfig, vendorDir: string): VendoredS
   for (const rawUrl of cfg.httpURLs ?? []) {
     const pathname = new URL(rawUrl).pathname.replace(/^\//, "").replace(/\.[^.]+$/, "");
     sources.push({ key: toKey(pathname), path: paths.httpUrl(rawUrl) });
+  }
+  // the components of a Cluster API provider and their metadata: the ConfigMap
+  // cluster-api-operator installs it from (capiComponentsConfigMap)
+  for (const c of cfg.capiComponents ?? []) {
+    sources.push({ key: toKey(c.name), suffix: "_COMPONENTS", path: paths.capiComponent(c) });
+    sources.push({ key: toKey(c.name), suffix: "_METADATA", path: paths.capiMetadata(c) });
   }
   for (const m of cfg.manifests ?? []) {
     sources.push({ key: toKey(m.name), suffix: "_MANIFEST", path: paths.manifest(m) });
@@ -315,6 +342,9 @@ export async function vendor(config: ProjectConfig, force = false): Promise<void
     ...(cfg.gitRepositories ?? []).map((r) => vendorGit(r, paths.gitRepository(r), force)),
     ...(cfg.httpURLs ?? []).map((u) => vendorHttp(u, paths.httpUrl(u), force)),
     ...(cfg.capiComponents ?? []).map((c) => vendorUrl(c, paths.capiComponent(c), force)),
+    ...(cfg.capiComponents ?? []).map((c) =>
+      vendorUrl({ name: c.name, url: capiMetadataUrl(c.url) }, paths.capiMetadata(c), force)
+    ),
     ...(cfg.manifests ?? []).map((m) => vendorUrl(m, paths.manifest(m), force)),
     ...(cfg.crdImports ?? []).map((c) => vendorUrl(c, paths.crdImport(c), force)),
     ...(cfg.dashboards ?? []).map((d) => vendorUrl(d, paths.dashboard(d), force)),

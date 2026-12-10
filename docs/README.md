@@ -42,6 +42,7 @@ is not exported, open an issue. The types are in `lib/index.d.ts`.
 | Export | |
 | --- | --- |
 | `Namespaces`, `PodSecurity`, `DEFAULT_POD_SECURITY` | the namespaces of the apps, with their Pod Security level and their clusters ([Pod Security](pod-security.md#the-namespaces-of-the-apps)) |
+| `CapiComponents`, `CAPI_VERSION_LABEL`, `CAPI_COMPRESSED_ANNOTATION`, `CAPI_COMPRESS_ABOVE` | a Cluster API provider installed by cluster-api-operator from the vendored files ([Cluster API providers](project.md#cluster-api-providers-from-git)) |
 | `podSecurityLabels`, `podSecurityProblems`, `readManifests` | the Pod Security levels of the namespaces ([Pod Security](pod-security.md)) |
 | `ciliumPreflightMain`, `CILIUM_PREFLIGHT_VALUES` | the pre-flight check of a Cilium upgrade ([Cilium upgrades](cilium.md)) |
 

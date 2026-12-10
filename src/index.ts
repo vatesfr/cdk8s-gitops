@@ -23,6 +23,13 @@ export {
   SharedSecretProps
 } from "./shared-secret";
 export { DEFAULT_POD_SECURITY, Namespaces, NamespacesProps, PodSecurity } from "./namespaces";
+export {
+  CAPI_COMPRESS_ABOVE,
+  CAPI_COMPRESSED_ANNOTATION,
+  CAPI_VERSION_LABEL,
+  CapiComponents,
+  CapiComponentsProps
+} from "./capi";
 
 // Flux
 export {
