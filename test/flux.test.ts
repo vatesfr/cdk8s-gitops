@@ -3,6 +3,7 @@ import * as os from "os";
 import * as path from "path";
 import { ApiObject, Testing } from "cdk8s";
 import {
+  conditionHealthCheck,
   FLUX_FORCE_ANNOTATION,
   FluxApp,
   FluxKustomizations,
@@ -133,6 +134,25 @@ describe("FluxKustomizations", () => {
     expect(k.get("cert-manager").timeout).toBe("5m0s");
     const slow = kustomizations([app("namespaces"), app("cilium", { timeout: "15m0s" })]);
     expect(slow.get("cilium").timeout).toBe("15m0s");
+  });
+
+  // the conditions of a custom resource that kstatus does not read: the Cluster of Cluster API
+  test("an app can tell Flux when its custom resources are ready", () => {
+    expect(k.get("cert-manager").healthCheckExprs).toBeUndefined();
+    const check = conditionHealthCheck("cluster.x-k8s.io/v1beta2", "Cluster", "Available");
+    const clusters = kustomizations([
+      app("namespaces"),
+      app("cluster", { healthCheckExprs: [check] })
+    ]);
+    expect(clusters.get("cluster").healthCheckExprs).toEqual([
+      {
+        apiVersion: "cluster.x-k8s.io/v1beta2",
+        kind: "Cluster",
+        current:
+          "has(status.conditions) && status.conditions.exists(c, c.type == 'Available' && c.status == 'True')"
+      }
+    ]);
+    expect(clusters.get("namespaces").healthCheckExprs).toBeUndefined();
   });
 
   test("an app can opt out of pruning (Flux itself)", () => {

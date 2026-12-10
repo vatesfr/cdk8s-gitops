@@ -28,6 +28,37 @@ export interface FluxApp {
   // How long Flux waits for the resources to be ready (default DEFAULT_TIMEOUT), e.g.
   // longer for a DaemonSet rolled out node by node
   readonly timeout?: string;
+  // How Flux tells whether a custom resource of the directory is ready, for the kinds whose
+  // conditions kstatus does not read (it reads Reconciling and Stalled only): without, it is
+  // ready once applied. E.g. the Cluster of Cluster API and its condition Available, see
+  // conditionHealthCheck
+  readonly healthCheckExprs?: readonly HealthCheckExpr[];
+}
+
+// A health check of Flux in CEL (healthCheckExprs of a Kustomization) for the objects of a kind:
+// the expressions read the object (status.conditions...). Flux tries inProgress, then failed,
+// then current: none true, the object is in progress until the timeout
+export interface HealthCheckExpr {
+  readonly apiVersion: string;
+  readonly kind: string;
+  readonly current: string;
+  readonly inProgress?: string;
+  readonly failed?: string;
+}
+
+// The objects of a kind ready when their condition (e.g. Available) is True. A status without
+// conditions yet is in progress (has(), else the expression fails); an object without status
+// at all fails the expression, which Flux reads as unknown: it waits as well
+export function conditionHealthCheck(
+  apiVersion: string,
+  kind: string,
+  condition: string
+): HealthCheckExpr {
+  return {
+    apiVersion,
+    kind,
+    current: `has(status.conditions) && status.conditions.exists(c, c.type == '${condition}' && c.status == 'True')`
+  };
 }
 
 // What the Flux of the cluster follows: a branch (every merge is deployed), the highest
@@ -177,7 +208,7 @@ export class FluxKustomizations extends Chart {
           ...(app.dependsOn ?? [])
         ],
         app.prune ?? true,
-        {},
+        app.healthCheckExprs?.length ? { healthCheckExprs: app.healthCheckExprs } : {},
         app.timeout
       );
     }

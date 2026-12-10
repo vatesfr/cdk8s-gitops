@@ -26,6 +26,7 @@ export { DEFAULT_POD_SECURITY, Namespaces, NamespacesProps, PodSecurity } from "
 
 // Flux
 export {
+  conditionHealthCheck,
   disablePrune,
   FLUX_FORCE_ANNOTATION,
   FluxApp,
@@ -35,6 +36,7 @@ export {
   FluxSource,
   forceJobs,
   GitRef,
+  HealthCheckExpr,
   ObjectKind,
   PRUNE_ANNOTATION
 } from "./flux";

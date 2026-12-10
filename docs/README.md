@@ -32,6 +32,7 @@ is not exported, open an issue. The types are in `lib/index.d.ts`.
 | Export | |
 | --- | --- |
 | `FluxKustomizations`, `fluxApps` | the GitRepository and the Kustomizations of an environment ([Flux](flux.md)) |
+| `conditionHealthCheck`, `HealthCheckExpr` | when Flux finds a custom resource ready ([Flux](flux.md#health-checks)) |
 | `disablePrune`, `ObjectKind`, `PRUNE_ANNOTATION` | objects Flux never deletes |
 | `forceJobs`, `FLUX_FORCE_ANNOTATION` | Jobs recreated when they change |
 | `fluxStateMetricsValues`, `FLUX_RESOURCES`, `fluxResourceProblems` | the Ready condition of Flux as a metric |
