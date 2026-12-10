@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.22.0
 
 - The tasks of the `mise.toml` of `init` depend on `install`, which runs `npm ci` only when `package.json` or `package-lock.json` is newer than `node_modules` (`sources`, `outputs`): after a pull bumping this package, `mise sops` or `mise synth` ran with the old version of `node_modules` (a type not exported, a check of another version). Not `dependances` (`npm install` itself)
 - `upgrade [--check]` (the mise task `upgrade`): brings the tasks of `mise.toml` up to date with the installed version, the tasks `init` writes rewritten, those missing added; the tools, the other tasks and the comments kept. A task of `init` changed by hand is overwritten. `--check` writes nothing, fails if one is not up to date
