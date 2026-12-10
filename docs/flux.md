@@ -47,6 +47,29 @@ the cluster), timeout `5m0s`.
 To bootstrap a cluster: install Flux, create the Secrets of `secretRef` and `sopsSecret`, and
 apply the directory of `fluxDir` once.
 
+### Health checks
+
+`wait: true` reads the status of the objects with kstatus: the Deployments, the Jobs... and, for
+a custom resource, only its conditions `Reconciling` and `Stalled`. A custom resource without
+them is ready once applied: the `Cluster` of Cluster API, a node dead or not. `healthCheckExprs`
+tells Flux when the objects of a kind are ready, in CEL (the `healthCheckExprs` of a
+Kustomization); `conditionHealthCheck` writes the usual one, a condition `True`:
+
+```ts
+import { conditionHealthCheck } from "@vates/cdk8s-gitops";
+
+{
+  dir: "cluster-monitoring",
+  healthCheckExprs: [conditionHealthCheck("cluster.x-k8s.io/v1beta2", "Cluster", "Available")],
+  // creating a machine takes minutes
+  timeout: "30m0s"
+}
+```
+
+The Kustomization is then not ready as long as one of these objects is not, and fails at its
+timeout: the alert of a Kustomization not ready ([Alerting on Flux](#alerting-on-flux)) covers them. The apps
+that depend on it wait as well.
+
 ### Pruning and protection
 
 The root Kustomization is pruned: an app removed from the list is deleted, except what is never

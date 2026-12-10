@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `FluxApp.healthCheckExprs`: the health checks in CEL of the Kustomization of an app (`healthCheckExprs` of Flux), for the custom resources whose conditions kstatus does not read (only `Reconciling` and `Stalled`): `wait: true` found them ready once applied, e.g. the `Cluster` of Cluster API with a dead node. `conditionHealthCheck(apiVersion, kind, condition)`: ready when a condition is `True`. `HealthCheckExpr`
+
+Upgrading: nothing to change.
+
 ## 0.20.1
 
 - Renovate preset: its tag in `extends` is no longer bumped alone by the built-in manager of Renovate for presets (`renovate-config`, branch `renovate/vatesfr-cdk8s-gitops-*`), before the package (a tag has no release date, so no release age): `check-versions` failed. It is bumped with the package, in its PR, by the custom manager of the preset
