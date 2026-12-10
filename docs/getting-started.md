@@ -120,8 +120,10 @@ It writes:
   is where [`new`](commands.md#new) adds an app. Tests check the namespaces and the Pod
   Security levels.
 - `mise.toml`: the tools, `kubectl` at `--k8s-version`, and the tasks (`synth`, `regenerate`,
-  `new`, `ci`, `sops`...). `k8sApiVersion` in `charts.yaml` is the minor of that version
-  (`x.y.0`), the one `cdk8s import` has types for.
+  `new`, `ci`, `sops`...). They depend on `install` (`npm ci`), skipped while `node_modules` is
+  newer than `package-lock.json`: after a pull bumping a dependency, the next task installs it
+  first. `k8sApiVersion` in `charts.yaml` is the minor of that version (`x.y.0`), the one
+  `cdk8s import` has types for.
 - `.github/workflows/` or `.gitea/workflows/` (`--platform`): the CI (`mise ci`) and a
   self-hosted [Renovate](renovate.md), with the
   [automerge](renovate.md#automerge-of-what-deploys-nothing). `renovate.json` extends the

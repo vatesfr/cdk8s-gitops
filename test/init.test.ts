@@ -181,6 +181,27 @@ describe("initFiles", () => {
     expect(k8sApiVersion({ ...OPTIONS, k8sVersion: "1.38" })).toBe("1.38.0");
   });
 
+  // after a pull changing the lock file (a bump of this package), a task runs with the new
+  // dependencies: npm ci first, skipped while node_modules is newer than the lock file
+  test("the tasks install the npm dependencies first, when the lock file changed", () => {
+    const toml = initFiles(OPTIONS).get("mise.toml")!;
+    const tasks = new Map(
+      toml
+        .split(/^(?=\[tasks\.)/m)
+        .filter((t) => t.startsWith("[tasks."))
+        .map((t) => [/^\[tasks\.([\w-]+)\]/.exec(t)![1], t])
+    );
+    expect(tasks.get("install")).toContain('sources = ["package.json", "package-lock.json"]');
+    expect(tasks.get("install")).toContain('outputs = ["node_modules/.package-lock.json"]');
+    for (const [name, body] of tasks) {
+      const depends = body.includes('depends = ["install"]');
+      // dependances: npm install itself
+      expect([name, depends]).toEqual([name, !["install", "dependances"].includes(name)]);
+    }
+    expect(tasks.has("synth")).toBe(true);
+    expect(tasks.has("sops")).toBe(true);
+  });
+
   test("the Flux of the cluster follows the repository, sops-decrypts its Secrets", () => {
     const main = initFiles(OPTIONS).get("cdk8s/src/main.ts")!;
     expect(main).toContain(`url: "${OPTIONS.gitUrl}"`);

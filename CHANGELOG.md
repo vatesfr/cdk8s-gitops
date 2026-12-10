@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- The tasks of the `mise.toml` of `init` depend on `install`, which runs `npm ci` only when `package.json` or `package-lock.json` is newer than `node_modules` (`sources`, `outputs`): after a pull bumping this package, `mise sops` or `mise synth` ran with the old version of `node_modules` (a type not exported, a check of another version). Not `dependances` (`npm install` itself)
+
+Upgrading: in `mise.toml`, give `[tasks.install]` its `sources` and `outputs`, and every other task but `dependances` a `depends`:
+
+```toml
+[tasks.install]
+description = "Install the npm dependencies from the lock file, if it changed since (CI, Renovate, the other tasks)"
+run = "npm ci --no-audit --no-fund"
+sources = ["package.json", "package-lock.json"]
+outputs = ["node_modules/.package-lock.json"]
+
+[tasks.synth]
+description = "Synthesize the manifests into ../cdk8s-dist"
+depends = ["install"]
+run = "npm run synth"
+```
+
 ## 0.21.0
 
 - `FluxApp.healthCheckExprs`: the health checks in CEL of the Kustomization of an app (`healthCheckExprs` of Flux), for the custom resources whose conditions kstatus does not read (only `Reconciling` and `Stalled`): `wait: true` found them ready once applied, e.g. the `Cluster` of Cluster API with a dead node. `conditionHealthCheck(apiVersion, kind, condition)`: ready when a condition is `True`. `HealthCheckExpr`

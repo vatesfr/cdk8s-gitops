@@ -437,8 +437,13 @@ function miseToml(o: InitOptions): string {
     kubectl: o.k8sVersion,
     ...(o.sops ? SOPS_TOOLS : {})
   };
-  const task = (name: string, description: string, run: string) =>
-    `[tasks.${name}]\ndescription = ${JSON.stringify(description)}\nrun = ${JSON.stringify(run)}\n`;
+  // the tasks running the code of the project or its npm dependencies depend on install: after
+  // a pull changing the lock file (a bump of this package), they run with the new dependencies,
+  // not with those of node_modules
+  const task = (name: string, description: string, run: string, deps = true) =>
+    `[tasks.${name}]\ndescription = ${JSON.stringify(description)}\n${
+      deps ? 'depends = ["install"]\n' : ""
+    }run = ${JSON.stringify(run)}\n`;
   return [
     `# The tools and the tasks of the repository: \`mise <task>\` works from any directory of it.
 [tools]
@@ -450,15 +455,19 @@ ${Object.entries(tools)
 [task_config]
 dir = "{{config_root}}/${PROJECT_DIR}"
 `,
-    task(
-      "install",
-      "Install the npm dependencies from the lock file (CI, Renovate)",
-      "npm ci --no-audit --no-fund"
-    ),
+    // skipped while node_modules is newer than the lock file: npm writes
+    // node_modules/.package-lock.json at each install
+    `[tasks.install]
+description = "Install the npm dependencies from the lock file, if it changed since (CI, Renovate, the other tasks)"
+run = "npm ci --no-audit --no-fund"
+sources = ["package.json", "package-lock.json"]
+outputs = ["node_modules/.package-lock.json"]
+`,
     task(
       "dependances",
       `Install the npm dependencies${o.hooks ? " and the git hooks (pre-commit: no secret in clear)" : ""}`,
-      `npm install${o.hooks ? " && git config core.hooksPath .githooks" : ""}`
+      `npm install${o.hooks ? " && git config core.hooksPath .githooks" : ""}`,
+      false
     ),
     task(
       "new",
