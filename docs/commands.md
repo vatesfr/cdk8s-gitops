@@ -11,6 +11,7 @@ The commands run in the directory of the cdk8s project (`cdk8s/`), as `npx cdk8s
 | `update-imports` | Writes the imports of `cdk8s.yaml`: the Kubernetes API at `k8sApiVersion`, the CRDs the project synthesizes, the vendored CRDs. Then run `cdk8s import`. It deletes the types of an import that no longer exists, which `cdk8s import` never does |
 | `synth [args]` | Runs `cdk8s synth`. If it fails, the manifests are restored from git: `cdk8s synth` empties the output directory first, and a failing app would otherwise leave a partial output to commit |
 | `new <name>` | Scaffolds an app (see [below](#new)) |
+| `upgrade [--check]` | Brings the tasks of `mise.toml` up to date with this version (see [below](#upgrade)) |
 | `secrets` | `new` starts the secrets of an app, `encrypt` and `decrypt` them, `check` (see [Secrets](secrets.md#commands), and its [workflow](secrets.md#workflow)) |
 
 ## Checks
@@ -166,3 +167,20 @@ elsewhere registers them there too:
 
 In an entry, `{{name}}` is the app, `{{className}}` its chart class, and `{{namespaceKey}}` its
 key in `NAMESPACES`.
+
+## upgrade
+
+`cdk8s-gitops upgrade [--check]` (the mise task `upgrade`) brings the `mise.toml` of the
+repository up to date with the installed version: the tasks `init` writes are rewritten as this
+version writes them, those missing added at the end. The rest is kept as written: the tools and
+their versions, `task_config`, the tasks of the project itself (e.g. a `cilium-preflight`), the
+comments. The tasks follow the options of the repository, as `init` chose them: `sops`,
+`secret-*`, `unsops` with a `.sops.yaml`, `pre-commit` with `.githooks/pre-commit`.
+
+A task of `init` changed by hand is overwritten: give it another name to keep it. `--check`
+writes nothing and fails if a task is not up to date.
+
+Renovate runs it in the pull request of a bump of this package
+([Renovate](renovate.md)). The other files `init` wrote (`charts.yaml`, `src/`, the
+workflows, `renovate.json`) are the project's own: their changes are in the CHANGELOG
+("Upgrading").

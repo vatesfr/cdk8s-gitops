@@ -16,6 +16,7 @@ import {
   encryptSecrets,
   removeSecrets
 } from "./secrets";
+import { upgrade } from "./upgrade";
 import { vendor } from "./vendor";
 
 // cdk8s-gitops <command>, run in the directory of the cdk8s project (its cdk8s.yaml)
@@ -48,6 +49,9 @@ const USAGE = `Usage: cdk8s-gitops <command>
   new <name> [--resource] [--chart <chart>]
                     scaffold an app: its chart (the vendored Helm chart <name> or <chart>,
                     else plain resources), its namespace, its registrations
+  upgrade [--check]  bring the tasks of mise.toml up to date with this version (the tasks
+                    init writes; the other tasks, the tools and the comments kept); --check:
+                    fail if they are not, write nothing
   secrets new [generic|docker-registry|tls] <name>
                     the secrets of an app to fill in: a copy of its example
                     (src/secrets.example/<name>.ts), else a Secret of this type (generic by
@@ -137,6 +141,16 @@ async function main(argv: string[]): Promise<number> {
   if (command === "init") {
     init(".", parseInitArgs(args, ".")).forEach((line) => console.log(line));
     return 0;
+  }
+  // mise.toml, at the root of the repository
+  if (command === "upgrade") {
+    if (args.some((a) => a !== "--check")) {
+      console.error(USAGE);
+      return 1;
+    }
+    const { ok, lines } = upgrade(args.includes("--check"));
+    lines.forEach((line) => (ok ? console.log : console.error)(line));
+    return ok ? 0 : 1;
   }
   const config = loadConfig();
   switch (command) {

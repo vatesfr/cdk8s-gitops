@@ -24,7 +24,7 @@ package on github.com, whatever the platform of your repository:
   with the custom managers of the installed preset.
 - Renovate must be able to read github.com (a token without any permission, `GITHUB_COM_TOKEN`,
   to avoid rate limits), and to run the post-upgrade commands (`allowedCommands`:
-  `^mise trust$`, `^mise run install$`, `^mise run regenerate$`).
+  `^mise trust$`, `^mise run install$`, `^mise run regenerate$`, `^mise run upgrade$`).
 
 Renovate must be self-hosted: the post-upgrade commands need the tooling of the repository,
 which the hosted Renovate app cannot run. `init` writes a workflow for GitHub or Gitea Actions
@@ -41,6 +41,9 @@ which the hosted Renovate app cannot run. `init` writes a workflow for GitHub or
 - **The output is regenerated in the pull request.** A bump in `cdk8s/` runs `mise run install`
   and `mise run regenerate` (vendor, synth, imports), and commits the result. If it did not,
   the CI would fail (`check-vendor`, `check-synth`).
+- **A bump of this package brings the tasks of `mise.toml` up to date** in its pull request
+  (`mise run upgrade`, [upgrade](commands.md#upgrade)): the tasks `init` writes, as the new
+  version writes them; the other tasks and the tools stay as they are.
 - **A pull request behind its base branch is rebased** (`rebaseWhen: behind-base-branch`) and
   its output regenerated. The CI checks what the merge will give: another pull request may have
   changed the same output.

@@ -133,6 +133,16 @@
   ],
   "packageRules": [
     {
+      "description": "This package: the tasks of mise.toml brought up to date with the new version in its PR (`cdk8s-gitops upgrade`, the mise task upgrade, which installs it first). The post-upgrade command must be allowed (allowedCommands)",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@vates/cdk8s-gitops"],
+      "postUpgradeTasks": {
+        "commands": ["mise trust", "mise run upgrade"],
+        "fileFilters": ["mise.toml"],
+        "executionMode": "branch"
+      }
+    },
+    {
       "description": "This preset, in the extends of renovate.json: bumped with the package only (the custom manager above, same PR). The built-in manager of Renovate for presets bumps its tag alone, before the package (a tag has no release date: no release age), and check-versions fails",
       "matchManagers": ["renovate-config"],
       "matchPackageNames": ["vatesfr/cdk8s-gitops"],

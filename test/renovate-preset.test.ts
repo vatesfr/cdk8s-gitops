@@ -1,4 +1,5 @@
 import * as fs from "fs";
+import { initFiles } from "../src/init";
 import {
   packageVersion,
   presetReference,
@@ -147,4 +148,42 @@ test("a release is proposed once 3 days old, this package too", () => {
   expect(
     preset.packageRules.filter((r: { minimumReleaseAge?: unknown }) => "minimumReleaseAge" in r)
   ).toEqual([]);
+});
+
+// a post-upgrade command not allowed fails the pull request (Renovate: allowedCommands)
+test("every post-upgrade command of the preset is allowed by the workflows of init", () => {
+  const commands: string[] = preset.packageRules.flatMap(
+    (r: { postUpgradeTasks?: { commands: string[] } }) => r.postUpgradeTasks?.commands ?? []
+  );
+  expect(commands).toContain("mise run upgrade");
+  for (const platform of ["gitea", "github"] as const) {
+    const files = initFiles({
+      name: "cluster",
+      gitUrl:
+        platform === "gitea"
+          ? "https://git.example.com/org/cluster.git"
+          : "https://github.com/org/cluster.git",
+      clusters: ["prod"],
+      k8sVersion: "1.37.3",
+      ageRecipients: [],
+      mise: true,
+      ci: true,
+      platform,
+      renovate: true,
+      sops: false,
+      hooks: false,
+      giteaUrl: platform === "gitea" ? "https://git.example.com" : undefined,
+      bot: "renovate-bot",
+      botEmail: "renovate@example.com"
+    });
+    const workflow = [...files].find(([f]) => /workflows\/renovate\.ya?ml$/.test(f))![1];
+    const allowed: string[] = JSON.parse(/RENOVATE_ALLOWED_COMMANDS: '([^']+)'/.exec(workflow)![1]);
+    for (const command of commands) {
+      expect([platform, command, allowed.some((a) => new RegExp(a).test(command))]).toEqual([
+        platform,
+        command,
+        true
+      ]);
+    }
+  }
 });

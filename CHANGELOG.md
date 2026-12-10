@@ -3,21 +3,10 @@
 ## Unreleased
 
 - The tasks of the `mise.toml` of `init` depend on `install`, which runs `npm ci` only when `package.json` or `package-lock.json` is newer than `node_modules` (`sources`, `outputs`): after a pull bumping this package, `mise sops` or `mise synth` ran with the old version of `node_modules` (a type not exported, a check of another version). Not `dependances` (`npm install` itself)
+- `upgrade [--check]` (the mise task `upgrade`): brings the tasks of `mise.toml` up to date with the installed version, the tasks `init` writes rewritten, those missing added; the tools, the other tasks and the comments kept. A task of `init` changed by hand is overwritten. `--check` writes nothing, fails if one is not up to date
+- Renovate preset: a bump of this package runs `mise run upgrade` in its pull request (`mise.toml` committed with it). `init` allows the command in the Renovate workflow (`RENOVATE_ALLOWED_COMMANDS`)
 
-Upgrading: in `mise.toml`, give `[tasks.install]` its `sources` and `outputs`, and every other task but `dependances` a `depends`:
-
-```toml
-[tasks.install]
-description = "Install the npm dependencies from the lock file, if it changed since (CI, Renovate, the other tasks)"
-run = "npm ci --no-audit --no-fund"
-sources = ["package.json", "package-lock.json"]
-outputs = ["node_modules/.package-lock.json"]
-
-[tasks.synth]
-description = "Synthesize the manifests into ../cdk8s-dist"
-depends = ["install"]
-run = "npm run synth"
-```
+Upgrading: once, by hand (the task `upgrade` does not exist yet): `npx cdk8s-gitops upgrade` in `cdk8s/`, after the bump, and commit `mise.toml`. Then add `"^mise run upgrade$"` to `RENOVATE_ALLOWED_COMMANDS` of the Renovate workflow, else its pull requests of this package fail their post-upgrade command.
 
 ## 0.21.0
 
