@@ -430,39 +430,36 @@ ${o.sops ? "4" : "3"}. \`kubectl apply -f cdk8s-dist/<cluster>/fluxcd-git/\`: Fl
 `;
 }
 
-function miseToml(o: InitOptions): string {
-  const tools = {
-    ...MISE_TOOLS,
-    // the minor of k8sApiVersion (check-versions)
-    kubectl: o.k8sVersion,
-    ...(o.sops ? SOPS_TOOLS : {})
-  };
+// A task of the mise.toml of init: its name and its section ([tasks.<name>] and its keys)
+export interface MiseTask {
+  readonly name: string;
+  readonly text: string;
+}
+
+// The tasks of the mise.toml of init, for these options: also those `upgrade` brings up to date
+// in an existing project
+export function miseTasks(o: Pick<InitOptions, "sops" | "hooks">): MiseTask[] {
   // the tasks running the code of the project or its npm dependencies depend on install: after
   // a pull changing the lock file (a bump of this package), they run with the new dependencies,
   // not with those of node_modules
-  const task = (name: string, description: string, run: string, deps = true) =>
-    `[tasks.${name}]\ndescription = ${JSON.stringify(description)}\n${
+  const task = (name: string, description: string, run: string, deps = true): MiseTask => ({
+    name,
+    text: `[tasks.${name}]\ndescription = ${JSON.stringify(description)}\n${
       deps ? 'depends = ["install"]\n' : ""
-    }run = ${JSON.stringify(run)}\n`;
+    }run = ${JSON.stringify(run)}\n`
+  });
   return [
-    `# The tools and the tasks of the repository: \`mise <task>\` works from any directory of it.
-[tools]
-${Object.entries(tools)
-  .map(([tool, version]) => `${tool} = "${version}"`)
-  .join("\n")}
-
-# Every task runs in ${PROJECT_DIR}/ (its paths are relative to it: ../cdk8s-dist, src/, ...)
-[task_config]
-dir = "{{config_root}}/${PROJECT_DIR}"
-`,
     // skipped while node_modules is newer than the lock file: npm writes
     // node_modules/.package-lock.json at each install
-    `[tasks.install]
+    {
+      name: "install",
+      text: `[tasks.install]
 description = "Install the npm dependencies from the lock file, if it changed since (CI, Renovate, the other tasks)"
 run = "npm ci --no-audit --no-fund"
 sources = ["package.json", "package-lock.json"]
 outputs = ["node_modules/.package-lock.json"]
-`,
+`
+    },
     task(
       "dependances",
       `Install the npm dependencies${o.hooks ? " and the git hooks (pre-commit: no secret in clear)" : ""}`,
@@ -492,6 +489,11 @@ outputs = ["node_modules/.package-lock.json"]
       "ci",
       "Run the checks of the CI (ciSteps): format, lint, test, vendor, versions, synth, kubeconform, images, secrets. --skip <step>[,<step>]",
       "npx cdk8s-gitops ci"
+    ),
+    task(
+      "upgrade",
+      "Bring the tasks of mise.toml up to date with the installed @vates/cdk8s-gitops (after a bump of it), the other tasks and the tools kept. --check: fail if one is not",
+      "npx cdk8s-gitops upgrade"
     ),
     ...(o.sops
       ? [
@@ -526,6 +528,28 @@ outputs = ["node_modules/.package-lock.json"]
           )
         ]
       : [])
+  ];
+}
+
+function miseToml(o: InitOptions): string {
+  const tools = {
+    ...MISE_TOOLS,
+    // the minor of k8sApiVersion (check-versions)
+    kubectl: o.k8sVersion,
+    ...(o.sops ? SOPS_TOOLS : {})
+  };
+  return [
+    `# The tools and the tasks of the repository: \`mise <task>\` works from any directory of it.
+[tools]
+${Object.entries(tools)
+  .map(([tool, version]) => `${tool} = "${version}"`)
+  .join("\n")}
+
+# Every task runs in ${PROJECT_DIR}/ (its paths are relative to it: ../cdk8s-dist, src/, ...)
+[task_config]
+dir = "{{config_root}}/${PROJECT_DIR}"
+`,
+    ...miseTasks(o).map((t) => t.text)
   ].join("\n");
 }
 
@@ -689,7 +713,7 @@ jobs:
           RENOVATE_ONBOARDING: "false"
           RENOVATE_REQUIRE_CONFIG: "required"
           # the only commands renovate.json may run (postUpgradeTasks of the preset)
-          RENOVATE_ALLOWED_COMMANDS: '["^mise trust$", "^mise run install$", "^mise run regenerate$"]'
+          RENOVATE_ALLOWED_COMMANDS: '["^mise trust$", "^mise run install$", "^mise run regenerate$", "^mise run upgrade$"]'
           LOG_LEVEL: info
 `;
 }
@@ -740,7 +764,7 @@ jobs:
           RENOVATE_ONBOARDING: "false"
           RENOVATE_REQUIRE_CONFIG: "required"
           # the only commands renovate.json may run (postUpgradeTasks of the preset)
-          RENOVATE_ALLOWED_COMMANDS: '["^mise trust$", "^mise run install$", "^mise run regenerate$"]'
+          RENOVATE_ALLOWED_COMMANDS: '["^mise trust$", "^mise run install$", "^mise run regenerate$", "^mise run upgrade$"]'
           LOG_LEVEL: info
 `;
 }

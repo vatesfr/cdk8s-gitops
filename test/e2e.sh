@@ -43,6 +43,8 @@ mise run import
 mise synth
 git add -A
 mise ci
+# the mise.toml of init is what upgrade writes
+mise run upgrade --check
 git commit -qm "feat: the project"
 
 step "An app from a Helm chart"
