@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.25.1
 
 - `PinnedImagesExporter`: an image in `error` is checked again in the same check (3 times, one minute apart), and the first check waits 10 seconds: its first requests, before the network of the new pod was ready, left images in `error` until the next check, 6 hours later. Its log tells why an image is not `ok`
 - `check-images`, `pin-images`: a registry that cannot be reached says why (the network error `fetch` hides behind "fetch failed")
