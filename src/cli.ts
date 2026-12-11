@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-import { checkImages } from "./check-images";
+import { execSync } from "child_process";
 import { checkVendor } from "./check-vendor";
 import { checkVersions } from "./check-versions";
 import { checkSynth, kubeconform, safeSynth } from "./checks";
 import { ciSummary, runCi } from "./ci";
 import { loadConfig, ProjectConfig } from "./config";
 import { updateImports } from "./imports";
+import { checkProjectImages, pinImages } from "./image-lock";
 import { init, parseInitArgs } from "./init";
 import { newApp } from "./new-app";
 import { newSecret, SecretType } from "./new-secret";
@@ -38,7 +39,15 @@ const USAGE = `Usage: cdk8s-gitops <command>
                     manifests from git (no partial output left to commit)
   check-synth       fail if the synthesized manifests differ from a synth from scratch
   kubeconform       validate the synthesized manifests offline (needs kubeconform)
-  check-images      fail if an image of the synthesized manifests is not in its registry
+  check-images      fail if an image of the synthesized manifests is not in its registry;
+                    with the lock of pin-images, also if one is not pinned by it, warn if a
+                    tag of the lock points now to another image
+  pin-images [--init] [--refresh]
+                    pin the images by digest (after a synth): the digests of the new images
+                    of the manifests and of the Cluster API components added to the lock
+                    (imagesLockFile), those no longer used removed, then synth if it
+                    changed; --init: create the lock (nothing pinned without it);
+                    --refresh: resolve every tag again
   check-vendor      fail if the vendor directory or its module is not what charts.yaml
                     declares (run \`vendor\`)
   check-versions    fail if a version of the versions file is not updated by Renovate, or
@@ -177,13 +186,33 @@ async function main(argv: string[]): Promise<number> {
     case "kubeconform":
       return kubeconform(config);
     case "check-images": {
-      const { images, errors } = await checkImages(config.distDir);
+      const { images, errors, warnings } = await checkProjectImages(config);
+      warnings.forEach((w) => console.warn(`WARNING: ${w}`));
       if (errors.length > 0) {
         console.error(errors.map((e) => `ERROR: ${e}`).join("\n"));
         console.error("Check the image name and version.");
         return 1;
       }
       console.log(`Images OK: ${images.length} images exist in their registries`);
+      return 0;
+    }
+    case "pin-images": {
+      if (args.some((a) => a !== "--init" && a !== "--refresh")) {
+        console.error(USAGE);
+        return 1;
+      }
+      const { ok, changed, lines } = await pinImages(config, {
+        init: args.includes("--init"),
+        refresh: args.includes("--refresh")
+      });
+      lines.forEach((line) => (ok ? console.log : console.error)(line));
+      if (!ok) {
+        return 1;
+      }
+      if (changed) {
+        // the manifests with the new digests
+        execSync(config.synthCommand, { stdio: "inherit" });
+      }
       return 0;
     }
     case "check-vendor":

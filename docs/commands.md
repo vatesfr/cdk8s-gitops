@@ -12,6 +12,7 @@ The commands run in the directory of the cdk8s project (`cdk8s/`), as `npx cdk8s
 | `synth [args]` | Runs `cdk8s synth`. If it fails, the manifests are restored from git: `cdk8s synth` empties the output directory first, and a failing app would otherwise leave a partial output to commit |
 | `new <name>` | Scaffolds an app (see [below](#new)) |
 | `upgrade [--check]` | Brings the tasks of `mise.toml` up to date with this version (see [below](#upgrade)) |
+| `pin-images [--init] [--refresh]` | Pins the images by digest (see [below](#pin-images)) |
 | `secrets` | `new` starts the secrets of an app, `encrypt` and `decrypt` them, `check` (see [Secrets](secrets.md#commands), and its [workflow](secrets.md#workflow)) |
 
 ## Checks
@@ -22,7 +23,7 @@ The synth cannot see everything. These checks are meant for the CI:
 | --- | --- |
 | `check-synth` | the committed (or staged) manifests differ from a synth from scratch |
 | `kubeconform` | a manifest does not match its schema (offline, see below) |
-| `check-images` | an image of the manifests does not exist in its registry |
+| `check-images` | an image of the manifests does not exist in its registry; with the lock of [`pin-images`](#pin-images), an image is not pinned by it |
 | `check-vendor` | `vendor/` or `src/config-vendor.ts` is not what `charts.yaml` declares |
 | `check-versions` | a version set in code is not updated by Renovate, or `kubectl` does not target the cluster |
 | `secrets check` | a secret is committed in clear (see [Secrets](secrets.md#checks)) |
@@ -54,6 +55,39 @@ from a secret holding a read-only token:
 mkdir -p ~/.docker && printf '{"auths":{"%s":{"auth":"%s"}}}' registry.example.com \
   "$(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_TOKEN" | base64 -w0)" > ~/.docker/config.json
 ```
+
+With the lock of [`pin-images`](#pin-images), it also fails on an image not pinned by it (the
+manifests and the components of Cluster API), or an image of the lock no longer used, and checks
+the digests. A tag of the lock that points now to another image is a warning, not an error: the
+lock keeps its digest.
+
+## pin-images
+
+A tag can be pushed again (a new build, a compromised registry or account): what a node pulls
+when a pod starts is then not the image the review of its version saw. `pin-images` pins them:
+the lock (`imagesLockFile`, default `images.lock.yaml`, committed) maps each image to the digest
+of its manifest (of its index for a multi-architecture image), and the synth writes
+`<image>:<tag>@<digest>`, offline:
+
+- `CustomApp` pins every `image` of its objects (a string, or the `{ repository, tag }` of
+  custom resources such as those of VictoriaMetrics, whose tag gets the digest), CRDs excepted;
+- `CapiComponents` pins the `image:` lines of the components in its ConfigMap.
+
+An image pinned already (the chart of Cilium pins its own) is left as it is. An image a
+controller chooses at run time (not in the manifests) is not pinned.
+
+`pin-images` reads the images of the synthesized manifests and of the vendored components of
+Cluster API (synth first: the mise task `pin-images` does), asks their registries the digests of
+the new ones (as `check-images`: `HEAD`, the Docker config for private images), removes those no
+longer used, then synthesizes again if the lock changed. An image already in the lock keeps its
+digest: `--refresh` resolves every tag again (after a warning of `check-images`, once the new
+image is checked). `mise regenerate` runs it last: a bump by Renovate pins its new images in its
+pull request. With a private image, the workflow of Renovate writes the Docker config too, as
+the CI does for `check-images` (the `hostRules` of Renovate are not read by the commands it
+runs).
+
+Without the lock file nothing is pinned, and `pin-images` does nothing: `--init` creates it. The
+first synth after it changes the image of every workload, which the cluster rolls out once.
 
 ### check-vendor
 

@@ -13,6 +13,7 @@ typo is not silently ignored.
 | `chartsFile` | `charts.yaml` | what is vendored (see [Project setup](project.md#chartsyaml)) |
 | `vendorDir` | `vendor` | |
 | `vendorConfigFile` | `src/config-vendor.ts` | |
+| `imagesLockFile` | `images.lock.yaml` | the digests of the images ([`pin-images`](commands.md#pin-images)); without it, nothing pinned |
 | `helmValuesTypesDir` | `src/imports/helm-values` | emptied by `vendor` |
 | `distDir` | `../cdk8s-dist` | the synthesized manifests, all environments |
 | `crdSourceDir` | `../cdk8s-dist/prod` | the environment whose `<app>-crds/` are imported and checked by `kubeconform`. A list when the environments have different apps (a CRD found in several: the first one) |

@@ -2,6 +2,7 @@ import * as fs from "fs";
 import { gzipSync } from "zlib";
 import { ApiObject } from "cdk8s";
 import { Construct } from "constructs";
+import { imageLockOf, pinImagesInText } from "./image-lock";
 
 // The components of a Cluster API provider for cluster-api-operator, from the files `vendor`
 // downloaded (capiComponents of charts.yaml, the constants <NAME>_COMPONENTS and
@@ -9,7 +10,8 @@ import { Construct } from "constructs";
 // downloads them from the release at each install or upgrade (fetchConfig.url, or its
 // defaults), a file the review of the vendored one did not see.
 // The ConfigMap of its fetchConfig.selector (the format of cluster-api-operator: the version
-// in a label, the keys metadata and components, compressed when large).
+// in a label, the keys metadata and components, compressed when large). The images of the
+// components pinned by the lock of the app, if it has one (src/image-lock.ts).
 
 // Labels and annotation of cluster-api-operator
 export const CAPI_VERSION_LABEL = "provider.cluster.x-k8s.io/version";
@@ -38,7 +40,10 @@ export class CapiComponents extends Construct {
 
   constructor(scope: Construct, id: string, props: CapiComponentsProps) {
     super(scope, id);
-    const components = fs.readFileSync(props.componentsFile);
+    // its images pinned by the lock of the app (CustomApp), as those of the other objects
+    const lock = imageLockOf(this);
+    const text = fs.readFileSync(props.componentsFile, "utf8");
+    const components = Buffer.from(lock ? pinImagesInText(text, lock) : text);
     const metadata = fs.readFileSync(props.metadataFile, "utf8");
     const compress = components.length > CAPI_COMPRESS_ABOVE;
 

@@ -1,3 +1,4 @@
+import * as crypto from "crypto";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -183,47 +184,73 @@ async function pullToken(
   return body.token ?? body.access_token;
 }
 
-// Returns why `image` cannot be pulled, or undefined when it exists.
-export async function checkImage(
+// The digest of the manifest of `image` in its registry (a multi-architecture image: of its
+// index, what a node pulls whatever its architecture), or why it cannot be pulled. A HEAD
+// request: the digest is in its Docker-Content-Digest header; a registry that does not send it
+// is asked the manifest (GET), its digest computed (the sha256 of its bytes).
+export async function manifestDigest(
   image: string,
   fetchFn: typeof fetch = fetch,
   auths: RegistryAuths = {}
-): Promise<string | undefined> {
+): Promise<{ digest: string } | { error: string }> {
   const { registry, repository, reference } = parseImageRef(image);
   const url = `https://${registry}/v2/${repository}/manifests/${reference}`;
   const basic = auths[registry];
-  const head = (authorization?: string) =>
+  const request = (method: string, authorization?: string) =>
     fetchFn(url, {
-      method: "HEAD",
+      method,
       headers: {
         Accept: MANIFEST_TYPES,
         ...(authorization ? { Authorization: authorization } : {})
       }
     });
   try {
-    let res = await head();
+    let authorization: string | undefined;
+    let res = await request("HEAD");
     if (res.status === 401) {
       const header = res.headers.get("www-authenticate") ?? "";
       const token = await pullToken(header, repository, fetchFn, basic);
       if (token) {
-        res = await head(`Bearer ${token}`);
+        authorization = `Bearer ${token}`;
       } else if (basic && /(^|,\s*)Basic\b/i.test(header)) {
         // a registry with Basic authentication only
-        res = await head(`Basic ${basic}`);
+        authorization = `Basic ${basic}`;
+      }
+      if (authorization) {
+        res = await request("HEAD", authorization);
       }
     }
     if (res.ok) {
-      return undefined;
+      const digest = res.headers.get("docker-content-digest");
+      if (digest) {
+        return { digest };
+      }
+      const get = await request("GET", authorization);
+      if (get.ok) {
+        const bytes = Buffer.from(await get.arrayBuffer());
+        return { digest: `sha256:${crypto.createHash("sha256").update(bytes).digest("hex")}` };
+      }
+      res = get;
     }
     // Docker Hub answers 401 for a repository that does not exist
     if (res.status === 404 || res.status === 401) {
       const why = basic ? "" : ", or private: credentials in the Docker config";
-      return `${image}: not found in ${registry}${why}`;
+      return { error: `${image}: not found in ${registry}${why}` };
     }
-    return `${image}: ${registry} answered HTTP ${res.status}`;
+    return { error: `${image}: ${registry} answered HTTP ${res.status}` };
   } catch (err) {
-    return `${image}: cannot reach ${registry} (${(err as Error).message})`;
+    return { error: `${image}: cannot reach ${registry} (${(err as Error).message})` };
   }
+}
+
+// Returns why `image` cannot be pulled, or undefined when it exists.
+export async function checkImage(
+  image: string,
+  fetchFn: typeof fetch = fetch,
+  auths: RegistryAuths = {}
+): Promise<string | undefined> {
+  const result = await manifestDigest(image, fetchFn, auths);
+  return "error" in result ? result.error : undefined;
 }
 
 // Checks the images of distDir, 8 at a time (a few registries, a few dozen images): the
