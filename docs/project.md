@@ -182,4 +182,5 @@ new InfrastructureProvider(this, "vates", {
 
 One ConfigMap per provider matches its selector (the operator refuses more). A bump of its URL
 in `charts.yaml` (Renovate) vendors the new files: the pull request shows what will be
-installed.
+installed. With the lock of [`pin-images`](commands.md#pin-images), the images of the
+components are pinned in the ConfigMap.

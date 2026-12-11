@@ -7,6 +7,7 @@ export {
   applyChartNamespace,
   Chart,
   CustomApp,
+  CustomAppProps,
   DeepPartial,
   Helm,
   HELM_API_VERSIONS,
@@ -30,6 +31,15 @@ export {
   CapiComponents,
   CapiComponentsProps
 } from "./capi";
+export {
+  ImageLock,
+  imageLockOf,
+  ImagePinResolver,
+  isPinned,
+  pinImage,
+  pinImagesInText,
+  readImageLock
+} from "./image-lock";
 
 // Flux
 export {
@@ -90,7 +100,15 @@ export { vendor } from "./vendor";
 export { updateImports } from "./imports";
 export { generateHelmValuesTypes } from "./helm-values-types";
 export { checkSynth, kubeconform } from "./checks";
-export { checkImages, distImages } from "./check-images";
+export { checkImages, distImages, manifestDigest } from "./check-images";
+export {
+  checkPinned,
+  checkProjectImages,
+  pinImages,
+  PinImagesOptions,
+  PinImagesResult,
+  ProjectImagesCheck
+} from "./image-lock";
 export { checkVendor } from "./check-vendor";
 export { checkVersions } from "./check-versions";
 export { CI_COMMANDS, CiResult, ciSummary, runCi } from "./ci";

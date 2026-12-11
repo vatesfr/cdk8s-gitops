@@ -3,6 +3,7 @@ import * as fs from "fs";
 import { stringify } from "yaml";
 import { kubeMinorVersion, loadChartsYaml } from "./charts-yaml";
 import { loadConfig } from "./config";
+import { ImageLock, ImagePinResolver, readImageLock } from "./image-lock";
 import { Construct } from "constructs";
 import {
   App,
@@ -114,12 +115,31 @@ export class Chart extends BaseChart {
 // -------------------------
 // App wrapper
 // -------------------------
+export interface CustomAppProps extends AppProps {
+  // The digests of the images (src/image-lock.ts): default, the lock file of the project
+  // (imagesLockFile), if it exists; `null`: nothing pinned
+  readonly imageLock?: ImageLock | null;
+}
+
+// An App writing one file per object, with the images pinned by the lock of the project
 export class CustomApp extends App {
-  constructor(props?: AppProps) {
+  // the lock its images are pinned with (CapiComponents too), undefined: none
+  public readonly imageLock?: ImageLock;
+
+  constructor(props?: CustomAppProps) {
+    const imageLock =
+      props?.imageLock === null
+        ? undefined
+        : (props?.imageLock ?? readImageLock(loadConfig().imagesLockFile));
     super({
       ...props,
-      yamlOutputType: props?.yamlOutputType ?? YamlOutputType.FILE_PER_RESOURCE
+      yamlOutputType: props?.yamlOutputType ?? YamlOutputType.FILE_PER_RESOURCE,
+      resolvers: [
+        ...(imageLock ? [new ImagePinResolver(imageLock)] : []),
+        ...(props?.resolvers ?? [])
+      ]
     });
+    this.imageLock = imageLock;
   }
 
   public override synth(): void {

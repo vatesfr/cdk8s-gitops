@@ -478,10 +478,15 @@ outputs = ["node_modules/.package-lock.json"]
     ),
     task(
       "regenerate",
-      "Regenerate everything from charts.yaml and src/: vendor, synth, import the CRDs, synth again (after a bump, e.g. by Renovate)",
-      "npm run vendor && npm run synth && npm run update-imports && npm run synth"
+      "Regenerate everything from charts.yaml and src/: vendor, synth, import the CRDs, synth again, pin the new images (after a bump, e.g. by Renovate)",
+      "npm run vendor && npm run synth && npm run update-imports && npm run synth && npx cdk8s-gitops pin-images"
     ),
     task("synth", "Synthesize the manifests into ../cdk8s-dist", "npm run synth"),
+    task(
+      "pin-images",
+      "Pin the images by digest (images.lock.yaml): synth, the digests of the new images added, synth again. --init: start pinning; --refresh: resolve every tag again",
+      "npm run synth && npx cdk8s-gitops pin-images"
+    ),
     task("lint", "Run ESLint", "npm run lint"),
     task("format", "Format the code with Prettier", "npm run format"),
     task("test", "Run the Jest tests", "npm test"),

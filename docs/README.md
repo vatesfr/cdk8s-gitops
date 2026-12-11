@@ -23,7 +23,8 @@ is not exported, open an issue. The types are in `lib/index.d.ts`.
 | Export | |
 | --- | --- |
 | `Helm<Values>`, `DeepPartial` | `cdk8s.Helm` with typed values, the `--kube-version` of `charts.yaml` and the `--api-versions` of `HELM_API_VERSIONS` ([Project setup](project.md#building-blocks)) |
-| `Chart`, `CustomApp` | stable object names, one file per object, the CRDs of an app in `<app>-crds/` |
+| `Chart`, `CustomApp`, `CustomAppProps` | stable object names, one file per object, the CRDs of an app in `<app>-crds/`, the images pinned by the lock of the project ([`pin-images`](commands.md#pin-images)) |
+| `ImageLock`, `readImageLock`, `ImagePinResolver`, `imageLockOf`, `pinImage`, `pinImagesInText`, `isPinned` | the images pinned by digest, for a construct writing images out of the objects (as `CapiComponents` does) |
 | `applyChartNamespace`, `helmObject` | the namespace `helm template` leaves out; an object of a chart, to patch it |
 | `SharedSecret`, `RegistryPullSecret` | the same Secret in several namespaces; an image pull Secret ([Secrets](secrets.md)) |
 
@@ -49,7 +50,8 @@ is not exported, open an issue. The types are in `lib/index.d.ts`.
 ### Tooling
 
 The commands are also exported as functions, for a script of the project: `vendor`,
-`updateImports`, `checkSynth`, `kubeconform`, `checkImages`, `checkVendor`, `checkVersions`,
+`updateImports`, `checkSynth`, `kubeconform`, `checkImages`, `checkProjectImages`, `pinImages`,
+`checkPinned`, `manifestDigest`, `checkVendor`, `checkVersions`,
 `runCi`, `newApp`, `newSecret`, `init`, `encryptSecrets`, `decryptSecrets`, `removeSecrets`, `checkSecrets`, and `automerge`
 with the APIs it uses (`forgeApi`, `GiteaApi`, `GitHubApi`). Also `generateHelmValuesTypes`
 (the types of the values of Helm charts), `distImages` (the images of the manifests), and
