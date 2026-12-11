@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.24.1
 
 - `upgrade` also sets the tag of the Renovate preset in `renovate.json` to the installed version (the rest of the file unchanged): after a bump by hand, `check-versions` failed until it was edited. Renovate bumps it itself with the package
 
