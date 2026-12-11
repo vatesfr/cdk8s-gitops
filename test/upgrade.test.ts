@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { initFiles, InitOptions, miseTasks } from "../src/init";
-import { upgrade, upgradeMiseToml } from "../src/upgrade";
+import { upgrade, upgradeMiseToml, upgradeRenovatePreset } from "../src/upgrade";
 
 const OPTIONS: InitOptions = {
   name: "kubernetes-mgmt",
@@ -97,11 +97,14 @@ describe("upgrade", () => {
     const root = repo({ "mise.toml": OLD, ".sops.yaml": "", ".githooks/pre-commit": "" });
     const check = upgrade(true, root);
     expect(check.ok).toBe(false);
-    expect(check.lines).toContain("  task synth: updated");
+    expect(check.lines).toContain("  mise.toml: task synth updated");
     expect(fs.readFileSync(path.join(root, "mise.toml"), "utf8")).toBe(OLD);
 
     expect(upgrade(false, root).ok).toBe(true);
-    expect(upgrade(true, root)).toEqual({ ok: true, lines: ["mise.toml is up to date"] });
+    expect(upgrade(true, root)).toEqual({
+      ok: true,
+      lines: ["mise.toml and renovate.json are up to date"]
+    });
   });
 
   // the options of init read from the repository: no task sops without .sops.yaml
@@ -116,5 +119,53 @@ describe("upgrade", () => {
 
   test("no mise.toml: nothing to do", () => {
     expect(upgrade(true, repo({})).ok).toBe(true);
+  });
+});
+
+// renovate.json as a project has it: its own settings around the preset
+const RENOVATE = `{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "github>vatesfr/cdk8s-gitops:renovate-preset#v0.23.0"
+  ],
+  "timezone": "Europe/Paris"
+}
+`;
+
+describe("upgradeRenovatePreset", () => {
+  test("the tag of the preset at the version, the rest of the text unchanged", () => {
+    expect(upgradeRenovatePreset(RENOVATE, "0.24.1")).toBe(
+      RENOVATE.replace("#v0.23.0", "#v0.24.1")
+    );
+  });
+
+  test("a preset without a tag gets one", () => {
+    const untagged = RENOVATE.replace("#v0.23.0", "");
+    expect(upgradeRenovatePreset(untagged, "0.24.1")).toBe(
+      RENOVATE.replace("#v0.23.0", "#v0.24.1")
+    );
+  });
+
+  test("at the version already, or no preset: nothing to change", () => {
+    expect(upgradeRenovatePreset(RENOVATE, "0.23.0")).toBeUndefined();
+    expect(
+      upgradeRenovatePreset('{ "extends": ["config:recommended"] }', "0.24.1")
+    ).toBeUndefined();
+  });
+
+  test("upgrade: renovate.json written, --check fails first", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "upgrade-"));
+    fs.writeFileSync(path.join(root, "renovate.json"), RENOVATE);
+    expect(upgrade(true, root, "0.24.1")).toEqual({
+      ok: false,
+      lines: [
+        "Not up to date (run `cdk8s-gitops upgrade`):",
+        "  renovate.json: the preset at v0.24.1"
+      ]
+    });
+    expect(upgrade(false, root, "0.24.1").ok).toBe(true);
+    expect(fs.readFileSync(path.join(root, "renovate.json"), "utf8")).toContain("#v0.24.1");
+    expect(upgrade(true, root, "0.24.1").ok).toBe(true);
   });
 });

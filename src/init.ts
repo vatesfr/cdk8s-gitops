@@ -497,7 +497,7 @@ outputs = ["node_modules/.package-lock.json"]
     ),
     task(
       "upgrade",
-      "Bring the tasks of mise.toml up to date with the installed @vates/cdk8s-gitops (after a bump of it), the other tasks and the tools kept. --check: fail if one is not",
+      "Bring the tasks of mise.toml and the Renovate preset of renovate.json up to date with the installed @vates/cdk8s-gitops (after a bump of it), the other tasks and the tools kept. --check: fail if one is not",
       "npx cdk8s-gitops upgrade"
     ),
     ...(o.sops

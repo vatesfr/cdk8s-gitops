@@ -59,8 +59,9 @@ const USAGE = `Usage: cdk8s-gitops <command>
                     scaffold an app: its chart (the vendored Helm chart <name> or <chart>,
                     else plain resources), its namespace, its registrations
   upgrade [--check]  bring the tasks of mise.toml up to date with this version (the tasks
-                    init writes; the other tasks, the tools and the comments kept); --check:
-                    fail if they are not, write nothing
+                    init writes; the other tasks, the tools and the comments kept), and the
+                    tag of the Renovate preset of renovate.json; --check: fail if they are
+                    not, write nothing
   secrets new [generic|docker-registry|tls] <name>
                     the secrets of an app to fill in: a copy of its example
                     (src/secrets.example/<name>.ts), else a Secret of this type (generic by
