@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.25.0
 
 - `PinnedImagesExporter`: the status of the images the cluster runs pinned by digest, as metrics (`pinned_image_status{image, status}`: `ok`, `moved`, `missing`, `error`; `pinned_images_check_success`, `pinned_images_last_check_timestamp_seconds`), for alerts: a tag pushed again (the cluster keeps the digest, someone must know) or a digest deleted from its registry (the next pod on a new node cannot start). From the cluster, its pods listed every few hours, no git nor CI. Node runs its program from a ConfigMap on the official image of Node (`PINNED_IMAGES_EXPORTER_IMAGE`), a `VMServiceScrape` for VictoriaMetrics
 - The registry client of `check-images` in its own module, shared with the exporter (`parseImageRef`, `manifestDigest`, `bearerChallenge` still exported by `check-images`); `manifestDigest` tells a manifest not found (`notFound`)
