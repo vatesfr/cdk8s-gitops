@@ -100,7 +100,7 @@ export { vendor } from "./vendor";
 export { updateImports } from "./imports";
 export { generateHelmValuesTypes } from "./helm-values-types";
 export { checkSynth, kubeconform } from "./checks";
-export { checkImages, distImages, manifestDigest } from "./check-images";
+export { checkImages, distImages, manifestDigest, tagOnlyImages } from "./check-images";
 export {
   checkPinned,
   checkProjectImages,

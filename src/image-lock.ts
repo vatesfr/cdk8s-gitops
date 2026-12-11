@@ -3,7 +3,14 @@ import { IResolver, ResolutionContext } from "cdk8s";
 import { Construct } from "constructs";
 import { parse, parseAllDocuments, stringify } from "yaml";
 import { loadChartsYaml } from "./charts-yaml";
-import { distImages, dockerAuths, findImages, manifestDigest, RegistryAuths } from "./check-images";
+import {
+  distImages,
+  dockerAuths,
+  findImages,
+  manifestDigest,
+  RegistryAuths,
+  tagOnlyImages
+} from "./check-images";
 import { ProjectConfig } from "./config";
 import { vendorPaths } from "./vendor";
 
@@ -230,7 +237,8 @@ export async function pinImages(
 }
 
 // The errors of the pinning of the project, offline: an image not pinned (`pin-images` not run
-// since it was added), an image of the lock no longer used
+// since it was added), an image without its repository (not pinned), an image of the lock no
+// longer used
 export function checkPinned(config: ProjectConfig, lock: ImageLock): string[] {
   const images = projectImages(config);
   const dist = new Set(distImages(config.distDir));
@@ -239,6 +247,12 @@ export function checkPinned(config: ProjectConfig, lock: ImageLock): string[] {
     if (!isPinned(image) && (dist.has(image) || lock[image] === undefined)) {
       errors.push(`${image}: not pinned by a digest (run \`mise pin-images\`)`);
     }
+  }
+  // a custom resource whose operator chooses the repository: its image is not pinned, silently
+  for (const where of tagOnlyImages(config.distDir)) {
+    errors.push(
+      `${where}: an image without its repository (the default of its operator) cannot be pinned: write its repository`
+    );
   }
   const used = new Set(imagesToLock(images, lock));
   for (const image of Object.keys(lock)) {
