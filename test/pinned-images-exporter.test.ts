@@ -2,7 +2,13 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { Chart, Testing } from "cdk8s";
-import { checkPinnedImage, metricsText, pinnedImages } from "../src/pinned-images-exporter-main";
+import {
+  checkPinnedImage,
+  checkPinnedImages,
+  metricsText,
+  pinnedImages
+} from "../src/pinned-images-exporter-main";
+import { manifestDigest } from "../src/registry";
 import { PINNED_IMAGES_EXPORTER_IMAGE, PinnedImagesExporter } from "../src/pinned-images-exporter";
 import { CustomApp } from "../src/wrapper";
 
@@ -60,15 +66,74 @@ describe("checkPinnedImage", () => {
     ["the tag no longer exists", [A], {}, "moved"],
     ["the digest no longer exists", [B], { "1": B }, "missing"]
   ])("%s", async (_what, digests, tags, status) => {
-    expect(await checkPinnedImage(`r.io/a:1@${A}`, registry(digests, tags))).toBe(status);
+    expect((await checkPinnedImage(`r.io/a:1@${A}`, registry(digests, tags))).status).toBe(status);
   });
 
   test("a registry that fails: error", async () => {
-    expect(await checkPinnedImage(`r.io/a:1@${A}`, registry([A], { "1": A }, 503))).toBe("error");
+    expect(await checkPinnedImage(`r.io/a:1@${A}`, registry([A], { "1": A }, 503))).toEqual({
+      status: "error",
+      reason: `r.io/a:1@${A}: r.io answered HTTP 503`
+    });
   });
 
   test("pinned without a tag: its digest only", async () => {
-    expect(await checkPinnedImage(`r.io:5000/a@${A}`, registry([A], {}))).toBe("ok");
+    expect(await checkPinnedImage(`r.io:5000/a@${A}`, registry([A], {}))).toEqual({
+      status: "ok"
+    });
+  });
+});
+
+describe("checkPinnedImages", () => {
+  // the network down for the first `failures` requests (a new pod), then a registry where
+  // every image is ok
+  function flaky(failures: number) {
+    let calls = 0;
+    return (async () => {
+      if (calls++ < failures) {
+        throw Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+      }
+      return new Response(null, { status: 200, headers: { "docker-content-digest": A } });
+    }) as unknown as typeof fetch;
+  }
+
+  test("an image in error checked again after a while, until it is not", async () => {
+    const sleeps: number[] = [];
+    const sleep = async (ms: number) => void sleeps.push(ms);
+    const images = [`r.io/a:1@${A}`, `r.io/b:1@${A}`];
+    const checks = await checkPinnedImages(images, { fetchFn: flaky(1), sleep });
+    expect([...checks.values()].map((c) => c.status)).toEqual(["ok", "ok"]);
+    expect(sleeps).toEqual([60_000]);
+  });
+
+  test("still in error after the attempts: error, with why", async () => {
+    const sleep = async () => undefined;
+    const checks = await checkPinnedImages([`r.io/a:1@${A}`], {
+      fetchFn: flaky(100),
+      sleep,
+      attempts: 2
+    });
+    expect(checks.get(`r.io/a:1@${A}`)).toEqual({
+      status: "error",
+      reason: `r.io/a:1@${A}: cannot reach r.io (fetch failed: ECONNREFUSED)`
+    });
+  });
+
+  test("ok at once: no wait", async () => {
+    const sleeps: number[] = [];
+    await checkPinnedImages([`r.io/a:1@${A}`], {
+      fetchFn: flaky(0),
+      sleep: async (ms: number) => void sleeps.push(ms)
+    });
+    expect(sleeps).toEqual([]);
+  });
+});
+
+test("manifestDigest: the network error behind fetch failed", async () => {
+  const fetchFn = (async () => {
+    throw Object.assign(new Error("fetch failed"), { cause: new Error("connect ETIMEDOUT") });
+  }) as unknown as typeof fetch;
+  expect(await manifestDigest("r.io/a:1", fetchFn)).toEqual({
+    error: "r.io/a:1: cannot reach r.io (fetch failed: connect ETIMEDOUT)"
   });
 });
 
@@ -137,6 +202,7 @@ describe("PinnedImagesExporter", () => {
     ]);
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const program = require(path.join(dir, "pinned-images-exporter-main.js"));
+    expect(program.checkPinnedImages).toBeDefined();
     expect(program.pinnedImages([{ spec: { containers: [{ image: `a:1@${A}` }] } }])).toEqual([
       `a:1@${A}`
     ]);

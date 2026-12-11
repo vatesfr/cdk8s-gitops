@@ -16,7 +16,8 @@ import { manifestDigest } from "./registry";
 //   pinned_images_last_check_timestamp_seconds  the end of the last check
 //   pinned_images_check_success                 1 if the pods could be listed
 // The images of the pods (containers, init and ephemeral) of every namespace, but those of
-// EXCLUDE (prefixes, comma separated: private registries), anonymously.
+// EXCLUDE (prefixes, comma separated: private registries), anonymously. An image in error is
+// checked again (checkPinnedImages); the reason of a status not ok is in the log.
 
 export type PinnedImageStatus = "ok" | "moved" | "missing" | "error";
 
@@ -43,27 +44,69 @@ export function pinnedImages(pods: readonly any[], exclude: readonly string[] = 
   return [...images].sort();
 }
 
-// The status of a pinned image: its digest asked to the registry, then its tag (if it has one)
+// The status of a pinned image, and why when it is not ok: its digest asked to the registry,
+// then its tag (if it has one)
+export interface PinnedImageCheck {
+  readonly status: PinnedImageStatus;
+  readonly reason?: string;
+}
+
 export async function checkPinnedImage(
   image: string,
   fetchFn: typeof fetch = fetch
-): Promise<PinnedImageStatus> {
+): Promise<PinnedImageCheck> {
   const at = image.indexOf("@");
   const name = image.slice(0, at);
   const digest = image.slice(at + 1);
   const byDigest = await manifestDigest(image, fetchFn);
   if ("error" in byDigest) {
-    return byDigest.notFound ? "missing" : "error";
+    return { status: byDigest.notFound ? "missing" : "error", reason: byDigest.error };
   }
   // <name>@<digest> without a tag (a ":" after the last "/"): nothing more to compare
   if (!/:[^/]+$/.test(name)) {
-    return "ok";
+    return { status: "ok" };
   }
   const byTag = await manifestDigest(name, fetchFn);
   if ("error" in byTag) {
-    return byTag.notFound ? "moved" : "error";
+    return { status: byTag.notFound ? "moved" : "error", reason: byTag.error };
   }
-  return byTag.digest === digest ? "ok" : "moved";
+  return byTag.digest === digest
+    ? { status: "ok" }
+    : { status: "moved", reason: `${name} points to ${byTag.digest}` };
+}
+
+export interface CheckOptions {
+  readonly fetchFn?: typeof fetch;
+  // the checks of an image in error, the first one included (default 3)
+  readonly attempts?: number;
+  // between two of them (default 1 minute)
+  readonly retryDelayMs?: number;
+  readonly sleep?: (ms: number) => Promise<void>;
+}
+
+// The checks of `images`, 4 at a time (a few registries, a few dozen images); those in error
+// checked again after a while, a few times: a failure of the network (the first seconds of the
+// pod) or of a registry leaves no image without a status until the next check
+export async function checkPinnedImages(
+  images: readonly string[],
+  options: CheckOptions = {}
+): Promise<Map<string, PinnedImageCheck>> {
+  const attempts = options.attempts ?? 3;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const checks = new Map<string, PinnedImageCheck>();
+  let todo = [...images];
+  for (let attempt = 1; attempt <= attempts && todo.length > 0; attempt++) {
+    if (attempt > 1) {
+      await sleep(options.retryDelayMs ?? 60_000);
+    }
+    for (let i = 0; i < todo.length; i += 4) {
+      const batch = todo.slice(i, i + 4);
+      const results = await Promise.all(batch.map((x) => checkPinnedImage(x, options.fetchFn)));
+      batch.forEach((image, j) => checks.set(image, results[j]));
+    }
+    todo = todo.filter((image) => checks.get(image)?.status === "error");
+  }
+  return checks;
 }
 
 const label = (value: string) => value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
@@ -133,20 +176,15 @@ async function main(): Promise<void> {
     running = true;
     try {
       const images = pinnedImages(await listPods(), exclude);
-      const next = new Map<string, PinnedImageStatus>();
-      // 4 at a time: a few registries, a few dozen images
-      for (let i = 0; i < images.length; i += 4) {
-        const batch = images.slice(i, i + 4);
-        const results = await Promise.all(batch.map((image) => checkPinnedImage(image)));
-        batch.forEach((image, j) => next.set(image, results[j]));
-      }
+      const checks = await checkPinnedImages(images);
+      const next = new Map([...checks].map(([image, c]) => [image, c.status]));
       statuses = next;
       success = true;
       lastCheck = Date.now();
-      const problems = [...next].filter(([, s]) => s !== "ok");
+      const problems = [...checks].filter(([, c]) => c.status !== "ok");
       console.log(
         `${images.length} pinned images checked` +
-          problems.map(([image, s]) => `\n  ${s}: ${image}`).join("")
+          problems.map(([image, c]) => `\n  ${c.status}: ${image}\n    ${c.reason}`).join("")
       );
     } catch (err) {
       // the statuses of the last check kept; lastCheck too: the alert on its age
@@ -170,6 +208,8 @@ async function main(): Promise<void> {
     })
     .listen(port);
 
+  // the network of a new pod may not be ready yet (its first requests failed)
+  await new Promise((r) => setTimeout(r, Number(process.env.START_DELAY_SECONDS ?? 10) * 1000));
   await check();
   setInterval(check, interval);
 }

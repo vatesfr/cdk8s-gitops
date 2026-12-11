@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `PinnedImagesExporter`: an image in `error` is checked again in the same check (3 times, one minute apart), and the first check waits 10 seconds: its first requests, before the network of the new pod was ready, left images in `error` until the next check, 6 hours later. Its log tells why an image is not `ok`
+- `check-images`, `pin-images`: a registry that cannot be reached says why (the network error `fetch` hides behind "fetch failed")
+
+Upgrading: nothing to change (the exporter restarts with its new program).
+
 ## 0.25.0
 
 - `PinnedImagesExporter`: the status of the images the cluster runs pinned by digest, as metrics (`pinned_image_status{image, status}`: `ok`, `moved`, `missing`, `error`; `pinned_images_check_success`, `pinned_images_last_check_timestamp_seconds`), for alerts: a tag pushed again (the cluster keeps the digest, someone must know) or a digest deleted from its registry (the next pod on a new node cannot start). From the cluster, its pods listed every few hours, no git nor CI. Node runs its program from a ConfigMap on the official image of Node (`PINNED_IMAGES_EXPORTER_IMAGE`), a `VMServiceScrape` for VictoriaMetrics

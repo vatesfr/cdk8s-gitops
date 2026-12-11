@@ -118,6 +118,11 @@ Its metrics, scraped by a `VMServiceScrape` (`vmServiceScrape: false` for anothe
 | `pinned_images_check_success` | 1 if the last check could list the pods |
 | `pinned_images_last_check_timestamp_seconds` | the end of the last check: an alert on its age sees an exporter that no longer checks |
 
+An image in `error` is checked again in the same check, 3 times one minute apart (the network of
+a new pod, a registry down for a while), and the first check waits 10 seconds after the start of
+the pod. Its log tells why an image is not `ok` (the HTTP status of the registry, the error of
+the network, the digest its tag points to).
+
 It needs to list the pods of every namespace (a ClusterRole with that only) and to reach the
 registries. Node runs its program (the compiled `registry.js` and
 `pinned-images-exporter-main.js` of this package, in a ConfigMap) on the official image of Node,

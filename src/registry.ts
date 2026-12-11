@@ -147,6 +147,9 @@ export async function manifestDigest(
     }
     return { error: `${image}: ${registry} answered HTTP ${res.status}` };
   } catch (err) {
-    return { error: `${image}: cannot reach ${registry} (${(err as Error).message})` };
+    // fetch says "fetch failed", the network error in its cause (ECONNREFUSED, a timeout...)
+    const cause = (err as { cause?: { code?: string; message?: string } }).cause;
+    const why = [(err as Error).message, cause?.code ?? cause?.message].filter((w) => w).join(": ");
+    return { error: `${image}: cannot reach ${registry} (${why})` };
   }
 }
