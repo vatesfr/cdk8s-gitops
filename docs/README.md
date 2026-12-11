@@ -24,6 +24,7 @@ is not exported, open an issue. The types are in `lib/index.d.ts`.
 | --- | --- |
 | `Helm<Values>`, `DeepPartial` | `cdk8s.Helm` with typed values, the `--kube-version` of `charts.yaml` and the `--api-versions` of `HELM_API_VERSIONS` ([Project setup](project.md#building-blocks)) |
 | `Chart`, `CustomApp`, `CustomAppProps` | stable object names, one file per object, the CRDs of an app in `<app>-crds/`, the images pinned by the lock of the project ([`pin-images`](commands.md#pin-images)) |
+| `PinnedImagesExporter`, `PINNED_IMAGES_EXPORTER_IMAGE` | the status of the images the cluster runs pinned by digest, as metrics ([`pin-images`](commands.md#watching-the-pinned-images)) |
 | `ImageLock`, `readImageLock`, `ImagePinResolver`, `imageLockOf`, `pinImage`, `pinImagesInText`, `isPinned` | the images pinned by digest, for a construct writing images out of the objects (as `CapiComponents` does) |
 | `applyChartNamespace`, `helmObject` | the namespace `helm template` leaves out; an object of a chart, to patch it |
 | `SharedSecret`, `RegistryPullSecret` | the same Secret in several namespaces; an image pull Secret ([Secrets](secrets.md)) |

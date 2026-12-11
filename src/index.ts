@@ -32,6 +32,11 @@ export {
   CapiComponentsProps
 } from "./capi";
 export {
+  PINNED_IMAGES_EXPORTER_IMAGE,
+  PinnedImagesExporter,
+  PinnedImagesExporterProps
+} from "./pinned-images-exporter";
+export {
   ImageLock,
   imageLockOf,
   ImagePinResolver,
