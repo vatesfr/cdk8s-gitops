@@ -2,10 +2,13 @@ import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { MiseTask, miseTasks } from "./init";
+import { packageVersion, presetReference } from "./renovate-preset";
 
-// `upgrade`: an existing project gets what `init` of the installed version writes, for the files
-// a project does not change itself: the tasks of mise.toml. The others (charts.yaml, src/, the
-// workflows, renovate.json) are the project's own, their changes in the CHANGELOG ("Upgrading").
+// `upgrade`: an existing project gets what `init` of the installed version writes, for what a
+// project does not change itself: the tasks of mise.toml, the tag of the Renovate preset in
+// renovate.json (the installed version, as check-versions requires: Renovate bumps it with the
+// package, a bump by hand did not). The rest (charts.yaml, src/, the workflows, the rest of
+// renovate.json) is the project's own, its changes in the CHANGELOG ("Upgrading").
 
 // What upgradeMiseToml changed: the tasks rewritten and the tasks added
 export interface MiseTomlUpgrade {
@@ -58,40 +61,68 @@ export function upgradeMiseToml(content: string, tasks: readonly MiseTask[]): Mi
   return { content: result, updated, added: missing.map((t) => t.name) };
 }
 
-// The root of the repository: where init wrote mise.toml
+// `content` (a renovate.json) with the preset of this package at the tag of `version`, the rest
+// of the text unchanged; undefined when it is at it already, or does not extend the preset
+export function upgradeRenovatePreset(content: string, version: string): string | undefined {
+  const preset = presetReference(JSON.parse(content));
+  if (preset === undefined || preset.version === version) {
+    return undefined;
+  }
+  const ref = `${preset.ref.replace(/#.*$/, "")}#v${version}`;
+  return content.replace(JSON.stringify(preset.ref), JSON.stringify(ref));
+}
+
+// The root of the repository: where init wrote mise.toml and renovate.json
 function repositoryRoot(): string {
   return execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
 }
 
-// Brings mise.toml up to date (check: only says what is not), its options read from the
-// repository as init wrote it: sops with a .sops.yaml, the hooks with .githooks/pre-commit.
-// Returns the lines to print and whether it is (or now is) up to date.
-export function upgrade(check: boolean, root = repositoryRoot()): { ok: boolean; lines: string[] } {
-  const file = path.join(root, "mise.toml");
-  if (!fs.existsSync(file)) {
-    return { ok: true, lines: ["No mise.toml (init --no-mise): nothing to upgrade"] };
+// Brings mise.toml and the preset of renovate.json up to date (check: only says what is not),
+// the options of mise.toml read from the repository as init wrote it: sops with a .sops.yaml,
+// the hooks with .githooks/pre-commit. Returns the lines to print and whether it is (or now
+// is) up to date.
+export function upgrade(
+  check: boolean,
+  root = repositoryRoot(),
+  version = packageVersion()
+): { ok: boolean; lines: string[] } {
+  const writes: { file: string; content: string }[] = [];
+  const changes: string[] = [];
+
+  const miseFile = path.join(root, "mise.toml");
+  if (fs.existsSync(miseFile)) {
+    const tasks = miseTasks({
+      sops: fs.existsSync(path.join(root, ".sops.yaml")),
+      hooks: fs.existsSync(path.join(root, ".githooks/pre-commit"))
+    });
+    const { content, updated, added } = upgradeMiseToml(fs.readFileSync(miseFile, "utf8"), tasks);
+    if (updated.length + added.length > 0) {
+      writes.push({ file: miseFile, content });
+      changes.push(
+        ...updated.map((t) => `  mise.toml: task ${t} updated`),
+        ...added.map((t) => `  mise.toml: task ${t} added`)
+      );
+    }
   }
-  const tasks = miseTasks({
-    sops: fs.existsSync(path.join(root, ".sops.yaml")),
-    hooks: fs.existsSync(path.join(root, ".githooks/pre-commit"))
-  });
-  const { content, updated, added } = upgradeMiseToml(fs.readFileSync(file, "utf8"), tasks);
-  const changes = [
-    ...updated.map((t) => `  task ${t}: updated`),
-    ...added.map((t) => `  task ${t}: added`)
-  ];
+
+  const renovateFile = path.join(root, "renovate.json");
+  if (fs.existsSync(renovateFile)) {
+    const content = upgradeRenovatePreset(fs.readFileSync(renovateFile, "utf8"), version);
+    if (content !== undefined) {
+      writes.push({ file: renovateFile, content });
+      changes.push(`  renovate.json: the preset at v${version}`);
+    }
+  }
+
   if (changes.length === 0) {
-    return { ok: true, lines: ["mise.toml is up to date"] };
+    return { ok: true, lines: ["mise.toml and renovate.json are up to date"] };
   }
   if (check) {
     return {
       ok: false,
-      lines: ["mise.toml is not up to date (run `cdk8s-gitops upgrade`):", ...changes]
+      lines: ["Not up to date (run `cdk8s-gitops upgrade`):", ...changes]
     };
   }
-  fs.writeFileSync(file, content);
-  return {
-    ok: true,
-    lines: ["mise.toml upgraded:", ...changes, "Check the diff, then commit it."]
-  };
+  writes.forEach((w) => fs.writeFileSync(w.file, w.content));
+  return { ok: true, lines: ["Upgraded:", ...changes, "Check the diff, then commit it."] };
 }

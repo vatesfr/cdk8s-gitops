@@ -211,10 +211,14 @@ their versions, `task_config`, the tasks of the project itself (e.g. a `cilium-p
 comments. The tasks follow the options of the repository, as `init` chose them: `sops`,
 `secret-*`, `unsops` with a `.sops.yaml`, `pre-commit` with `.githooks/pre-commit`.
 
-A task of `init` changed by hand is overwritten: give it another name to keep it. `--check`
-writes nothing and fails if a task is not up to date.
+A task of `init` changed by hand is overwritten: give it another name to keep it.
+
+It also sets the tag of the Renovate preset in `extends` of `renovate.json` to the installed
+version, as `check-versions` requires, the rest of the file unchanged: Renovate bumps it with
+the package in its pull request, a bump by hand did not. `--check` writes nothing and fails if
+a task or the preset is not up to date.
 
 Renovate runs it in the pull request of a bump of this package
 ([Renovate](renovate.md)). The other files `init` wrote (`charts.yaml`, `src/`, the
-workflows, `renovate.json`) are the project's own: their changes are in the CHANGELOG
-("Upgrading").
+workflows, the rest of `renovate.json`) are the project's own: their changes are in the
+CHANGELOG ("Upgrading").

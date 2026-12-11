@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `upgrade` also sets the tag of the Renovate preset in `renovate.json` to the installed version (the rest of the file unchanged): after a bump by hand, `check-versions` failed until it was edited. Renovate bumps it itself with the package
+
+Upgrading: nothing to change (`mise run upgrade` updates the description of its task).
+
 ## 0.24.0
 
 - `pin-images [--init] [--refresh]` (the mise task `pin-images`, run last by `regenerate`): the images pinned by digest. The lock `images.lock.yaml` (`imagesLockFile`, committed) maps each image of the manifests and of the vendored components of Cluster API to the digest of its manifest, asked to its registry; `CustomApp` (a cdk8s resolver, `ImagePinResolver`) and `CapiComponents` write `<image>@<digest>`, offline. An image of the lock keeps its digest until `--refresh`: a tag pushed again changes nothing. Without the lock file nothing is pinned (`--init` creates it)
