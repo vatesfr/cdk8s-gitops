@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.24.0
 
 - `pin-images [--init] [--refresh]` (the mise task `pin-images`, run last by `regenerate`): the images pinned by digest. The lock `images.lock.yaml` (`imagesLockFile`, committed) maps each image of the manifests and of the vendored components of Cluster API to the digest of its manifest, asked to its registry; `CustomApp` (a cdk8s resolver, `ImagePinResolver`) and `CapiComponents` write `<image>@<digest>`, offline. An image of the lock keeps its digest until `--refresh`: a tag pushed again changes nothing. Without the lock file nothing is pinned (`--init` creates it)
 - `check-images`: with the lock, fails on an image not pinned by it or no longer used, checks the digests, warns when a tag of the lock points to another image. Also checks the images of the components of Cluster API
