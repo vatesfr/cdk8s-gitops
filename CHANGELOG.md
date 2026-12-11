@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `PinnedImagesExporter`: the status of the images the cluster runs pinned by digest, as metrics (`pinned_image_status{image, status}`: `ok`, `moved`, `missing`, `error`; `pinned_images_check_success`, `pinned_images_last_check_timestamp_seconds`), for alerts: a tag pushed again (the cluster keeps the digest, someone must know) or a digest deleted from its registry (the next pod on a new node cannot start). From the cluster, its pods listed every few hours, no git nor CI. Node runs its program from a ConfigMap on the official image of Node (`PINNED_IMAGES_EXPORTER_IMAGE`), a `VMServiceScrape` for VictoriaMetrics
+- The registry client of `check-images` in its own module, shared with the exporter (`parseImageRef`, `manifestDigest`, `bearerChallenge` still exported by `check-images`); `manifestDigest` tells a manifest not found (`notFound`)
 - `check-images` with the lock of `pin-images`: fails on the `image: { tag }` of a custom resource without its `repository` (the VMAgent and VMSingle of victoria-metrics-k8s-stack: the operator adds its default repository). Its image is not in the manifests, so it was not pinned, silently. `tagOnlyImages`
 
 Upgrading: a project with the lock whose `check-images` now fails writes the repository of these images (the default of the operator: the same image), then `mise pin-images`.

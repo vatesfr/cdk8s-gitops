@@ -91,6 +91,39 @@ runs).
 Without the lock file nothing is pinned, and `pin-images` does nothing: `--init` creates it. The
 first synth after it changes the image of every workload, which the cluster rolls out once.
 
+### Watching the pinned images
+
+The lock keeps the digest of an image whose tag was pushed again: the cluster still runs what
+was reviewed, but someone must know (a new build of the tag, or a compromise), and a digest
+deleted from its registry stops the next pod on a new node (a replaced node has no image in
+cache). `check-images` sees it in a pull request only. `PinnedImagesExporter` watches it from
+the cluster, without git nor CI: every few hours, it lists the pods, and for each image pinned
+by digest (`<image>:<tag>@<digest>`) asks its registry whether the digest exists and whether
+the tag still points to it:
+
+```ts
+import { PinnedImagesExporter } from "@vates/cdk8s-gitops";
+
+new PinnedImagesExporter(this, "pinned-images", {
+  namespace: "monitoring",
+  exclude: ["git.example.com/"] // private registries: its requests are anonymous
+});
+```
+
+Its metrics, scraped by a `VMServiceScrape` (`vmServiceScrape: false` for another scraper):
+
+| Metric | |
+| --- | --- |
+| `pinned_image_status{image, status}` | 1 for the status of each image: `ok`, `moved` (its tag points to another image, or no longer exists), `missing` (its digest no longer exists), `error` (the registry cannot be asked) |
+| `pinned_images_check_success` | 1 if the last check could list the pods |
+| `pinned_images_last_check_timestamp_seconds` | the end of the last check: an alert on its age sees an exporter that no longer checks |
+
+It needs to list the pods of every namespace (a ClusterRole with that only) and to reach the
+registries. Node runs its program (the compiled `registry.js` and
+`pinned-images-exporter-main.js` of this package, in a ConfigMap) on the official image of Node,
+`PINNED_IMAGES_EXPORTER_IMAGE` (an exact version, pinned by the lock as the others); `image`
+gives another one, for example a constant of the versions file that Renovate updates.
+
 ### check-vendor
 
 It checks that every source of `charts.yaml` is vendored at the declared version (the `version`
