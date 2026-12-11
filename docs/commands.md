@@ -57,8 +57,10 @@ mkdir -p ~/.docker && printf '{"auths":{"%s":{"auth":"%s"}}}' registry.example.c
 ```
 
 With the lock of [`pin-images`](#pin-images), it also fails on an image not pinned by it (the
-manifests and the components of Cluster API), or an image of the lock no longer used, and checks
-the digests. A tag of the lock that points now to another image is a warning, not an error: the
+manifests and the components of Cluster API), on the `image: { tag }` of a custom resource
+without its `repository` (its operator adds its default one: the image is not in the manifests,
+so not pinned; write the repository), or an image of the lock no longer used, and checks the
+digests. A tag of the lock that points now to another image is a warning, not an error: the
 lock keeps its digest.
 
 ## pin-images

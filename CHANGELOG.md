@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `check-images` with the lock of `pin-images`: fails on the `image: { tag }` of a custom resource without its `repository` (the VMAgent and VMSingle of victoria-metrics-k8s-stack: the operator adds its default repository). Its image is not in the manifests, so it was not pinned, silently. `tagOnlyImages`
+
+Upgrading: a project with the lock whose `check-images` now fails writes the repository of these images (the default of the operator: the same image), then `mise pin-images`.
+
 ## 0.24.1
 
 - `upgrade` also sets the tag of the Renovate preset in `renovate.json` to the installed version (the rest of the file unchanged): after a bump by hand, `check-versions` failed until it was edited. Renovate bumps it itself with the package

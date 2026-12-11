@@ -328,6 +328,19 @@ describe("checkPinned", () => {
     ]);
   });
 
+  // the VMAgent of victoria-metrics-k8s-stack: the chart gives the tag, the operator the
+  // repository
+  test("an image without its repository: an error, it would not be pinned", () => {
+    const config = project([`r.io/a:1@${A}`]);
+    fs.writeFileSync(
+      path.join(config.distDir, "prod", "app", "VMAgent.metrics.k8s.yaml"),
+      "kind: VMAgent\nmetadata:\n  name: metrics\n  namespace: vm\nspec:\n  image:\n    tag: v1.158.0\n"
+    );
+    expect(checkPinned(config, { "r.io/a:1": A })).toEqual([
+      "VMAgent/vm/metrics: v1.158.0: an image without its repository (the default of its operator) cannot be pinned: write its repository"
+    ]);
+  });
+
   test("pinned: no error", () => {
     const config = project([`r.io/a:1@${A}`], ["r.io/capi:1"]);
     expect(checkPinned(config, { "r.io/a:1": A, "r.io/capi:1": C })).toEqual([]);

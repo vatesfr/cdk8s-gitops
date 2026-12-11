@@ -82,10 +82,10 @@ export function findImages(obj: unknown, found = new Set<string>()): Set<string>
   return found;
 }
 
-// Images of every manifest of distDir (CRDs excepted: their schemas have `image` properties
-// that are not images), sorted.
-export function distImages(distDir: string): string[] {
-  const found = new Set<string>();
+// The objects of every manifest of distDir, CRDs excepted (their schemas have `image`
+// properties that are not images)
+function distObjects(distDir: string): any[] {
+  const objects: any[] = [];
   const walk = (dir: string): void => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
@@ -96,8 +96,8 @@ export function distImages(distDir: string): string[] {
       } else if (entry.name.endsWith(".yaml")) {
         for (const doc of parseAllDocuments(fs.readFileSync(full, "utf8"))) {
           const obj = doc.toJS();
-          if (obj?.kind !== "CustomResourceDefinition") {
-            findImages(obj, found);
+          if (obj && obj.kind !== "CustomResourceDefinition") {
+            objects.push(obj);
           }
         }
       }
@@ -105,6 +105,44 @@ export function distImages(distDir: string): string[] {
   };
   if (fs.existsSync(distDir)) {
     walk(distDir);
+  }
+  return objects;
+}
+
+// Images of every manifest of distDir (CRDs excepted), sorted.
+export function distImages(distDir: string): string[] {
+  const found = new Set<string>();
+  distObjects(distDir).forEach((obj) => findImages(obj, found));
+  return [...found].sort();
+}
+
+// The `image` of a custom resource with a tag but no repository ({ tag }: the operator adds its
+// default repository): not an image of the manifests, so neither checked nor pinned. As
+// "<kind>/<namespace>/<name>: <tag>", sorted.
+export function tagOnlyImages(distDir: string): string[] {
+  const found = new Set<string>();
+  const visit = (where: string, value: unknown): void => {
+    if (Array.isArray(value)) {
+      value.forEach((v) => visit(where, v));
+    } else if (value && typeof value === "object") {
+      for (const [key, v] of Object.entries(value)) {
+        if (
+          key === "image" &&
+          v &&
+          typeof v === "object" &&
+          typeof (v as any).tag === "string" &&
+          (v as any).repository === undefined
+        ) {
+          found.add(`${where}: ${(v as any).tag}`);
+        } else {
+          visit(where, v);
+        }
+      }
+    }
+  };
+  for (const obj of distObjects(distDir)) {
+    const meta = obj.metadata ?? {};
+    visit([obj.kind, meta.namespace, meta.name].filter((p) => p).join("/"), obj);
   }
   return [...found].sort();
 }
