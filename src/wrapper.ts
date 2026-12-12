@@ -2,7 +2,7 @@ import * as path from "path";
 import * as fs from "fs";
 import { stringify } from "yaml";
 import { kubeMinorVersion, loadChartsYaml } from "./charts-yaml";
-import { loadConfig } from "./config";
+import { loadConfig, ProjectConfig } from "./config";
 import { ImageLock, ImagePinResolver, readImageLock } from "./image-lock";
 import { Construct } from "constructs";
 import {
@@ -41,6 +41,40 @@ export const HELM_API_VERSIONS = [
 ];
 
 // -------------------------
+// Project
+// -------------------------
+// What the constructs of an app read of its cdk8s project: its configuration (package.json) and
+// the target Kubernetes version (charts.yaml), read once per app. A CustomApp reads them from
+// its `projectDir`; another App (Testing.app()...), from the working directory.
+interface ProjectContext {
+  readonly dir: string;
+  readonly config: ProjectConfig;
+  // the minor of k8sApiVersion, read at the first Helm chart
+  kubeVersion?: string;
+}
+
+const PROJECTS = new WeakMap<Construct, ProjectContext>();
+
+function projectOf(scope: Construct): ProjectContext {
+  const root = scope.node.root;
+  let project = PROJECTS.get(root);
+  if (project === undefined) {
+    project = { dir: ".", config: loadConfig() };
+    PROJECTS.set(root, project);
+  }
+  return project;
+}
+
+// The Kubernetes version of the project of `scope` (k8sApiVersion), as `helm --kube-version`
+function kubeVersionOf(scope: Construct): string {
+  const project = projectOf(scope);
+  project.kubeVersion ??= kubeMinorVersion(
+    loadChartsYaml(path.join(project.dir, project.config.chartsFile)).k8sApiVersion
+  );
+  return project.kubeVersion;
+}
+
+// -------------------------
 // Helm wrapper
 // -------------------------
 // `V` types the chart values, e.g. `new Helm<CertManagerValues>(...)` with the
@@ -66,8 +100,7 @@ export class Helm<V extends object = { [key: string]: any }> extends BaseHelm {
     }
 
     // Same Kubernetes version as the imported k8s types (charts.yaml `k8sApiVersion`)
-    const charts = loadChartsYaml(loadConfig().chartsFile);
-    helmFlags.push("--kube-version", kubeMinorVersion(charts.k8sApiVersion));
+    helmFlags.push("--kube-version", kubeVersionOf(scope));
 
     // The Pods of `helm test` (hook `test`): never deployed, and often named at random, which
     // would make every synth differ (check-synth)
@@ -116,6 +149,10 @@ export class Chart extends BaseChart {
 // App wrapper
 // -------------------------
 export interface CustomAppProps extends AppProps {
+  // The directory of the cdk8s project (its package.json, charts.yaml, lock file), read once:
+  // default, the working directory. E.g. `path.join(__dirname, "..")` to synthesize from
+  // anywhere (`outdir` stays relative to the working directory, as in cdk8s)
+  readonly projectDir?: string;
   // The digests of the images (src/image-lock.ts): default, the lock file of the project
   // (imagesLockFile), if it exists; `null`: nothing pinned
   readonly imageLock?: ImageLock | null;
@@ -127,10 +164,12 @@ export class CustomApp extends App {
   public readonly imageLock?: ImageLock;
 
   constructor(props?: CustomAppProps) {
+    const dir = props?.projectDir ?? ".";
+    const config = loadConfig(dir);
     const imageLock =
       props?.imageLock === null
         ? undefined
-        : (props?.imageLock ?? readImageLock(loadConfig().imagesLockFile));
+        : (props?.imageLock ?? readImageLock(path.join(dir, config.imagesLockFile)));
     super({
       ...props,
       yamlOutputType: props?.yamlOutputType ?? YamlOutputType.FILE_PER_RESOURCE,
@@ -140,6 +179,7 @@ export class CustomApp extends App {
       ]
     });
     this.imageLock = imageLock;
+    PROJECTS.set(this, { dir, config });
   }
 
   public override synth(): void {

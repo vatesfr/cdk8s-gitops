@@ -4,6 +4,7 @@ import * as path from "path";
 import { App, ApiObject, JsonPatch, Testing } from "cdk8s";
 import {
   Chart,
+  CustomApp,
   DeepPartial,
   Helm,
   applyChartNamespace,
@@ -180,10 +181,51 @@ describe("Helm", () => {
     expect(deployment.spec.replicas).toBe(2);
   });
 
+  test("in a CustomApp: k8sApiVersion read from its projectDir, not the working directory", () => {
+    process.chdir(os.tmpdir());
+    try {
+      const app = new CustomApp({
+        outdir: fs.mkdtempSync(path.join(os.tmpdir(), "custom-app-test-")),
+        projectDir: path.resolve(__dirname, "fixtures/project")
+      });
+      const chart = new Chart(app, "chart");
+      new Helm(chart, "demo", { chart: CHART, namespace: "demo" });
+      expect(Testing.synth(chart).map((o) => o.kind)).toContain("PodDisruptionBudget");
+    } finally {
+      process.chdir(path.resolve(__dirname, "fixtures/project"));
+    }
+  });
+
   test("helmObject throws when the chart does not render it", () => {
     const { helm } = render();
     expect(() => helmObject(helm, "Deployment", "renamed")).toThrow(
       /Deployment renamed not rendered by the Helm chart demo/
     );
+  });
+});
+
+describe("CustomApp", () => {
+  const DIGEST = `sha256:${"a".repeat(64)}`;
+
+  test("the lock of its projectDir, from any working directory", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "custom-app-test-"));
+    fs.writeFileSync(path.join(dir, "images.lock.yaml"), `images:\n  nginx:1.29: "${DIGEST}"\n`);
+    expect(new CustomApp({ projectDir: dir, outdir: dir }).imageLock).toEqual({
+      "nginx:1.29": DIGEST
+    });
+    expect(new CustomApp({ projectDir: dir, outdir: dir, imageLock: null }).imageLock).toBe(
+      undefined
+    );
+  });
+
+  test("its imagesLockFile, relative to projectDir", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "custom-app-test-"));
+    fs.writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ "cdk8s-gitops": { imagesLockFile: "locks/images.yaml" } })
+    );
+    fs.mkdirSync(path.join(dir, "locks"));
+    fs.writeFileSync(path.join(dir, "locks", "images.yaml"), `images:\n  a:1: "${DIGEST}"\n`);
+    expect(new CustomApp({ projectDir: dir, outdir: dir }).imageLock).toEqual({ "a:1": DIGEST });
   });
 });

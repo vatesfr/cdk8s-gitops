@@ -6,6 +6,7 @@
 - `check-images`, `pin-images`, `cdk8s-gitops-automerge`, `PinnedImagesExporter`: every HTTP request fails after 30 seconds without an answer (`REQUEST_TIMEOUT_MS`, `API_TIMEOUT_MS`): a registry or a forge that did not answer hung the CI, or a check of the exporter, until the timeout of the runner
 - `vendor` fails on a path of a `gitRepositories` entry (`paths`, `charts`) that is not in the repository at its revision: it was skipped, silently, and a path added to an entry already vendored was not vendored until `--force`. When a download fails, the others end, then `vendor` fails with all the errors, its module of the paths and the rest of the vendor directory as they were
 - `vendor` deletes everything of the vendor directory that `charts.yaml` does not declare: a Helm chart, a Git repository or a URL removed, a path removed from a Git repository, a file put there by hand (the entries starting with `.` aside). It deleted only the old revisions of a Helm chart still declared and the sources of the URL sections; the others stayed in git forever. `check-vendor` fails on them. `vendor` refuses a `vendorDir` the project is in
+- `CustomApp` reads its project once, from `CustomAppProps.projectDir` (default: the working directory, as before): its configuration, the lock of the images and, for its `Helm` charts, the `k8sApiVersion` of `charts.yaml`, which each `Helm` read again from the working directory. A `Helm` in another `App` reads the working directory, as before
 
 Upgrading:
 
