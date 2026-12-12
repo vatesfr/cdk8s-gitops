@@ -69,7 +69,7 @@ section.
 | --- | --- |
 | `Helm<Values>` | `cdk8s.Helm` with typed values. It renders with the `--kube-version` of `charts.yaml` and the `--api-versions` of a real cluster (`HELM_API_VERSIONS`), since `helm template` has no cluster to ask, and without the Pods of `helm test` (`--skip-tests`: never deployed, and often named at random) |
 | `Chart` | a chart whose objects keep stable names |
-| `CustomApp` | an app writing one file per object, `<Kind>.<name>.k8s.yaml` (`<Kind>.<namespace>.<name>` when two namespaces have an object with the same name). It moves the CRDs of the app to `<app>-crds/`, which Flux applies first and never prunes |
+| `CustomApp` | an app writing one file per object, `<Kind>.<name>.k8s.yaml` (`<Kind>.<namespace>.<name>` when two namespaces have an object with the same name). It moves the CRDs of the app to `<app>-crds/`, which Flux applies first and never prunes. It reads the project (its `package.json`, the `k8sApiVersion` of `charts.yaml` for its Helm charts, the lock of the images) once, from `projectDir`: by default the working directory, e.g. `path.join(__dirname, "..")` to synthesize from anywhere |
 | `applyChartNamespace` | sets the namespace that `helm template` leaves out of the objects |
 | `helmObject` | returns an object of a chart, to patch it. It fails if a new chart version no longer renders the object, instead of silently patching nothing |
 
