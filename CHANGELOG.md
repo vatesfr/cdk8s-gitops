@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The automerge job that `init` writes checks out the base branch (`ref: ${{ github.base_ref }}`), not the pull request: the token that can merge never runs the code of the pull request. Before, a pull request bumping `@vates/cdk8s-gitops` ran its new version of `cdk8s-gitops-automerge` with the token, and one changing the `cdk8s-gitops` field of `package.json` changed the protected paths it was checked against. The pull request is only read through the API of the forge
+
+Upgrading:
+
+- With the automerge: in the `automerge` job of the CI workflow (`.gitea/workflows/ci.yaml` or `.github/workflows/ci.yaml`), add `ref: ${{ github.base_ref }}` under `with:` of its `actions/checkout` step. `upgrade` does not change the workflows
+
 ## 0.25.1
 
 - `PinnedImagesExporter`: an image in `error` is checked again in the same check (3 times, one minute apart), and the first check waits 10 seconds: its first requests, before the network of the new pod was ready, left images in `error` until the next check, 6 hours later. Its log tells why an image is not `ok`
