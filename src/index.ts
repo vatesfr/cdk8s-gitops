@@ -1,6 +1,10 @@
 // The public API of the package (docs/README.md, "API reference"): what is not exported here
-// is internal and may change in any version. The `exports` of package.json forbid importing a
-// module of lib/ directly.
+// or by tooling.ts (@vates/cdk8s-gitops/tooling) is internal and may change in any version. The
+// `exports` of package.json forbid importing a module of lib/ directly.
+//
+// This entry point is what the code of a project imports: the constructs, and the helpers of
+// its tests. It imports none of the tooling (eslint.config.js), which is in tooling.ts: the synth
+// loads none of it.
 
 // Charts and apps
 export {
@@ -87,7 +91,6 @@ export {
   preflightObjects,
   runCiliumPreflight
 } from "./cilium-preflight";
-export { checkFile, SecretsLayout, secretsLayout } from "./secrets-check";
 
 // Configuration
 export { AppRegistration, CiStep, DEFAULT_CONFIG, loadConfig, ProjectConfig } from "./config";
@@ -99,45 +102,3 @@ export {
   loadChartsYaml,
   UrlSource
 } from "./charts-yaml";
-
-// Tooling: the commands, as functions
-export { vendor } from "./vendor";
-export { updateImports } from "./imports";
-export { generateHelmValuesTypes } from "./helm-values-types";
-export { checkSynth, kubeconform } from "./checks";
-export { checkImages, distImages, manifestDigest, tagOnlyImages } from "./check-images";
-export {
-  checkPinned,
-  checkProjectImages,
-  pinImages,
-  PinImagesOptions,
-  PinImagesResult,
-  ProjectImagesCheck
-} from "./image-lock";
-export { checkVendor } from "./check-vendor";
-export { checkVersions } from "./check-versions";
-export { CI_COMMANDS, CiResult, ciSummary, runCi } from "./ci";
-export { newApp, NewAppOptions } from "./new-app";
-export { newSecret, SECRET_TYPES, SecretType } from "./new-secret";
-export { init, InitOptions } from "./init";
-export {
-  checkSecrets,
-  checkStagedSecrets,
-  decryptSecrets,
-  encryptSecrets,
-  removeSecrets
-} from "./secrets";
-export {
-  automerge,
-  AutomergeOptions,
-  AutomergeResult,
-  ChangedFile,
-  ForgeApi,
-  forgeApi,
-  GiteaApi,
-  GitHubApi,
-  Platform,
-  PLATFORMS,
-  protectedPaths,
-  PullRequest
-} from "./automerge";

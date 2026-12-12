@@ -27,8 +27,19 @@
       "types": "./lib/index.d.ts",
       "default": "./lib/index.js"
     },
+    "./tooling": {
+      "types": "./lib/tooling.d.ts",
+      "default": "./lib/tooling.js"
+    },
     "./renovate-preset.json": "./renovate-preset.json",
     "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "tooling": [
+        "lib/tooling.d.ts"
+      ]
+    }
   },
   "bin": {
     "cdk8s-gitops": "lib/cli.js",
