@@ -47,6 +47,10 @@ export function parseImageRef(image: string): ImageRef {
   return { registry, repository: rest, reference };
 }
 
+// The time a request to a registry (its answer and its body) may take: a registry that does not
+// answer fails the check instead of hanging the CI, or the exporter, forever
+export const REQUEST_TIMEOUT_MS = 30_000;
+
 // Registry host -> base64 of "user:password" (the Basic credentials of a registry)
 export type RegistryAuths = Record<string, string>;
 
@@ -84,7 +88,10 @@ async function pullToken(
     url.searchParams.set("service", params.service);
   }
   url.searchParams.set("scope", `repository:${repository}:pull`);
-  const res = await fetchFn(url, basic ? { headers: { Authorization: `Basic ${basic}` } } : {});
+  const res = await fetchFn(url, {
+    ...(basic ? { headers: { Authorization: `Basic ${basic}` } } : {}),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+  });
   if (!res.ok) {
     return undefined;
   }
@@ -110,7 +117,8 @@ export async function manifestDigest(
       headers: {
         Accept: MANIFEST_TYPES,
         ...(authorization ? { Authorization: authorization } : {})
-      }
+      },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
     });
   try {
     let authorization: string | undefined;
@@ -147,7 +155,12 @@ export async function manifestDigest(
     }
     return { error: `${image}: ${registry} answered HTTP ${res.status}` };
   } catch (err) {
-    // fetch says "fetch failed", the network error in its cause (ECONNREFUSED, a timeout...)
+    if ((err as Error).name === "TimeoutError") {
+      return {
+        error: `${image}: ${registry} did not answer within ${REQUEST_TIMEOUT_MS / 1000} s`
+      };
+    }
+    // fetch says "fetch failed", the network error in its cause (ECONNREFUSED, ENOTFOUND...)
     const cause = (err as { cause?: { code?: string; message?: string } }).cause;
     const why = [(err as Error).message, cause?.code ?? cause?.message].filter((w) => w).join(": ");
     return { error: `${image}: cannot reach ${registry} (${why})` };

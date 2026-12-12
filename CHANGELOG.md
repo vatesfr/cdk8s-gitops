@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The automerge job that `init` writes checks out the base branch (`ref: ${{ github.base_ref }}`), not the pull request: the token that can merge never runs the code of the pull request. Before, a pull request bumping `@vates/cdk8s-gitops` ran its new version of `cdk8s-gitops-automerge` with the token, and one changing the `cdk8s-gitops` field of `package.json` changed the protected paths it was checked against. The pull request is only read through the API of the forge
+- `check-images`, `pin-images`, `cdk8s-gitops-automerge`, `PinnedImagesExporter`: every HTTP request fails after 30 seconds without an answer (`REQUEST_TIMEOUT_MS`, `API_TIMEOUT_MS`): a registry or a forge that did not answer hung the CI, or a check of the exporter, until the timeout of the runner
 
 Upgrading:
 

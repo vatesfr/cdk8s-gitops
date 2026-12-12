@@ -1,6 +1,6 @@
 import * as fs from "fs";
 import * as http from "http";
-import { manifestDigest } from "./registry";
+import { manifestDigest, REQUEST_TIMEOUT_MS } from "./registry";
 
 // The program of PinnedImagesExporter (src/pinned-images-exporter.ts), run in the cluster by
 // Node from its ConfigMap, with registry.js next to it: no other dependency. It checks the
@@ -147,7 +147,10 @@ async function listPods(fetchFn: typeof fetch = fetch): Promise<any[]> {
   let next: string | undefined = "";
   while (next !== undefined) {
     const url = `${server}/api/v1/pods?limit=500${next ? `&continue=${encodeURIComponent(next)}` : ""}`;
-    const res = await fetchFn(url, { headers: { Authorization: `Bearer ${token}` } });
+    const res = await fetchFn(url, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    });
     if (!res.ok) {
       throw new Error(`list pods: HTTP ${res.status}`);
     }
