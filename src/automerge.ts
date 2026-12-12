@@ -125,6 +125,10 @@ export interface ForgeApi {
   dispatch(workflow: string, ref: string): Promise<void>;
 }
 
+// The time a request to the API of the forge (its answer and its body) may take: a forge that
+// does not answer fails the job instead of hanging it until the timeout of the runner
+export const API_TIMEOUT_MS = 30_000;
+
 // An HTTP error of the API: its status, and the start of the body in the message
 export class ApiError extends Error {
   constructor(
@@ -161,7 +165,8 @@ abstract class RepositoryApi implements ForgeApi {
         ...this.headers(),
         ...(body === undefined ? {} : { "Content-Type": "application/json" })
       },
-      body: body === undefined ? undefined : JSON.stringify(body)
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(API_TIMEOUT_MS)
     });
     if (!res.ok) {
       const text = (await res.text()).trim().slice(0, 500);

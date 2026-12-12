@@ -125,6 +125,32 @@ describe("checkImage", () => {
     }) as typeof fetch;
     expect(await checkImage("registry.example/repo:v1", fetchFn)).toMatch(/cannot reach/);
   });
+
+  test("a registry that does not answer: every request with a timeout", async () => {
+    const signals: (AbortSignal | null | undefined)[] = [];
+    const fetchFn = (async (_input: string | URL, init?: RequestInit) => {
+      signals.push(init?.signal);
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    }) as typeof fetch;
+    expect(await checkImage("registry.example/repo:v1", fetchFn)).toBe(
+      "registry.example/repo:v1: registry.example did not answer within 30 s"
+    );
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+  });
+
+  test("the token request has a timeout too", async () => {
+    const signals: (AbortSignal | null | undefined)[] = [];
+    const { fetchFn } = registry();
+    const spy = (async (input: string | URL, init?: RequestInit) => {
+      signals.push(init?.signal);
+      return fetchFn(input, init);
+    }) as typeof fetch;
+    await checkImage("registry.example/repo:v1", spy);
+    // HEAD, the token, HEAD with it, GET (no Docker-Content-Digest)
+    expect(signals).toHaveLength(4);
+    signals.forEach((s) => expect(s).toBeInstanceOf(AbortSignal));
+  });
 });
 
 describe("private registries", () => {

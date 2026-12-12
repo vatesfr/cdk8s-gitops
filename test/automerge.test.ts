@@ -118,14 +118,21 @@ describe("automergeRefusals", () => {
 
 // A fake Gitea API: the routes it answers, the requests it got
 function fakeGitea(routes: Record<string, unknown>) {
-  const requests: { method: string; url: string; body?: unknown; auth?: string }[] = [];
+  const requests: {
+    method: string;
+    url: string;
+    body?: unknown;
+    auth?: string;
+    signal?: AbortSignal | null;
+  }[] = [];
   const fetchFn = (async (url: string, init: RequestInit) => {
     const headers = init.headers as Record<string, string>;
     requests.push({
       method: init.method ?? "GET",
       url,
       body: init.body ? JSON.parse(String(init.body)) : undefined,
-      auth: headers.Authorization
+      auth: headers.Authorization,
+      signal: init.signal
     });
     const route = url.replace("https://git.example.com/api/v1/repos/o/r", "");
     const key = `${init.method} ${route}`;
@@ -165,6 +172,8 @@ describe("automerge", () => {
       delete_branch_after_merge: true
     });
     expect(requests.every((r) => r.auth === "token t0k")).toBe(true);
+    // a forge that does not answer fails the job, instead of hanging it
+    expect(requests.every((r) => r.signal instanceof AbortSignal)).toBe(true);
   });
 
   test("a protected file on a later page: not merged", async () => {
