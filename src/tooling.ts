@@ -1,0 +1,58 @@
+// The tooling of a project, @vates/cdk8s-gitops/tooling: the commands of the CLI as functions
+// (vendor, the checks of the CI, pin-images, secrets, init, automerge...), for a script of a
+// project. The constructs and the helpers of its tests are in the main entry point (index.ts),
+// which never imports this one: the synth loads none of these modules.
+
+// Configuration, the argument of most of them
+export { AppRegistration, CiStep, DEFAULT_CONFIG, loadConfig, ProjectConfig } from "./config";
+export {
+  ChartsConfig,
+  chartsConfigErrors,
+  GitRepository,
+  HelmChart,
+  loadChartsYaml,
+  UrlSource
+} from "./charts-yaml";
+
+// The commands
+export { vendor } from "./vendor";
+export { updateImports } from "./imports";
+export { generateHelmValuesTypes } from "./helm-values-types";
+export { checkSynth, kubeconform } from "./checks";
+export { checkImages, distImages, manifestDigest, tagOnlyImages } from "./check-images";
+export {
+  checkPinned,
+  checkProjectImages,
+  pinImages,
+  PinImagesOptions,
+  PinImagesResult,
+  ProjectImagesCheck
+} from "./pin-images";
+export { checkVendor } from "./check-vendor";
+export { checkVersions } from "./check-versions";
+export { CI_COMMANDS, CiResult, ciSummary, runCi } from "./ci";
+export { newApp, NewAppOptions } from "./new-app";
+export { newSecret, SECRET_TYPES, SecretType } from "./new-secret";
+export { init, InitOptions } from "./init";
+export {
+  checkSecrets,
+  checkStagedSecrets,
+  decryptSecrets,
+  encryptSecrets,
+  removeSecrets
+} from "./secrets";
+export { checkFile, SecretsLayout, secretsLayout } from "./secrets-check";
+export {
+  automerge,
+  AutomergeOptions,
+  AutomergeResult,
+  ChangedFile,
+  ForgeApi,
+  forgeApi,
+  GiteaApi,
+  GitHubApi,
+  Platform,
+  PLATFORMS,
+  protectedPaths,
+  PullRequest
+} from "./automerge";

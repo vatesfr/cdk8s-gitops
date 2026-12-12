@@ -6,7 +6,7 @@ import { checkSynth, kubeconform, safeSynth } from "./checks";
 import { ciSummary, runCi } from "./ci";
 import { loadConfig, ProjectConfig } from "./config";
 import { updateImports } from "./imports";
-import { checkProjectImages, pinImages } from "./image-lock";
+import { checkProjectImages, pinImages } from "./pin-images";
 import { init, parseInitArgs } from "./init";
 import { newApp } from "./new-app";
 import { newSecret, SecretType } from "./new-secret";
