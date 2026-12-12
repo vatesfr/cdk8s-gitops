@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- The automerge job that `init` writes checks out the base branch (`ref: ${{ github.base_ref }}`), not the pull request: the token that can merge never runs the code of the pull request. Before, a pull request bumping `@vates/cdk8s-gitops` ran its new version of `cdk8s-gitops-automerge` with the token, and one changing the `cdk8s-gitops` field of `package.json` changed the protected paths it was checked against. The pull request is only read through the API of the forge
+- `check-images`, `pin-images`, `cdk8s-gitops-automerge`, `PinnedImagesExporter`: every HTTP request fails after 30 seconds without an answer (`REQUEST_TIMEOUT_MS`, `API_TIMEOUT_MS`): a registry or a forge that did not answer hung the CI, or a check of the exporter, until the timeout of the runner
+- `vendor` fails on a path of a `gitRepositories` entry (`paths`, `charts`) that is not in the repository at its revision: it was skipped, silently, and a path added to an entry already vendored was not vendored until `--force`. When a download fails, the others end, then `vendor` fails with all the errors, its module of the paths and the rest of the vendor directory as they were
+- `vendor` deletes everything of the vendor directory that `charts.yaml` does not declare: a Helm chart, a Git repository or a URL removed, a path removed from a Git repository, a file put there by hand (the entries starting with `.` aside). It deleted only the old revisions of a Helm chart still declared and the sources of the URL sections; the others stayed in git forever. `check-vendor` fails on them. `vendor` refuses a `vendorDir` the project is in
+- `CustomApp` reads its project once, from `CustomAppProps.projectDir` (default: the working directory, as before): its configuration, the lock of the images and, for its `Helm` charts, the `k8sApiVersion` of `charts.yaml`, which each `Helm` read again from the working directory. A `Helm` in another `App` reads the working directory, as before
+- `@vates/cdk8s-gitops/tooling`: the commands as functions (`vendor`, `checkVendor`, `pinImages`, `runCi`, `init`, the secrets, `automerge`...), with `loadConfig` and `loadChartsYaml`. The main entry point is what the code of a project imports, the constructs and the helpers of its tests, and its modules import none of the tooling (a rule of ESLint). It still exports the tooling, deprecated, until a later minor version. `pinImages`, `checkPinned`, `checkProjectImages` in their own module
+
+Upgrading:
+
+- With the automerge: in the `automerge` job of the CI workflow (`.gitea/workflows/ci.yaml` or `.github/workflows/ci.yaml`), add `ref: ${{ github.base_ref }}` under `with:` of its `actions/checkout` step. `upgrade` does not change the workflows
+- `check-vendor` may now fail on what the vendor directory has that `charts.yaml` does not declare: run `mise run import` (or `npx cdk8s-gitops vendor` in `cdk8s/`) and commit the deletions, after a look at them. `vendor` fails on a path of a Git repository that does not exist: fix it in `charts.yaml`
+- A script importing a command from `@vates/cdk8s-gitops` (`vendor`, `checkVendor`...) imports it from `@vates/cdk8s-gitops/tooling`; it keeps working until then, struck out by the editor
+
 ## 0.25.1
 
 - `PinnedImagesExporter`: an image in `error` is checked again in the same check (3 times, one minute apart), and the first check waits 10 seconds: its first requests, before the network of the new pod was ready, left images in `error` until the next check, 6 hours later. Its log tells why an image is not `ok`

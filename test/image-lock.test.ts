@@ -8,16 +8,13 @@ import { CAPI_COMPRESS_ABOVE, CapiComponents } from "../src/capi";
 import { manifestDigest } from "../src/check-images";
 import { DEFAULT_CONFIG, ProjectConfig } from "../src/config";
 import {
-  checkPinned,
-  checkProjectImages,
   ImageLock,
   imageLockText,
   pinImage,
-  pinImages,
   pinImagesInText,
-  readImageLock,
-  yamlTextImages
+  readImageLock
 } from "../src/image-lock";
+import { checkPinned, checkProjectImages, pinImages, yamlTextImages } from "../src/pin-images";
 import { CustomApp } from "../src/wrapper";
 
 const digest = (c: string) => `sha256:${c.repeat(64)}`;

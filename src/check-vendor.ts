@@ -4,7 +4,13 @@ import { parse } from "yaml";
 import { loadChartsYaml } from "./charts-yaml";
 import { ProjectConfig } from "./config";
 import { staleImportFiles } from "./imports";
-import { undeclaredUrlFiles, urlSourceKinds, vendoredSources, vendorPaths } from "./vendor";
+import {
+  gitRepositoryEntries,
+  undeclaredVendorPaths,
+  urlSourceKinds,
+  vendoredSources,
+  vendorPaths
+} from "./vendor";
 
 // The constants of a vendorConfigFile (`export const NAME = "path";`, wrapped or not by the
 // formatter of the project), by name
@@ -39,12 +45,6 @@ export function checkVendor(config: ProjectConfig): string[] {
     if (version.replace(/^v/, "") !== chart.revision.replace(/^v/, "")) {
       errors.push(`${chart.name} ${chart.revision}: ${chartFile} is version ${version}`);
     }
-    const others = fs
-      .readdirSync(path.dirname(dir))
-      .filter((d) => d.startsWith(`${chart.name}@`) && d !== path.basename(dir));
-    for (const other of others) {
-      errors.push(`${chart.name} ${chart.revision}: other revision left in the vendor: ${other}`);
-    }
   }
 
   for (const repo of cfg.gitRepositories ?? []) {
@@ -53,12 +53,9 @@ export function checkVendor(config: ProjectConfig): string[] {
       errors.push(`${repo.url} ${repo.revision}: not vendored (${dir})`);
       continue;
     }
-    const name = path.basename(dir).replace(/@[^@]*$/, "");
-    const others = fs
-      .readdirSync(path.dirname(dir))
-      .filter((d) => d.startsWith(`${name}@`) && d !== path.basename(dir));
-    for (const other of others) {
-      errors.push(`${repo.url} ${repo.revision}: other revision left in the vendor: ${other}`);
+    // a path added to charts.yaml without `vendor`
+    for (const missing of gitRepositoryEntries(repo, dir).filter((v) => !fs.existsSync(v))) {
+      errors.push(`${repo.url} ${repo.revision}: ${missing} not vendored`);
     }
   }
 
@@ -68,9 +65,7 @@ export function checkVendor(config: ProjectConfig): string[] {
     }
   }
 
-  // the files vendored from a URL: the URL recorded next to each is the one declared now, and
-  // their directory holds nothing else (a source removed from charts.yaml)
-  const undeclared = undeclaredUrlFiles(cfg, config.vendorDir);
+  // the files vendored from a URL: the URL recorded next to each is the one declared now
   for (const [kind, sources, file] of urlSourceKinds(cfg, config.vendorDir)) {
     for (const source of sources ?? []) {
       const dest = file(source);
@@ -87,9 +82,11 @@ export function checkVendor(config: ProjectConfig): string[] {
         }
       }
     }
-    for (const u of undeclared.filter((u) => u.kind === kind)) {
-      errors.push(`${kind}: ${u.file} is not in ${config.chartsFile}`);
-    }
+  }
+
+  // nothing else: an old revision, a source removed from charts.yaml, a file put there by hand
+  for (const file of undeclaredVendorPaths(cfg, config.vendorDir)) {
+    errors.push(`${file} is not in ${config.chartsFile} (vendor deletes it)`);
   }
 
   // the types of an import removed from cdk8s.yaml (a CRD no longer rendered or vendored)

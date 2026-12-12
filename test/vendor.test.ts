@@ -6,7 +6,7 @@ import {
   capiMetadataUrl,
   needsDownload,
   toKey,
-  undeclaredUrlFiles,
+  undeclaredVendorPaths,
   vendor,
   vendorConfigModule,
   vendoredSources
@@ -80,7 +80,7 @@ test("capiMetadataUrl: the metadata.yaml of the release of the components", () =
 });
 
 // the components and their metadata in the same directory: neither is undeclared
-test("undeclaredUrlFiles: the metadata of the Cluster API providers are declared", () => {
+test("undeclaredVendorPaths: the metadata of the Cluster API providers are declared", () => {
   const v = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-test-"));
   fs.mkdirSync(path.join(v, "capi"));
   for (const f of [
@@ -93,13 +93,58 @@ test("undeclaredUrlFiles: the metadata of the Cluster API providers are declared
     fs.writeFileSync(path.join(v, "capi", f), "x");
   }
   expect(
-    undeclaredUrlFiles({ capiComponents: [{ name: "capi", url: "https://e.com/v1/core.yaml" }] }, v)
-  ).toEqual([{ kind: "capiComponents", file: path.join(v, "capi", "old.yaml") }]);
+    undeclaredVendorPaths(
+      { capiComponents: [{ name: "capi", url: "https://e.com/v1/core.yaml" }] },
+      v
+    )
+  ).toEqual([path.join(v, "capi", "old.yaml")]);
+});
+
+test("undeclaredVendorPaths: a chart, an old revision, a repository or one of its paths removed", () => {
+  const v = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-test-"));
+  for (const f of [
+    ".gitkeep",
+    "quay.io/jetstack/charts/cert-manager@v1.21.2/Chart.yaml",
+    "quay.io/jetstack/charts/cert-manager@v1.20.0/Chart.yaml",
+    "quay.io/jetstack/charts/trust-manager@v0.1.0/Chart.yaml",
+    "github.com/org/repo@v1/crds/a.yaml",
+    "github.com/org/repo@v1/old/b.yaml",
+    "github.com/org/other@v2/x.yaml",
+    "example.com/files/kept.yaml",
+    "example.com/files/removed.yaml",
+    "README.md"
+  ]) {
+    fs.mkdirSync(path.dirname(path.join(v, f)), { recursive: true });
+    fs.writeFileSync(path.join(v, f), "x");
+  }
+  expect(
+    undeclaredVendorPaths(
+      {
+        helmCharts: [
+          { repo: "oci://quay.io/jetstack/charts", name: "cert-manager", revision: "v1.21.2" }
+        ],
+        gitRepositories: [
+          { url: "https://github.com/org/repo", revision: "v1", paths: ["deploy/crds"] }
+        ],
+        httpURLs: ["https://example.com/files/kept.yaml"]
+      },
+      v
+    )
+  ).toEqual(
+    [
+      "README.md",
+      "example.com/files/removed.yaml",
+      "github.com/org/other@v2",
+      "github.com/org/repo@v1/old",
+      "quay.io/jetstack/charts/cert-manager@v1.20.0",
+      "quay.io/jetstack/charts/trust-manager@v0.1.0"
+    ].map((f) => path.join(v, f))
+  );
 });
 
 describe("a source removed from charts.yaml", () => {
   const URL = "https://example.com/v1/standard-install.yaml";
-  // gateway-api still declared; old, and the whole crdImports section, removed
+  // gateway-api still declared; old, the whole crdImports section and a Helm chart removed
   function project() {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-test-"));
     const write = (file: string, content: string) => {
@@ -112,6 +157,8 @@ describe("a source removed from charts.yaml", () => {
     write("vendor/manifests/old.yaml", "kind: ConfigMap\n");
     write("vendor/crds/flux.yaml", "kind: CustomResourceDefinition\n");
     write("vendor/crds/flux.yaml.source", "https://example.com/install.yaml\n");
+    write("vendor/quay.io/jetstack/charts/cert-manager@v1.21.2/Chart.yaml", "version: 1.21.2\n");
+    write("vendor/.gitkeep", "");
     return {
       dir,
       config: {
@@ -124,24 +171,46 @@ describe("a source removed from charts.yaml", () => {
     };
   }
 
-  test("undeclaredUrlFiles: its files, by kind", () => {
+  test("undeclaredVendorPaths: its files", () => {
     const { dir } = project();
     const v = path.join(dir, "vendor");
-    expect(undeclaredUrlFiles({ manifests: [{ name: "gateway-api", url: URL }] }, v)).toEqual([
-      { kind: "manifests", file: path.join(v, "manifests", "old.yaml") },
-      { kind: "crdImports", file: path.join(v, "crds", "flux.yaml") },
-      { kind: "crdImports", file: path.join(v, "crds", "flux.yaml.source") }
+    expect(undeclaredVendorPaths({ manifests: [{ name: "gateway-api", url: URL }] }, v)).toEqual([
+      path.join(v, "crds"),
+      path.join(v, "manifests", "old.yaml"),
+      path.join(v, "quay.io")
     ]);
   });
 
-  test("vendor deletes them, and the directory of a removed section", async () => {
+  test("vendor deletes them, and the directories left empty", async () => {
     const { dir, config } = project();
     jest.spyOn(console, "log").mockImplementation(() => {});
     await vendor(config);
-    expect(fs.readdirSync(path.join(dir, "vendor")).sort()).toEqual(["manifests"]);
+    expect(fs.readdirSync(path.join(dir, "vendor")).sort()).toEqual([".gitkeep", "manifests"]);
     expect(fs.readdirSync(path.join(dir, "vendor", "manifests")).sort()).toEqual([
       "gateway-api.yaml",
       "gateway-api.yaml.source"
     ]);
+  });
+
+  // nothing listens on port 1: curl fails at once, without the network
+  test("a download failing: vendor fails, its module and the other files left", async () => {
+    const { dir, config } = project();
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    fs.appendFileSync(config.chartsFile, "httpURLs:\n  - http://127.0.0.1:1/a.yaml\n");
+    await expect(vendor(config)).rejects.toThrow(/^vendor failed:\n {2}curl: \(7\)/);
+    expect(fs.existsSync(config.vendorConfigFile)).toBe(false);
+    expect(fs.existsSync(path.join(dir, "vendor", "manifests", "old.yaml"))).toBe(true);
+  });
+
+  test("a vendorDir holding the project: refused, nothing deleted", async () => {
+    const { dir, config } = project();
+    const cwd = process.cwd();
+    process.chdir(dir);
+    try {
+      await expect(vendor({ ...config, vendorDir: "." })).rejects.toThrow(/the project is in it/);
+    } finally {
+      process.chdir(cwd);
+    }
+    expect(fs.existsSync(path.join(dir, "vendor", "manifests", "old.yaml"))).toBe(true);
   });
 });
