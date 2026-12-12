@@ -76,6 +76,7 @@ export const NODES_DASHBOARD = "vendor/dashboards/nodes.json";
     const bumped = { ...VENDORED, "charts.yaml": CHARTS.replace("v1.21.2", "v1.22.0") };
     expect(check(bumped)).toEqual([
       "cert-manager v1.22.0: not vendored (vendor/quay.io/jetstack/charts/cert-manager@v1.22.0)",
+      "vendor/quay.io/jetstack/charts/cert-manager@v1.21.2 is not in charts.yaml (vendor deletes it)",
       "src/config-vendor.ts: CERT_MANAGER_CHART_DIR is not " +
         '"vendor/quay.io/jetstack/charts/cert-manager@v1.22.0"'
     ]);
@@ -90,7 +91,7 @@ export const NODES_DASHBOARD = "vendor/dashboards/nodes.json";
       })
     ).toEqual([
       `cert-manager v1.21.2: ${CHART_DIR}/Chart.yaml is version 1.20.0`,
-      "cert-manager v1.21.2: other revision left in the vendor: cert-manager@v1.20.0"
+      "vendor/quay.io/jetstack/charts/cert-manager@v1.20.0 is not in charts.yaml (vendor deletes it)"
     ]);
   });
 
@@ -106,8 +107,8 @@ export const NODES_DASHBOARD = "vendor/dashboards/nodes.json";
     ).toEqual([
       "manifests gateway-api: https://example.com/v1.6.3/standard-install.yaml not vendored " +
         "(vendor/manifests/gateway-api.yaml)",
-      "manifests: vendor/manifests/old.yaml is not in charts.yaml",
-      "dashboards nodes: vendor/dashboards/nodes.json is not JSON"
+      "dashboards nodes: vendor/dashboards/nodes.json is not JSON",
+      "vendor/manifests/old.yaml is not in charts.yaml (vendor deletes it)"
     ]);
   });
 
@@ -135,6 +136,35 @@ export const VATES_METADATA = "vendor/capi/vates.metadata.yaml";
         "vendor/capi/vates.metadata.yaml.source": "https://example.com/v1.0.0/metadata.yaml\n"
       })
     ).toEqual([]);
+  });
+
+  test("a Helm chart or a Git repository removed from charts.yaml, a path of one", () => {
+    const git = {
+      ...VENDORED,
+      "charts.yaml": `${CHARTS}gitRepositories:
+  - url: https://github.com/org/repo
+    revision: v1
+    paths: [deploy/crds, deploy/rbac]
+`,
+      "vendor/github.com/org/repo@v1/crds/a.yaml": "x",
+      "src/config-vendor.ts": `${VENDORED["src/config-vendor.ts"]}export const DEPLOY_CRDS = "vendor/github.com/org/repo@v1/crds";
+export const DEPLOY_RBAC = "vendor/github.com/org/repo@v1/rbac";
+`
+    };
+    expect(check(git)).toEqual([
+      "https://github.com/org/repo v1: vendor/github.com/org/repo@v1/rbac not vendored"
+    ]);
+    expect(
+      check({
+        ...VENDORED,
+        "vendor/quay.io/jetstack/charts/trust-manager@v0.1.0/Chart.yaml": "version: 0.1.0\n",
+        "vendor/github.com/org/repo@v1/crds/a.yaml": "x",
+        "vendor/.gitkeep": ""
+      })
+    ).toEqual([
+      "vendor/github.com is not in charts.yaml (vendor deletes it)",
+      "vendor/quay.io/jetstack/charts/trust-manager@v0.1.0 is not in charts.yaml (vendor deletes it)"
+    ]);
   });
 
   test("the types of an import no longer in cdk8s.yaml", () => {
