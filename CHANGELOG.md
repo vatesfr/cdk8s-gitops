@@ -4,10 +4,13 @@
 
 - The automerge job that `init` writes checks out the base branch (`ref: ${{ github.base_ref }}`), not the pull request: the token that can merge never runs the code of the pull request. Before, a pull request bumping `@vates/cdk8s-gitops` ran its new version of `cdk8s-gitops-automerge` with the token, and one changing the `cdk8s-gitops` field of `package.json` changed the protected paths it was checked against. The pull request is only read through the API of the forge
 - `check-images`, `pin-images`, `cdk8s-gitops-automerge`, `PinnedImagesExporter`: every HTTP request fails after 30 seconds without an answer (`REQUEST_TIMEOUT_MS`, `API_TIMEOUT_MS`): a registry or a forge that did not answer hung the CI, or a check of the exporter, until the timeout of the runner
+- `vendor` fails on a path of a `gitRepositories` entry (`paths`, `charts`) that is not in the repository at its revision: it was skipped, silently, and a path added to an entry already vendored was not vendored until `--force`. When a download fails, the others end, then `vendor` fails with all the errors, its module of the paths and the rest of the vendor directory as they were
+- `vendor` deletes everything of the vendor directory that `charts.yaml` does not declare: a Helm chart, a Git repository or a URL removed, a path removed from a Git repository, a file put there by hand (the entries starting with `.` aside). It deleted only the old revisions of a Helm chart still declared and the sources of the URL sections; the others stayed in git forever. `check-vendor` fails on them. `vendor` refuses a `vendorDir` the project is in
 
 Upgrading:
 
 - With the automerge: in the `automerge` job of the CI workflow (`.gitea/workflows/ci.yaml` or `.github/workflows/ci.yaml`), add `ref: ${{ github.base_ref }}` under `with:` of its `actions/checkout` step. `upgrade` does not change the workflows
+- `check-vendor` may now fail on what the vendor directory has that `charts.yaml` does not declare: run `mise run import` (or `npx cdk8s-gitops vendor` in `cdk8s/`) and commit the deletions, after a look at them. `vendor` fails on a path of a Git repository that does not exist: fix it in `charts.yaml`
 
 ## 0.25.1
 

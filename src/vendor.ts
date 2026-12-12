@@ -104,32 +104,58 @@ export function urlSourceKinds(
   ];
 }
 
-// The files of those directories that charts.yaml no longer declares (a source removed, or
-// a whole section): `vendor` deletes them, `check-vendor` reports them
-export function undeclaredUrlFiles(
-  cfg: ChartsConfig,
-  vendorDir: string
-): { kind: string; file: string }[] {
-  // the files expected in each directory, by every kind vendored there
-  const dirs = new Map<string, { kind: string; expected: Set<string> }>();
-  for (const [kind, sources, file] of urlSourceKinds(cfg, vendorDir)) {
-    const dir = path.dirname(file({ name: "x", url: "" }));
-    const entry = dirs.get(dir) ?? { kind, expected: new Set<string>() };
+// What is vendored of a Git repository in `dir`: each path (by its base name), each chart
+export function gitRepositoryEntries(repo: GitRepository, dir: string): string[] {
+  return [
+    ...(repo.paths ?? []).map((p) => path.join(dir, path.basename(p))),
+    ...Object.values(repo.charts ?? {}).map((name) => path.join(dir, name))
+  ];
+}
+
+// The paths `vendor` writes for charts.yaml: each source, and the URL recorded next to each file
+// vendored from a URL
+export function declaredVendorPaths(cfg: ChartsConfig, vendorDir: string): Set<string> {
+  const paths = vendorPaths(vendorDir);
+  const declared = new Set<string>([
+    ...(cfg.helmCharts ?? []).map(paths.helmChart),
+    ...(cfg.gitRepositories ?? []).flatMap((r) => gitRepositoryEntries(r, paths.gitRepository(r))),
+    ...(cfg.httpURLs ?? []).map(paths.httpUrl)
+  ]);
+  for (const [, sources, file] of urlSourceKinds(cfg, vendorDir)) {
     for (const s of sources ?? []) {
-      entry.expected.add(path.basename(file(s)));
-      entry.expected.add(`${path.basename(file(s))}.source`);
+      declared.add(file(s));
+      declared.add(`${file(s)}.source`);
     }
-    dirs.set(dir, entry);
   }
-  const undeclared: { kind: string; file: string }[] = [];
-  for (const [dir, { kind, expected }] of dirs) {
-    for (const entry of fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []) {
-      if (!expected.has(entry)) {
-        undeclared.push({ kind, file: path.join(dir, entry) });
+  return declared;
+}
+
+// What the vendor directory has that no source of charts.yaml vendors, sorted: a source removed
+// (a Helm chart, a Git repository, a URL, a whole section), the old revision of a chart, a file
+// put there by hand. `vendor` deletes them, `check-vendor` reports them: else they stay in git
+// forever, and a chart still importing one builds from a source no longer declared. The entries
+// starting with "." (a .gitkeep) are left.
+export function undeclaredVendorPaths(cfg: ChartsConfig, vendorDir: string): string[] {
+  const declared = declaredVendorPaths(cfg, vendorDir);
+  const undeclared: string[] = [];
+  const visit = (dir: string): void => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.name.startsWith(".") || declared.has(full)) {
+        continue;
+      }
+      // a directory on the way to a declared path: what it holds besides is undeclared
+      if (entry.isDirectory() && [...declared].some((d) => d.startsWith(full + path.sep))) {
+        visit(full);
+      } else {
+        undeclared.push(full);
       }
     }
+  };
+  if (fs.existsSync(vendorDir)) {
+    visit(path.normalize(vendorDir));
   }
-  return undeclared;
+  return undeclared.sort();
 }
 
 // The constants of vendorConfigFile: one per vendored source a chart uses
@@ -237,7 +263,8 @@ async function vendorHelm(chart: HelmChart, dest: string, force: boolean): Promi
 }
 
 async function vendorGit(repo: GitRepository, dest: string, force: boolean): Promise<void> {
-  if (!force && fs.existsSync(dest)) {
+  // a path added to the repository in charts.yaml, at the same revision: vendored again
+  if (!force && gitRepositoryEntries(repo, dest).every((e) => fs.existsSync(e))) {
     console.log(`Skipping Git ${dest}`);
     return;
   }
@@ -262,19 +289,19 @@ async function vendorGit(repo: GitRepository, dest: string, force: boolean): Pro
     await execCmd(...git, "sparse-checkout", "set", "--no-cone", ...sparse);
     await execCmd(...git, "checkout");
 
+    // a path that is not in the repository at this revision (a typo, a file moved upstream):
+    // nothing to vendor, which would otherwise be noticed only when a chart reads it
+    const missing = sparse.filter((p) => !fs.existsSync(path.join(tmp, p)));
+    if (missing.length > 0) {
+      throw new Error(`${repo.url}@${repo.revision}: not in the repository: ${missing.join(", ")}`);
+    }
     fs.rmSync(dest, { recursive: true, force: true });
     fs.mkdirSync(dest, { recursive: true });
     for (const p of repo.paths ?? []) {
-      const src = path.join(tmp, p);
-      if (fs.existsSync(src)) {
-        fs.cpSync(src, path.join(dest, path.basename(p)), { recursive: true });
-      }
+      fs.cpSync(path.join(tmp, p), path.join(dest, path.basename(p)), { recursive: true });
     }
     for (const [srcPath, chartName] of Object.entries(repo.charts ?? {})) {
-      const src = path.join(tmp, srcPath);
-      if (fs.existsSync(src)) {
-        fs.cpSync(src, path.join(dest, chartName), { recursive: true });
-      }
+      fs.cpSync(path.join(tmp, srcPath), path.join(dest, chartName), { recursive: true });
     }
     console.log(`Done Git ${dest}`);
   } finally {
@@ -311,33 +338,33 @@ async function vendorHttp(rawUrl: string, dest: string, force: boolean): Promise
   await execCmd("curl", "-L", "--fail", "--silent", "--show-error", rawUrl, "-o", dest);
 }
 
-// The other revisions of a vendored Helm chart (`<name>@<old revision>` next to the current
-// one): left behind by a revision bump in charts.yaml (e.g. a Renovate PR), they would stay
-// in git forever.
-function pruneOldHelmRevisions(chart: HelmChart, current: string): void {
-  const dir = path.dirname(current);
-  if (!fs.existsSync(dir)) {
-    return;
-  }
-  for (const entry of fs.readdirSync(dir)) {
-    if (entry.startsWith(`${chart.name}@`) && entry !== path.basename(current)) {
-      fs.rmSync(path.join(dir, entry), { recursive: true, force: true });
-      console.log(`Removed old revision ${path.join(dir, entry)}`);
+// Deletes `file`, then its parents left empty, up to the vendor directory
+function removeVendored(vendorDir: string, file: string): void {
+  fs.rmSync(file, { recursive: true, force: true });
+  const root = path.resolve(vendorDir);
+  for (let dir = path.dirname(path.resolve(file)); dir.startsWith(root + path.sep);) {
+    if (fs.readdirSync(dir).length > 0) {
+      return;
     }
+    fs.rmdirSync(dir);
+    dir = path.dirname(dir);
   }
 }
 
 export async function vendor(config: ProjectConfig, force = false): Promise<void> {
+  // everything in it that charts.yaml does not declare is deleted: never the project itself
+  const vendorDir = path.resolve(config.vendorDir);
+  if (path.relative(vendorDir, path.resolve(".")).split(path.sep)[0] !== "..") {
+    throw new Error(
+      `vendorDir ${config.vendorDir}: the project is in it, it must be a directory of its own`
+    );
+  }
   formatChartsYaml(config.chartsFile);
   const cfg = loadChartsYaml(config.chartsFile);
   const paths = vendorPaths(config.vendorDir);
 
-  const sources = vendoredSources(cfg, config.vendorDir);
-  fs.mkdirSync(path.dirname(config.vendorConfigFile), { recursive: true });
-  fs.writeFileSync(config.vendorConfigFile, vendorConfigModule(sources));
-  console.log(`${config.vendorConfigFile} updated (${sources.length} source(s))`);
-
-  await Promise.all([
+  // every download to its end, even after a failure: none left writing once this has thrown
+  const downloads = await Promise.allSettled([
     ...(cfg.helmCharts ?? []).map((c) => vendorHelm(c, paths.helmChart(c), force)),
     ...(cfg.gitRepositories ?? []).map((r) => vendorGit(r, paths.gitRepository(r), force)),
     ...(cfg.httpURLs ?? []).map((u) => vendorHttp(u, paths.httpUrl(u), force)),
@@ -350,20 +377,25 @@ export async function vendor(config: ProjectConfig, force = false): Promise<void
     ...(cfg.dashboards ?? []).map((d) => vendorUrl(d, paths.dashboard(d), force)),
     ...(cfg.rules ?? []).map((r) => vendorUrl(r, paths.rules(r), force))
   ]);
+  const failures = downloads.flatMap((d) =>
+    d.status === "rejected"
+      ? [d.reason instanceof Error ? d.reason.message.trim() : String(d.reason)]
+      : []
+  );
+  if (failures.length > 0) {
+    // the module of the paths and the undeclared files left as they were: run it again
+    throw new Error(`vendor failed:\n  ${failures.join("\n  ")}`);
+  }
 
-  for (const chart of cfg.helmCharts ?? []) {
-    pruneOldHelmRevisions(chart, paths.helmChart(chart));
-  }
-  // a source removed from charts.yaml, and the directory of a section removed with it
-  for (const { file } of undeclaredUrlFiles(cfg, config.vendorDir)) {
-    fs.rmSync(file, { recursive: true, force: true });
+  const sources = vendoredSources(cfg, config.vendorDir);
+  fs.mkdirSync(path.dirname(config.vendorConfigFile), { recursive: true });
+  fs.writeFileSync(config.vendorConfigFile, vendorConfigModule(sources));
+  console.log(`${config.vendorConfigFile} updated (${sources.length} source(s))`);
+
+  // an old revision, a source removed from charts.yaml, and the directories left empty
+  for (const file of undeclaredVendorPaths(cfg, config.vendorDir)) {
+    removeVendored(config.vendorDir, file);
     console.log(`Removed ${file} (not in ${config.chartsFile})`);
-  }
-  for (const [, , file] of urlSourceKinds(cfg, config.vendorDir)) {
-    const dir = path.dirname(file({ name: "x", url: "" }));
-    if (fs.existsSync(dir) && fs.readdirSync(dir).length === 0) {
-      fs.rmdirSync(dir);
-    }
   }
 
   await generateHelmValuesTypes(
