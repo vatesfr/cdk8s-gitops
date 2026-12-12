@@ -94,6 +94,11 @@ describe("initFiles", () => {
     expect(ci.jobs.automerge.steps.filter((s: any) => s.uses).map((s: any) => s.uses)).toEqual([
       "actions/checkout@v7"
     ]);
+    // of the base branch: the token never runs the code of the PR (a bump of this package)
+    expect(ci.jobs.automerge.steps[0].with).toEqual({
+      ref: "${{ github.base_ref }}",
+      "persist-credentials": false
+    });
     const noRenovate = initFiles({ ...OPTIONS, renovate: false });
     expect(Object.keys(parse(noRenovate.get(".gitea/workflows/ci.yaml")!).jobs)).toEqual(["check"]);
   });

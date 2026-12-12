@@ -116,10 +116,19 @@ which the repository must allow.
 ### Security
 
 The job holds the token of the bot, which can merge (Actions secret `RENOVATE_TOKEN`), in a pull
-request whose packages are not reviewed yet. So it runs as little of the pull request as
-possible: no action but the checkout (it uses the node of the runner image, not `mise-action`),
-`npm ci --ignore-scripts`, and `cdk8s-gitops-automerge` is a separate command that loads no
-package (the CLI `cdk8s-gitops` loads them all).
+request whose packages are not reviewed yet. So it runs none of the pull request: it checks out
+the base branch (`ref: ${{ github.base_ref }}`), reviewed, and installs its packages. A pull
+request bumping `@vates/cdk8s-gitops` does not run its new version with the token, nor can one
+change the protected paths through the `cdk8s-gitops` field of `package.json`: the pull request
+itself is only read through the API of the forge. And it runs as little as possible: no action
+but the checkout (it uses the node of the runner image, not `mise-action`), `npm ci
+--ignore-scripts`, and `cdk8s-gitops-automerge` is a separate command that loads no package (the
+CLI `cdk8s-gitops` loads them all).
+
+What is left: the workflow file is the one of the pull request (a `pull_request` event runs it),
+and Renovate bumps the actions it uses. A compromised version of `actions/checkout` would run in
+this job before the step with the token. The release age of the preset applies to it, as to the
+packages.
 
 The branch protection of the base branch must let the bot merge without an approval. An existing
 repository can copy the `automerge` job from the CI that `init` writes.

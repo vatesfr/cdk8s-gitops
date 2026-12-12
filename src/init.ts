@@ -641,8 +641,10 @@ function automergeJob(o: InitOptions): string {
   # A PR of Renovate that changes nothing deployed (cdk8s-dist/, cdk8s-secrets/) nor the CI,
   # Renovate or sops configuration, of its commits only: merged once the checks passed
   # (cdk8s-gitops-automerge), then Renovate run again: it rebases the other PRs, merged in
-  # turn. The bot token can merge: no action of the PR but the checkout,
-  # no install script, only cdk8s-gitops-automerge sees it.
+  # turn. The bot token can merge: no action but the checkout, no install script, and the
+  # code of the base branch, not of the PR: a PR bumping @vates/cdk8s-gitops (or changing the
+  # protected paths of package.json) does not run its own version with the token. The PR
+  # itself is read through the API.
   automerge:
     needs: check
     if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'renovate/')
@@ -650,6 +652,7 @@ function automergeJob(o: InitOptions): string {
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: \${{ github.base_ref }}
           persist-credentials: false
 
       # the node of the runner image (no mise-action)
