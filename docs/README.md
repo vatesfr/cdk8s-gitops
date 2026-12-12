@@ -16,7 +16,11 @@
 
 What the package exports, by topic: the whole public API. Anything else is internal and may
 change in any version, and the modules of `lib/` cannot be imported. If you need something that
-is not exported, open an issue. The types are in `lib/index.d.ts`.
+is not exported, open an issue.
+
+Two entry points: `@vates/cdk8s-gitops`, what the code of a project imports (the constructs, the
+helpers of its tests), and `@vates/cdk8s-gitops/tooling`, the commands as functions
+([Tooling](#tooling)). The types are in `lib/index.d.ts` and `lib/tooling.d.ts`.
 
 ### Charts and apps
 
@@ -50,7 +54,14 @@ is not exported, open an issue. The types are in `lib/index.d.ts`.
 
 ### Tooling
 
-The commands are also exported as functions, for a script of the project: `vendor`,
+From `@vates/cdk8s-gitops/tooling`. The main entry point still exports them, deprecated (your
+editor strikes them out), until a later minor version: import them from here.
+
+```ts
+import { checkVendor, loadConfig } from "@vates/cdk8s-gitops/tooling";
+```
+
+The commands are exported as functions, for a script of the project: `vendor`,
 `updateImports`, `checkSynth`, `kubeconform`, `checkImages`, `checkProjectImages`, `pinImages`,
 `checkPinned`, `manifestDigest`, `checkVendor`, `checkVersions`,
 `runCi`, `newApp`, `newSecret`, `init`, `encryptSecrets`, `decryptSecrets`, `removeSecrets`, `checkSecrets`, and `automerge`
@@ -58,7 +69,7 @@ with the APIs it uses (`forgeApi`, `GiteaApi`, `GitHubApi`). Also `generateHelmV
 (the types of the values of Helm charts), `distImages` (the images of the manifests), and
 `secretsLayout` with `checkFile` (the secrets check of one file).
 `loadConfig` reads the [configuration](configuration.md) of a project, `loadChartsYaml` its
-`charts.yaml`, checked by `chartsConfigErrors`.
+`charts.yaml`, checked by `chartsConfigErrors` (from both entry points).
 
 | Command | |
 | --- | --- |

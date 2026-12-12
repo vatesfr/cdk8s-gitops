@@ -1,6 +1,10 @@
 // The public API of the package (docs/README.md, "API reference"): what is not exported here
-// is internal and may change in any version. The `exports` of package.json forbid importing a
-// module of lib/ directly.
+// or by tooling.ts (@vates/cdk8s-gitops/tooling) is internal and may change in any version. The
+// `exports` of package.json forbid importing a module of lib/ directly.
+//
+// This entry point is what the code of a project imports: the constructs, and the helpers of
+// its tests. Its modules import none of the tooling (eslint.config.js), which is in tooling.ts:
+// once the deprecated re-exports at the end are removed, the synth loads none of it.
 
 // Charts and apps
 export {
@@ -87,7 +91,6 @@ export {
   preflightObjects,
   runCiliumPreflight
 } from "./cilium-preflight";
-export { checkFile, SecretsLayout, secretsLayout } from "./secrets-check";
 
 // Configuration
 export { AppRegistration, CiStep, DEFAULT_CONFIG, loadConfig, ProjectConfig } from "./config";
@@ -100,44 +103,131 @@ export {
   UrlSource
 } from "./charts-yaml";
 
-// Tooling: the commands, as functions
-export { vendor } from "./vendor";
-export { updateImports } from "./imports";
-export { generateHelmValuesTypes } from "./helm-values-types";
-export { checkSynth, kubeconform } from "./checks";
-export { checkImages, distImages, manifestDigest, tagOnlyImages } from "./check-images";
+// Deprecated: the tooling, now in @vates/cdk8s-gitops/tooling (tooling.ts). Still exported
+// here until a later minor version, so that a project importing them keeps building.
 export {
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  vendor
+} from "./vendor";
+export {
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  updateImports
+} from "./imports";
+export {
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  generateHelmValuesTypes
+} from "./helm-values-types";
+export {
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  checkSynth,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  kubeconform
+} from "./checks";
+export {
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  checkImages,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  distImages,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  manifestDigest,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  tagOnlyImages
+} from "./check-images";
+export {
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   checkPinned,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   checkProjectImages,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   pinImages,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   PinImagesOptions,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   PinImagesResult,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   ProjectImagesCheck
-} from "./image-lock";
-export { checkVendor } from "./check-vendor";
-export { checkVersions } from "./check-versions";
-export { CI_COMMANDS, CiResult, ciSummary, runCi } from "./ci";
-export { newApp, NewAppOptions } from "./new-app";
-export { newSecret, SECRET_TYPES, SecretType } from "./new-secret";
-export { init, InitOptions } from "./init";
+} from "./pin-images";
 export {
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  checkVendor
+} from "./check-vendor";
+export {
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  checkVersions
+} from "./check-versions";
+export {
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  CI_COMMANDS,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  CiResult,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  ciSummary,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  runCi
+} from "./ci";
+export {
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  newApp,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  NewAppOptions
+} from "./new-app";
+export {
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  newSecret,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  SECRET_TYPES,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  SecretType
+} from "./new-secret";
+export {
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  init,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  InitOptions
+} from "./init";
+export {
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   checkSecrets,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   checkStagedSecrets,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   decryptSecrets,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   encryptSecrets,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   removeSecrets
 } from "./secrets";
 export {
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   automerge,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   AutomergeOptions,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   AutomergeResult,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   ChangedFile,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   ForgeApi,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   forgeApi,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   GiteaApi,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   GitHubApi,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   Platform,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   PLATFORMS,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   protectedPaths,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
   PullRequest
 } from "./automerge";
+export {
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  checkFile,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  SecretsLayout,
+  /** @deprecated import it from @vates/cdk8s-gitops/tooling */
+  secretsLayout
+} from "./secrets-check";
