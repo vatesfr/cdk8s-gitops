@@ -26,6 +26,10 @@ run = "npm run format"
 description = "Check formatting with Prettier"
 run = "npx prettier --check \"src/**/*.ts\" \"test/**/*.ts\""
 
+[tasks.charts-schema]
+description = "Write charts.schema.json from the spec of charts.yaml (src/charts-yaml.ts), which a test compares it to"
+run = "npm run build && node -e 'require(\"./lib/charts-yaml\").writeChartsSchema()'"
+
 [tasks.test]
 description = "Run the Jest tests (needs helm, sops, age)"
 run = "npm test"

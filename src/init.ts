@@ -936,8 +936,11 @@ imports:
 `;
 }
 
+// The schema of the installed package (charts.schema.json): completion and errors in an editor
+// with the YAML language server (the YAML extension of VS Code...)
 function chartsYaml(o: InitOptions): string {
-  return `# What the apps deploy from outside (docs/project.md of @vates/cdk8s-gitops), vendored into vendor/:
+  return `# yaml-language-server: $schema=node_modules/@vates/cdk8s-gitops/charts.schema.json
+# What the apps deploy from outside (docs/project.md of @vates/cdk8s-gitops), vendored into vendor/:
 # \`mise regenerate\` after a change. k8sApiVersion: the Kubernetes version of the clusters (the
 # types of src/imports/k8s, helm template, kubeconform).
 k8sApiVersion: ${k8sApiVersion(o)}
