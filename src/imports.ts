@@ -1,8 +1,9 @@
 import * as fs from "fs";
 import * as path from "path";
-import { parse, stringify } from "yaml";
+import { stringify } from "yaml";
 import { formatChartsYaml, loadChartsYaml } from "./charts-yaml";
 import { crdSourceDirs, ProjectConfig } from "./config";
+import { readYaml, walkFiles } from "./files";
 
 // Writes the `imports` of cdk8s.yaml, for `cdk8s import` to generate the typed constructs:
 //   - k8s at the k8sApiVersion of charts.yaml
@@ -14,24 +15,13 @@ import { crdSourceDirs, ProjectConfig } from "./config";
 
 const CRD_FILE = /^.+-crds\/CustomResourceDefinition\.([^.]*)\..+\.k8s\.yaml$/;
 
-function* walk(dir: string): Generator<string> {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      yield* walk(full);
-    } else {
-      yield full;
-    }
-  }
-}
-
 // `<plural>:=<file>` for each CRD of the <app>-crds/ directories of `dists` (the environments),
 // once each: the first one found
 export function collectLocalCrds(dists: string | readonly string[]): string[] {
   const imports: string[] = [];
   const seen = new Set<string>();
   const files = (typeof dists === "string" ? [dists] : dists).flatMap((dist) =>
-    fs.existsSync(dist) ? [...walk(dist)].sort() : []
+    walkFiles(dist).sort()
   );
   for (const file of files) {
     const match = CRD_FILE.exec(file);
@@ -86,7 +76,7 @@ export function staleImportFiles(config: ProjectConfig): string[] {
   if (!fs.existsSync(config.cdk8sFile)) {
     return [];
   }
-  const cdk8s = parse(fs.readFileSync(config.cdk8sFile, "utf8")) ?? {};
+  const cdk8s = readYaml(config.cdk8sFile) ?? {};
   const dir = path.join(path.dirname(config.cdk8sFile), cdk8s.importDirectory ?? "imports");
   if (!fs.existsSync(dir)) {
     return [];
@@ -105,7 +95,7 @@ export function updateImports(config: ProjectConfig): void {
   if (!fs.existsSync(cdk8sFile)) {
     throw new Error(`${cdk8sFile} not found. Run 'cdk8s init' first.`);
   }
-  const cdk8s = parse(fs.readFileSync(cdk8sFile, "utf8")) ?? {};
+  const cdk8s = readYaml(cdk8sFile) ?? {};
   cdk8s.imports = cdk8sImports(config);
   fs.writeFileSync(cdk8sFile, stringify(cdk8s));
   for (const file of staleImportFiles(config)) {

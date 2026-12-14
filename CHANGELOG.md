@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- A YAML or JSON file that a command cannot parse (`cdk8s.yaml`, `renovate.json`, `images.lock.yaml`, the `Chart.yaml`, `values.yaml` and `values.schema.json` of a vendored chart, the Docker config) is named in the error: only the error of the parser was printed
+- `readManifests` fails on a directory that does not exist with `<dir>: no such directory`
+- `secrets check` and the other commands read up to 256 MiB from git (`git ls-files` of a large repository): 1 MiB before, for some of them
+
+Upgrading: nothing to change.
+
 ## 0.27.2
 
 - `secrets encrypt` encrypts every changed file before writing any: when sops failed on a file (a creation rule, a key), the files encrypted before it were written, the encrypted code of the secrets and their encrypted manifests out of sync. The orphans are deleted once everything is encrypted too

@@ -14,6 +14,7 @@ const TOOLING = [
   "ci",
   "cli",
   "crd-schemas",
+  "git",
   "helm-values-types",
   "imports",
   "init",
@@ -23,6 +24,7 @@ const TOOLING = [
   "renovate-preset",
   "secrets",
   "secrets-check",
+  "sops",
   "tooling",
   "upgrade",
   "vendor"

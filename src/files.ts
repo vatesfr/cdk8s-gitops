@@ -1,0 +1,77 @@
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import { parse, parseAllDocuments } from "yaml";
+import { errorMessage } from "./util";
+
+// Helpers of the files of a project, for the constructs and the tooling: node and yaml only.
+
+export interface WalkOptions {
+  // the files whose name ends with it only (".yaml")
+  readonly ext?: string;
+  // whether to go into the directory `name`, `depth` levels below `dir` (0: in `dir`)
+  readonly enter?: (name: string, depth: number) => boolean;
+}
+
+// The files of `dir` and its subdirectories, in the order of the file system (none if `dir`
+// does not exist)
+export function walkFiles(dir: string, options: WalkOptions = {}, depth = 0): string[] {
+  if (!fs.existsSync(dir)) {
+    return [];
+  }
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      return (options.enter?.(entry.name, depth) ?? true)
+        ? walkFiles(full, options, depth + 1)
+        : [];
+    }
+    return entry.name.endsWith(options.ext ?? "") ? [full] : [];
+  });
+}
+
+// `fn` of a new temporary directory (mode 0700), deleted once it returns, or once the promise
+// it returns settles
+export function withTempDir<T>(prefix: string, fn: (dir: string) => T): T {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const remove = (): void => fs.rmSync(dir, { recursive: true, force: true });
+  let result: T;
+  try {
+    result = fn(dir);
+  } catch (err) {
+    remove();
+    throw err;
+  }
+  if (result instanceof Promise) {
+    return result.finally(remove) as T;
+  }
+  remove();
+  return result;
+}
+
+// The content of a YAML file; a syntax error says which file
+export function readYaml(file: string, options: { merge?: boolean } = {}): any {
+  const text = fs.readFileSync(file, "utf8");
+  try {
+    return parse(text, options);
+  } catch (err) {
+    throw new Error(`${file}: ${errorMessage(err)}`, { cause: err });
+  }
+}
+
+// The content of a JSON file; a syntax error says which file
+export function readJson(file: string): any {
+  const text = fs.readFileSync(file, "utf8");
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    throw new Error(`${file}: ${errorMessage(err)}`, { cause: err });
+  }
+}
+
+// The objects of a YAML file of several documents (the empty ones skipped)
+export function readYamlObjects(file: string): any[] {
+  return parseAllDocuments(fs.readFileSync(file, "utf8"))
+    .map((doc) => doc.toJS())
+    .filter(Boolean);
+}

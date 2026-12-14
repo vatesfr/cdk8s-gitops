@@ -1,5 +1,5 @@
-import * as fs from "fs";
 import * as path from "path";
+import { readJson } from "./files";
 
 // The git repository of this package
 export const PACKAGE_REPOSITORY_URL = "https://github.com/vatesfr/cdk8s-gitops";
@@ -15,7 +15,7 @@ export const RENOVATE_PRESET_FILE = path.join(__dirname, "..", "renovate-preset.
 
 // The version of the installed package
 export function packageVersion(): string {
-  return JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8")).version;
+  return readJson(path.join(__dirname, "..", "package.json")).version;
 }
 
 // The reference to the preset in `extends` of `renovate`, and its tag (without the v), if any

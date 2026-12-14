@@ -1,8 +1,8 @@
 import * as fs from "fs";
 import * as path from "path";
-import { parse } from "yaml";
 import { loadChartsYaml } from "./charts-yaml";
 import { ProjectConfig } from "./config";
+import { readYaml } from "./files";
 import { staleImportFiles } from "./imports";
 import {
   gitRepositoryEntries,
@@ -41,7 +41,7 @@ export function checkVendor(config: ProjectConfig): string[] {
       continue;
     }
     // a leading v aside: the tag of a chart is not always its version
-    const version = String(parse(fs.readFileSync(chartFile, "utf8")).version);
+    const version = String(readYaml(chartFile).version);
     if (version.replace(/^v/, "") !== chart.revision.replace(/^v/, "")) {
       errors.push(`${chart.name} ${chart.revision}: ${chartFile} is version ${version}`);
     }

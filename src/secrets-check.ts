@@ -1,9 +1,9 @@
-import { execFileSync } from "child_process";
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { parse, parseAllDocuments } from "yaml";
 import { ProjectConfig } from "./config";
+import { withTempDir } from "./files";
+import { sopsEncrypt, sopsErrorMessage, SopsType } from "./sops";
 
 // Rules that keep secrets out of git in clear, shared by `cdk8s-gitops secrets check` (CI,
 // every tracked file) and `cdk8s-gitops secrets check --staged` (pre-commit hook).
@@ -158,46 +158,28 @@ export function validateSopsConfig(
         .filter((e) => e.isDirectory())
         .map((e) => e.name)
     : [];
-  const targets: Array<[string, string]> = [
-    ...envs.map((env): [string, string] => [
+  const targets: Array<[string, SopsType]> = [
+    ...envs.map((env): [string, SopsType] => [
       `${layout.encryptedManifests}${env}/sops-config-check.yaml`,
       "yaml"
     ]),
     [`${layout.encryptedSources}sops-config-check.ts.sops`, "binary"]
   ];
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sops-config-"));
-  try {
+  return withTempDir("sops-config-", (tmp) => {
     const input = path.join(tmp, "dummy");
     fs.writeFileSync(input, "kind: Secret\nstringData:\n  check: dummy\n");
     return targets.flatMap(([target, type]) => {
       try {
-        execFileSync(
-          "sops",
-          [
-            "--config", // global flag: before the subcommand
-            configFile,
-            "encrypt",
-            "--filename-override",
-            path.join(repoRoot, target),
-            "--input-type",
-            type,
-            "--output-type",
-            type,
-            input
-          ],
-          { stdio: ["ignore", "ignore", "pipe"] }
-        );
+        sopsEncrypt(input, path.join(repoRoot, target), type, {
+          config: configFile,
+          stderr: "pipe"
+        });
         return [];
       } catch (err) {
-        const stderr = String((err as { stderr?: Buffer }).stderr ?? err).trim();
-        // keep the message only: `[CMD] time="..." level=fatal msg="..."`
-        const message = /msg="(.*)"/.exec(stderr)?.[1] ?? stderr.split("\n")[0];
-        return [`.sops.yaml: sops cannot encrypt ${target}: ${message}`];
+        return [`.sops.yaml: sops cannot encrypt ${target}: ${sopsErrorMessage(err)}`];
       }
     });
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+  });
 }
 
 const isIn = (file: string, dir: string): boolean => dir === "" || file.startsWith(dir);

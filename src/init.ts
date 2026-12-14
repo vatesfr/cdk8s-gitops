@@ -1,7 +1,8 @@
-import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { Platform, PLATFORMS } from "./automerge";
+import { readJson } from "./files";
+import { gitLine } from "./git";
 import { PACKAGE_REPOSITORY_URL, packageVersion, RENOVATE_PRESET } from "./renovate-preset";
 
 // `cdk8s-gitops init`: the files of a new repository, run at its root. The cdk8s project in
@@ -145,12 +146,7 @@ export function parseInitArgs(args: readonly string[], root: string): InitOption
 
 function originUrl(root: string): string {
   try {
-    return execFileSync("git", ["remote", "get-url", "origin"], {
-      cwd: root,
-      stdio: ["ignore", "pipe", "ignore"]
-    })
-      .toString()
-      .trim();
+    return gitLine(["remote", "get-url", "origin"], { cwd: root, quiet: true });
   } catch {
     throw new Error(
       "no origin remote: --git-url <url>, the repository the Flux of the cluster follows"
@@ -800,7 +796,7 @@ function renovateJson(): string {
 
 // The versions of the tooling: the ones of this package (its own version, its peers)
 function packageJson(o: InitOptions): string {
-  const own = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8")) as {
+  const own = readJson(path.join(__dirname, "..", "package.json")) as {
     devDependencies: Record<string, string>;
   };
   const pick = (names: string[]) =>

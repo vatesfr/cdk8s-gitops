@@ -1,10 +1,11 @@
-import { execFileSync, spawnSync } from "child_process";
+import { spawnSync } from "child_process";
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { kubeMinorVersion, loadChartsYaml } from "./charts-yaml";
 import { ProjectConfig } from "./config";
 import { CRD_SCHEMA_LOCATION, writeCrdSchemas } from "./crd-schemas";
+import { withTempDir } from "./files";
+import { git } from "./git";
 
 // `cdk8s-gitops synth`: `cdk8s synth`, which empties its output directory before running
 // the app, and the app synthesizes its apps one by one: one that fails (a missing input, a
@@ -46,10 +47,7 @@ export function checkSynth(config: ProjectConfig, cwd = "."): string[] {
   if (synth.status !== 0) {
     throw new Error(`${config.synthCommand} failed (exit ${synth.status})`);
   }
-  const status = execFileSync("git", ["status", "--porcelain", "--", config.distDir], {
-    cwd,
-    encoding: "utf8"
-  });
+  const status = git(["status", "--porcelain", "--", config.distDir], { cwd }).toString();
   // "XY <path>": Y, the working tree against the index (" ": staged as it is)
   return status.split("\n").filter((l) => l.trim() !== "" && l[1] !== " ");
 }
@@ -78,8 +76,7 @@ export function kubeconformArgs(config: ProjectConfig, crdSchemaDir?: string): s
 }
 
 export function kubeconform(config: ProjectConfig): number {
-  const crdSchemaDir = fs.mkdtempSync(path.join(os.tmpdir(), "crd-schemas-"));
-  try {
+  return withTempDir("crd-schemas-", (crdSchemaDir) => {
     const count = writeCrdSchemas(config, crdSchemaDir);
     console.log(`${count} schemas from the CRDs of the project`);
     const run = spawnSync("kubeconform", kubeconformArgs(config, crdSchemaDir), {
@@ -89,7 +86,5 @@ export function kubeconform(config: ProjectConfig): number {
       throw run.error;
     }
     return run.status ?? 1;
-  } finally {
-    fs.rmSync(crdSchemaDir, { recursive: true, force: true });
-  }
+  });
 }
