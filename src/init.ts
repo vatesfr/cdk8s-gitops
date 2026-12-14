@@ -40,7 +40,7 @@ const SOPS_TOOLS: Readonly<Record<string, string>> = {
   // renovate: datasource=github-releases depName=getsops/sops extractVersion=^v(?<version>.*)$
   sops: "3.13.3",
   // renovate: datasource=github-releases depName=FiloSottile/age extractVersion=^v(?<version>.*)$
-  age: "1.3.2"
+  age: "1.4.0"
 };
 
 // The Secret of the credentials of the repository, and the one of the age private key of the
