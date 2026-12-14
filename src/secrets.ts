@@ -205,17 +205,63 @@ function removeEmptyDirs(config: ProjectConfig, dir: string): void {
   }
 }
 
-// Encrypted files of `destDir` with no plain counterpart in `pairs` (plain -> encrypted)
-function findOrphans(pairs: Map<string, string>, destDir: string, ext: string): string[] {
-  const wanted = new Set(pairs.values());
-  return walkFiles(destDir, { ext }).filter((f) => !wanted.has(f));
+// The files encryptSecrets starts from, as found (paths from the working directory)
+export interface SecretsFiles {
+  // the code of secretsDir
+  readonly sources: readonly string[];
+  // the manifests synthesized from it, in `synthDir` (<env>/<app>/...)
+  readonly synthDir: string;
+  readonly manifests: readonly string[];
+  // the encrypted files there are: the code of encryptedSecretsDir (.sops), the manifests of
+  // secretsDistDir (.yaml)
+  readonly encryptedSources: readonly string[];
+  readonly encryptedManifests: readonly string[];
+}
+
+// What encryptSecrets encrypts and deletes: the encrypted file of each plain one, the code and
+// the manifests (plain -> encrypted), and the encrypted files with no plain one (orphans)
+export interface EncryptionPlan {
+  readonly sources: ReadonlyMap<string, string>;
+  readonly manifests: ReadonlyMap<string, string>;
+  readonly orphans: readonly string[];
+}
+
+// The plan of `files`, from their paths only (no sops, no file read); `config` with its paths
+// from the working directory (fromCwd)
+export function planEncryption(config: ProjectConfig, files: SecretsFiles): EncryptionPlan {
+  const sources = new Map(
+    files.sources
+      .filter((src) => !isJunk(src))
+      .map((src) => [
+        src,
+        path.join(config.encryptedSecretsDir, `${path.relative(config.secretsDir, src)}.sops`)
+      ])
+  );
+  const manifests = new Map(
+    files.manifests.map((file) => [
+      file,
+      path.join(config.secretsDistDir, path.relative(files.synthDir, file))
+    ])
+  );
+  const orphans = (pairs: ReadonlyMap<string, string>, encrypted: readonly string[]) => {
+    const wanted = new Set(pairs.values());
+    return encrypted.filter((f) => !wanted.has(f));
+  };
+  return {
+    sources,
+    manifests,
+    orphans: [
+      ...orphans(sources, files.encryptedSources),
+      ...orphans(manifests, files.encryptedManifests)
+    ]
+  };
 }
 
 // The encrypted content of each file of `pairs` (plain -> encrypted) that changed, by encrypted
 // file: written by the caller once every file is encrypted
 function encryptChanged(
   root: string,
-  pairs: Map<string, string>,
+  pairs: ReadonlyMap<string, string>,
   type: SopsType
 ): Map<string, Buffer> {
   const encrypted = new Map<string, Buffer>();
@@ -295,14 +341,7 @@ export function encryptSecrets(project: ProjectConfig, prune = false): void {
     throw new Error(`${project.secretsDir}/ not found: run 'cdk8s-gitops secrets decrypt' first`);
   }
 
-  const sources = new Map<string, string>();
-  for (const src of walkFiles(config.secretsDir)) {
-    if (isJunk(src)) {
-      continue;
-    }
-    const rel = path.relative(config.secretsDir, src);
-    sources.set(src, path.join(config.encryptedSecretsDir, `${rel}.sops`));
-  }
+  const sources = walkFiles(config.secretsDir);
 
   try {
     // mode 0700: the plain manifests stay private
@@ -310,15 +349,14 @@ export function encryptSecrets(project: ProjectConfig, prune = false): void {
       // Synthesize first: if a secrets app fails, nothing is encrypted, so the encrypted code
       // and the encrypted manifests never get out of sync.
       synthSecrets(project, tmp);
-      const manifests = new Map<string, string>();
-      for (const file of walkFiles(tmp)) {
-        manifests.set(file, path.join(config.secretsDistDir, path.relative(tmp, file)));
-      }
-
-      const orphans = [
-        ...findOrphans(sources, config.encryptedSecretsDir, ".sops"),
-        ...findOrphans(manifests, config.secretsDistDir, ".yaml")
-      ];
+      const plan = planEncryption(config, {
+        sources,
+        synthDir: tmp,
+        manifests: walkFiles(tmp),
+        encryptedSources: walkFiles(config.encryptedSecretsDir, { ext: ".sops" }),
+        encryptedManifests: walkFiles(config.secretsDistDir, { ext: ".yaml" })
+      });
+      const { orphans } = plan;
       if (orphans.length > 0 && !prune) {
         throw new Error(
           `Encrypted files with no plain source (decrypt them first, or encrypt with --prune ` +
@@ -329,8 +367,8 @@ export function encryptSecrets(project: ProjectConfig, prune = false): void {
       // Everything encrypted before anything is written: if sops fails (a key, a recipient), the
       // encrypted code and the encrypted manifests stay as they were, in sync
       const encrypted = new Map([
-        ...encryptChanged(root, sources, "binary"),
-        ...encryptChanged(root, manifests, "yaml")
+        ...encryptChanged(root, plan.sources, "binary"),
+        ...encryptChanged(root, plan.manifests, "yaml")
       ]);
       for (const orphan of orphans) {
         fs.rmSync(orphan);

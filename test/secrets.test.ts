@@ -10,6 +10,7 @@ import {
   decryptSecrets,
   encryptSecrets,
   loadEnvironments,
+  planEncryption,
   removeSecrets
 } from "../src/secrets";
 import { tmpDir, writeFile } from "./helpers";
@@ -287,5 +288,43 @@ describe("loadEnvironments", () => {
     expect(() =>
       loadEnvironments({ ...config, environmentsModule: "lib/environments-bad.js" })
     ).toThrow(/non-empty/);
+  });
+});
+
+// no sops: the paths only
+describe("planEncryption", () => {
+  const files = {
+    sources: ["src/secrets/db.ts", "src/secrets/lib/helper.ts", "src/secrets/.db.ts.swp"],
+    synthDir: "/tmp/synth",
+    manifests: ["/tmp/synth/prod/db/Secret.db.k8s.yaml"],
+    encryptedSources: ["secrets/db.ts.sops", "secrets/lib/helper.ts.sops"],
+    encryptedManifests: ["../cdk8s-secrets/prod/db/Secret.db.k8s.yaml"]
+  };
+
+  test("the encrypted file of each plain one, editor files left out", () => {
+    const plan = planEncryption(DEFAULT_CONFIG, files);
+    expect([...plan.sources]).toEqual([
+      ["src/secrets/db.ts", "secrets/db.ts.sops"],
+      ["src/secrets/lib/helper.ts", "secrets/lib/helper.ts.sops"]
+    ]);
+    expect([...plan.manifests]).toEqual([
+      ["/tmp/synth/prod/db/Secret.db.k8s.yaml", "../cdk8s-secrets/prod/db/Secret.db.k8s.yaml"]
+    ]);
+    expect(plan.orphans).toEqual([]);
+  });
+
+  test("the encrypted files with no plain one: the code, then the manifests", () => {
+    const plan = planEncryption(DEFAULT_CONFIG, {
+      ...files,
+      sources: ["src/secrets/db.ts"],
+      encryptedManifests: [
+        ...files.encryptedManifests,
+        "../cdk8s-secrets/dev/old/Secret.old.k8s.yaml"
+      ]
+    });
+    expect(plan.orphans).toEqual([
+      "secrets/lib/helper.ts.sops",
+      "../cdk8s-secrets/dev/old/Secret.old.k8s.yaml"
+    ]);
   });
 });
