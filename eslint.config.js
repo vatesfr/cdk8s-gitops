@@ -14,6 +14,7 @@ const TOOLING = [
   "ci",
   "cli",
   "crd-schemas",
+  "forge",
   "git",
   "helm-values-types",
   "imports",

@@ -1,15 +1,10 @@
 #!/usr/bin/env node
+import { execFileSync } from "child_process";
 import * as path from "path";
 import { parseArgs } from "util";
-import {
-  automerge,
-  forgeApi,
-  Platform,
-  PLATFORMS,
-  projectDirInRepository,
-  protectedPaths
-} from "./automerge";
+import { automerge, protectedPaths } from "./automerge";
 import { loadConfig } from "./config";
+import { forgeApi, Platform, PLATFORMS } from "./forge";
 
 // cdk8s-gitops-automerge: a command of its own, not of cdk8s-gitops, whose CLI loads every
 // module and their packages (yaml, json-schema-to-typescript...). It runs with a token that
@@ -88,6 +83,16 @@ export function parseAutomergeArgs(argv: readonly string[]): AutomergeArgs | { u
     dispatch: values.dispatch,
     dryRun: values["dry-run"]
   };
+}
+
+// The directory of the project (the working directory) relative to the root of its git
+// repository, "." at the root
+function projectDirInRepository(dir = "."): string {
+  const prefix = execFileSync("git", ["rev-parse", "--show-prefix"], {
+    cwd: dir,
+    encoding: "utf8"
+  });
+  return prefix.trim().replace(/\/$/, "") || ".";
 }
 
 function errorMessage(err: unknown): string {

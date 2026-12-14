@@ -1,6 +1,6 @@
 import * as path from "path";
 import { ParseArgsOptionsConfig } from "util";
-import { Platform, PLATFORMS } from "../automerge";
+import { Platform, PLATFORMS } from "../forge";
 import { gitLine } from "../git";
 import { CommandArgs, parseCommandArgs } from "../util";
 
