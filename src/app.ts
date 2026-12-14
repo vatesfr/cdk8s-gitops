@@ -12,6 +12,7 @@ import {
 } from "cdk8s";
 import { stringify } from "yaml";
 import { loadConfig, projectPath } from "./config";
+import { KubeObject } from "./files";
 import { ImageLock, ImagePinResolver, readImageLock } from "./image-lock";
 import { setProjectContext } from "./project";
 
@@ -88,7 +89,7 @@ export class CustomApp extends App {
 }
 
 // Same file name as cdk8s for YamlOutputType.FILE_PER_RESOURCE (without extension).
-export function resourceFileName(obj: any, withNamespace = false): string {
+export function resourceFileName(obj: KubeObject, withNamespace = false): string {
   const parts = [obj.kind, withNamespace ? obj.metadata?.namespace : undefined, obj.metadata?.name];
   return parts
     .filter((p) => p !== undefined)
@@ -99,8 +100,8 @@ export function resourceFileName(obj: any, withNamespace = false): string {
 // cdk8s names each file <Kind>.<name>: objects with the same kind and name in different
 // namespaces (e.g. a SharedSecret) overwrite each other, silently. Rewrite those as
 // <Kind>.<namespace>.<name>, other file names are left untouched.
-export function splitCollidingFiles(outdir: string, objects: any[]): void {
-  const byFile = new Map<string, any[]>();
+export function splitCollidingFiles(outdir: string, objects: readonly KubeObject[]): void {
+  const byFile = new Map<string, KubeObject[]>();
   for (const obj of objects.filter((o) => o !== undefined)) {
     const file = resourceFileName(obj);
     byFile.set(file, [...(byFile.get(file) ?? []), obj]);

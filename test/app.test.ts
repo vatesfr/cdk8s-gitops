@@ -96,7 +96,7 @@ describe("splitCollidingFiles", () => {
   });
 
   test("twice the same object in a namespace fails", () => {
-    const obj = { kind: "Secret", metadata: { name: "pull", namespace: "a" } };
+    const obj = { apiVersion: "v1", kind: "Secret", metadata: { name: "pull", namespace: "a" } };
     expect(() => splitCollidingFiles(os.tmpdir(), [obj, obj])).toThrow(/Duplicate Secret.pull/);
   });
 });

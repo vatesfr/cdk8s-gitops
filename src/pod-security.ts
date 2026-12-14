@@ -1,5 +1,5 @@
 import * as fs from "fs";
-import { readYamlObjects, walkFiles } from "./files";
+import { KubeObject, readYamlObjects, walkFiles } from "./files";
 
 // The Pod Security Standards (https://kubernetes.io/docs/concepts/security/pod-security-standards/)
 // enforced by the Pod Security Admission of the API server, per namespace, by its labels:
@@ -12,6 +12,10 @@ export type PodSecurityMode = "enforce" | "warn" | "audit";
 export const POD_SECURITY_LABEL_PREFIX = "pod-security.kubernetes.io/";
 
 const LEVELS: readonly PodSecurityLevel[] = ["privileged", "baseline", "restricted"];
+const MODES: readonly PodSecurityMode[] = ["enforce", "warn", "audit"];
+
+const isLevel = (value: unknown): value is PodSecurityLevel =>
+  (LEVELS as readonly unknown[]).includes(value);
 
 // The labels of a namespace: `enforce` rejects, `target` (enforce by default) is reported by
 // warn and audit. Moving a namespace to a stricter level: podSecurityLabels("baseline",
@@ -41,7 +45,8 @@ export interface PodSecurityOptions {
 }
 
 // Every object of the YAML files of `dir` and its subdirectories (e.g. an environment of the
-// synthesized manifests)
+// synthesized manifests). `any`, not KubeObject: the tests of a project read their fields as
+// they are (`o.metadata.name`, the test of init), which KubeObject would refuse to compile
 export function readManifests(dir: string): any[] {
   // a test of a directory that does not exist would read no object, and pass
   if (!fs.existsSync(dir)) {
@@ -58,24 +63,25 @@ export function readManifests(dir: string): any[] {
 // --overwrite ns <namespace> pod-security.kubernetes.io/enforce=<level>` lists the running
 // pods that break it).
 export function podSecurityProblems(
-  objects: readonly any[],
+  objects: readonly KubeObject[],
   options: PodSecurityOptions
 ): string[] {
   const levels = new Map<string, PodSecurityLevel>();
   for (const o of objects) {
-    if (o?.apiVersion === "v1" && o.kind === "Namespace") {
-      const labels: Record<string, string> = o.metadata?.labels ?? {};
-      const set = (["enforce", "warn", "audit"] as const)
-        .map((mode) => labels[`${POD_SECURITY_LABEL_PREFIX}${mode}`] as PodSecurityLevel)
-        .filter((level) => LEVELS.includes(level));
+    const name = o?.metadata?.name;
+    if (o?.apiVersion === "v1" && o.kind === "Namespace" && name !== undefined) {
+      const labels = o.metadata?.labels ?? {};
+      const set = MODES.map((mode) => labels[`${POD_SECURITY_LABEL_PREFIX}${mode}`]).filter(
+        isLevel
+      );
       if (set.length > 0) {
-        levels.set(o.metadata.name, set.sort((a, b) => LEVELS.indexOf(b) - LEVELS.indexOf(a))[0]);
+        levels.set(name, set.sort((a, b) => LEVELS.indexOf(b) - LEVELS.indexOf(a))[0]);
       }
     }
   }
   return objects.flatMap((o) => {
     const spec = podSpec(o);
-    const namespace: string = o?.metadata?.namespace ?? "default";
+    const namespace = o?.metadata?.namespace ?? "default";
     if (!spec || options.exemptNamespaces?.includes(namespace)) return [];
     const level = levels.get(namespace) ?? options.defaultLevel;
     const breaches = [
@@ -95,10 +101,12 @@ const WORKLOADS = [
   "Job"
 ];
 
-function podSpec(o: any): any {
-  if (o?.kind === "Pod") return o.spec;
-  if (WORKLOADS.includes(o?.kind)) return o.spec?.template?.spec;
-  if (o?.kind === "CronJob") return o.spec?.jobTemplate?.spec?.template?.spec;
+// The spec of the pod of `o`, as is: the checks below read what it has, untyped
+function podSpec(o: KubeObject): any {
+  const spec: any = o?.spec;
+  if (o?.kind === "Pod") return spec;
+  if (WORKLOADS.includes(o?.kind)) return spec?.template?.spec;
+  if (o?.kind === "CronJob") return spec?.jobTemplate?.spec?.template?.spec;
   return undefined;
 }
 

@@ -53,7 +53,7 @@ export interface TypedHelmProps<V extends object> extends Omit<HelmProps, "value
   readonly values?: V;
 }
 
-export class Helm<V extends object = { [key: string]: any }> extends BaseHelm {
+export class Helm<V extends object = Record<string, unknown>> extends BaseHelm {
   constructor(scope: Construct, id: string, props: TypedHelmProps<V>) {
     const helmFlags: string[] = [];
 

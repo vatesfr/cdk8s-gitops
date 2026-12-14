@@ -4,6 +4,7 @@ import * as os from "os";
 import * as path from "path";
 import * as readline from "readline";
 import { stringify } from "yaml";
+import { KubeObject } from "./files";
 
 // The pre-flight check of the Cilium upgrade guide
 // (https://docs.cilium.io/en/stable/operations/upgrade/), to run on a Cilium upgrade PR before
@@ -42,9 +43,9 @@ export const CILIUM_PREFLIGHT_OBJECTS = [
 // The pre-flight objects of a render, refusing a render that differs from
 // CILIUM_PREFLIGHT_OBJECTS (a new chart version may rename or add objects: review this module
 // then).
-export function preflightObjects(objects: any[]): any[] {
+export function preflightObjects(objects: readonly KubeObject[]): KubeObject[] {
   const kept = objects.filter((o) => String(o?.metadata?.name ?? "").startsWith(PREFIX));
-  const found = kept.map((o) => `${o.kind}/${o.metadata.name}`).sort();
+  const found = kept.map((o) => `${o.kind}/${o.metadata?.name}`).sort();
   if (found.join(",") !== CILIUM_PREFLIGHT_OBJECTS.join(",")) {
     throw new Error(
       `unexpected pre-flight objects in the Cilium chart render: ${found.join(", ")} ` +
@@ -53,6 +54,13 @@ export function preflightObjects(objects: any[]): any[] {
     );
   }
   return kept;
+}
+
+// What the check reads of the DaemonSet of the render
+interface PreflightDaemonSet extends KubeObject {
+  readonly spec: {
+    readonly template: { readonly spec: { readonly containers: { image: string }[] } };
+  };
 }
 
 // How the check runs kubectl: `run` shows its output and returns whether it succeeded,
@@ -87,13 +95,14 @@ async function askConfirmation(question: string): Promise<boolean> {
 // "ok": every node pulled the images and the policies are valid; "failed"; "cancelled": not
 // confirmed, nothing deployed.
 export async function runCiliumPreflight(
-  render: any[],
+  render: readonly KubeObject[],
   options: CiliumPreflightOptions = {}
 ): Promise<"ok" | "failed" | "cancelled"> {
   const namespace = options.namespace ?? "kube-system";
   const kubectl = options.kubectl ?? KUBECTL;
   const objects = preflightObjects(render);
-  const daemonSet = objects.find((o) => o.kind === "DaemonSet");
+  // preflightObjects found the DaemonSet of the chart: its image is the new version
+  const daemonSet = objects.find((o) => o.kind === "DaemonSet") as PreflightDaemonSet;
   const image = daemonSet.spec.template.spec.containers[0].image;
   const context = kubectl.output(["config", "current-context"]);
   const running = kubectl.output([
@@ -190,7 +199,7 @@ export async function runCiliumPreflight(
 // The script of a project (`mise cilium-preflight [--yes]`): `render` returns the objects of
 // its Cilium chart with CILIUM_PREFLIGHT_VALUES. Exits 1 on a failure.
 export function ciliumPreflightMain(
-  render: () => any[],
+  render: () => readonly KubeObject[],
   args: string[] = process.argv.slice(2),
   options: Omit<CiliumPreflightOptions, "yes"> = {}
 ): void {
