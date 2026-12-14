@@ -2,6 +2,7 @@ import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { parse } from "yaml";
+import { formatChartsYaml } from "../src/charts-yaml";
 import { checkVersions } from "../src/check-versions";
 import { DEFAULT_CONFIG } from "../src/config";
 import {
@@ -15,7 +16,7 @@ import {
 } from "../src/init";
 import { newAppChanges } from "../src/new-app";
 import { packageVersion, RENOVATE_PRESET } from "../src/renovate-preset";
-import { tmpDir } from "./helpers";
+import { tmpDir, writeFile } from "./helpers";
 
 const RECIPIENT = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p";
 
@@ -274,6 +275,17 @@ test.each([
   ["https://github.example.com/org/repo.git", "gitea"]
 ])("platformOf %s", (gitUrl, platform) => {
   expect(platformOf(gitUrl)).toBe(platform);
+});
+
+// vendor and update-imports format it first: the empty sections stay `[]`, which the Getting
+// started tells to replace
+test("the charts.yaml of init is in the form of formatChartsYaml", () => {
+  const charts = initFiles(OPTIONS).get("cdk8s/charts.yaml")!;
+  expect(charts).toContain("\nhelmCharts: []\n");
+  const file = path.join(tmpDir("init-test-"), "charts.yaml");
+  writeFile(file, charts);
+  formatChartsYaml(file);
+  expect(fs.readFileSync(file, "utf8")).toBe(charts);
 });
 
 describe("parseInitArgs", () => {

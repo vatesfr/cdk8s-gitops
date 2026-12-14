@@ -148,6 +148,9 @@ helmCharts:
 
     revision: 'v1.21.2' # see the upgrade notes
   - {repo: https://grafana.github.io/helm-charts, name: grafana, revision: "10.1"}
+manifests: []
+crdImports:
+  []
 `
   );
   formatChartsYaml(file);
@@ -162,6 +165,8 @@ helmCharts:
   - repo: https://grafana.github.io/helm-charts
     name: grafana
     revision: "10.1"
+manifests: []
+crdImports: []
 `;
   expect(fs.readFileSync(file, "utf8")).toBe(formatted);
   formatChartsYaml(file);

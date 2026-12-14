@@ -243,7 +243,7 @@ export function loadChartsYaml(file = "charts.yaml"): ChartsConfig {
 }
 
 // Rewrites charts.yaml in the form the regexes of the Renovate preset read, line by line: block
-// style, plain scalars where YAML allows them (`revision: v1.2.3`, not "v1.2.3"), no blank line
+// style (`[]` for an empty section), plain scalars where YAML allows them (`revision: v1.2.3`, not "v1.2.3"), no blank line
 // inside a section (it ends the section for them). The comments are kept, and the blank lines
 // before a section.
 export function formatChartsYaml(file = "charts.yaml"): void {
@@ -252,7 +252,7 @@ export function formatChartsYaml(file = "charts.yaml"): void {
   visit(doc, {
     Node(key, node, ancestors) {
       if (isCollection(node)) {
-        node.flow = false;
+        node.flow = node.items.length === 0; // `helmCharts: []`, as init writes it
       } else if (isScalar(node)) {
         node.type = undefined; // the style the stringifier chooses: plain, unless ambiguous
       }
