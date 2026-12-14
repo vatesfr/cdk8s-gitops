@@ -1,5 +1,5 @@
 import { Testing } from "cdk8s";
-import { Chart } from "../src/wrapper";
+import { Chart } from "../src/app";
 import { dockerConfigJson, RegistryPullSecret, SharedSecret } from "../src/shared-secret";
 
 describe("SharedSecret", () => {

@@ -1,7 +1,7 @@
 import { ApiObject, ChartProps } from "cdk8s";
 import { Construct } from "constructs";
 import { PodSecurityLevel, podSecurityLabels } from "./pod-security";
-import { Chart } from "./wrapper";
+import { Chart } from "./app";
 
 // The Pod Security level of a namespace, [enforce, target]: enforce rejects a pod breaking it;
 // target (enforce if absent) is only reported (warn, audit), see podSecurityLabels. "privileged"

@@ -21,7 +21,7 @@ import {
   pinProjectImages,
   yamlTextImages
 } from "../src/pin-images";
-import { CustomApp } from "../src/wrapper";
+import { CustomApp } from "../src/app";
 import { tmpDir } from "./helpers";
 
 const digest = (c: string) => `sha256:${c.repeat(64)}`;

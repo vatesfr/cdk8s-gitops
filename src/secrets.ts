@@ -14,7 +14,7 @@ import {
 } from "./secrets-check";
 import { KEBAB } from "./new-secret";
 import { sopsDecrypt, sopsEncrypt, SopsType } from "./sops";
-import { CustomApp } from "./wrapper";
+import { CustomApp } from "./app";
 
 // Secrets are written as cdk8s code in secretsDir (gitignored), never committed in clear.
 // - `secrets encrypt` encrypts secretsDir/**/* into encryptedSecretsDir/**/*.sops (to share
