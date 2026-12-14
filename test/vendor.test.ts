@@ -1,6 +1,4 @@
-import { execFileSync } from "child_process";
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { DEFAULT_CONFIG } from "../src/config";
 import {
@@ -12,6 +10,7 @@ import {
   vendorConfigModule,
   vendoredSources
 } from "../src/vendor";
+import { gitIn, tmpDir, writeFile } from "./helpers";
 
 // json-schema-to-typescript (the types of the Helm values) does not load in Jest
 jest.mock("../src/helm-values-types", () => ({ generateHelmValuesTypes: jest.fn() }));
@@ -82,7 +81,7 @@ test("capiMetadataUrl: the metadata.yaml of the release of the components", () =
 
 // the components and their metadata in the same directory: neither is undeclared
 test("undeclaredVendorPaths: the metadata of the Cluster API providers are declared", () => {
-  const v = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-test-"));
+  const v = tmpDir("vendor-test-");
   fs.mkdirSync(path.join(v, "capi"));
   for (const f of [
     "capi.yaml",
@@ -102,7 +101,7 @@ test("undeclaredVendorPaths: the metadata of the Cluster API providers are decla
 });
 
 test("undeclaredVendorPaths: a chart, an old revision, a repository or one of its paths removed", () => {
-  const v = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-test-"));
+  const v = tmpDir("vendor-test-");
   for (const f of [
     ".gitkeep",
     "quay.io/jetstack/charts/cert-manager@v1.21.2/Chart.yaml",
@@ -115,8 +114,7 @@ test("undeclaredVendorPaths: a chart, an old revision, a repository or one of it
     "example.com/files/removed.yaml",
     "README.md"
   ]) {
-    fs.mkdirSync(path.dirname(path.join(v, f)), { recursive: true });
-    fs.writeFileSync(path.join(v, f), "x");
+    writeFile(path.join(v, f), "x");
   }
   expect(
     undeclaredVendorPaths(
@@ -147,11 +145,8 @@ describe("a source removed from charts.yaml", () => {
   const URL = "https://example.com/v1/standard-install.yaml";
   // gateway-api still declared; old, the whole crdImports section and a Helm chart removed
   function project() {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-test-"));
-    const write = (file: string, content: string) => {
-      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-      fs.writeFileSync(path.join(dir, file), content);
-    };
+    const dir = tmpDir("vendor-test-");
+    const write = (file: string, content: string) => writeFile(path.join(dir, file), content);
     write("charts.yaml", `manifests:\n  - name: gateway-api\n    url: ${URL}\n`);
     write("vendor/manifests/gateway-api.yaml", "kind: CustomResourceDefinition\n");
     write("vendor/manifests/gateway-api.yaml.source", `${URL}\n`);
@@ -223,10 +218,9 @@ describe("gitRepositories", () => {
   const env = { ...process.env };
 
   function project(paths: string[]) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-test-"));
+    const dir = tmpDir("vendor-test-");
     const repo = path.join(dir, "upstream");
-    const git = (...args: string[]) =>
-      execFileSync("git", ["-C", repo, ...args], { stdio: "pipe" });
+    const git = gitIn(repo);
     fs.mkdirSync(path.join(repo, "deploy", "crds"), { recursive: true });
     fs.writeFileSync(
       path.join(repo, "deploy", "crds", "a.yaml"),
@@ -235,7 +229,7 @@ describe("gitRepositories", () => {
     fs.writeFileSync(path.join(repo, "README.md"), "upstream\n");
     git("init", "-q", "-b", "main");
     git("add", ".");
-    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "v1");
+    git("commit", "-q", "-m", "v1");
     git("tag", "v1");
     process.env.GIT_CONFIG_COUNT = "2";
     process.env.GIT_CONFIG_KEY_0 = `url.file://${repo}.insteadOf`;

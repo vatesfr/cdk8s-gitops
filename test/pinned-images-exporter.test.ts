@@ -1,5 +1,4 @@
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { Chart, Testing } from "cdk8s";
 import {
@@ -11,6 +10,7 @@ import {
 import { manifestDigest } from "../src/registry";
 import { PINNED_IMAGES_EXPORTER_IMAGE, PinnedImagesExporter } from "../src/pinned-images-exporter";
 import { CustomApp } from "../src/wrapper";
+import { tmpDir } from "./helpers";
 
 const digest = (c: string) => `sha256:${c.repeat(64)}`;
 const A = digest("a");
@@ -192,7 +192,7 @@ describe("PinnedImagesExporter", () => {
   // what Node runs in the pod: the files of the ConfigMap alone, without this package
   test("the program of the ConfigMap loads on its own", () => {
     const configMap = synth().find((o) => o.kind === "ConfigMap");
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "exporter-"));
+    const dir = tmpDir("exporter-");
     for (const [file, content] of Object.entries<string>(configMap.data)) {
       fs.writeFileSync(path.join(dir, file), content);
     }
@@ -211,7 +211,7 @@ describe("PinnedImagesExporter", () => {
   test("its own image pinned by the lock of the app, as the others", () => {
     const chart = new Chart(
       new CustomApp({
-        outdir: fs.mkdtempSync(path.join(os.tmpdir(), "exporter-")),
+        outdir: tmpDir("exporter-"),
         imageLock: { [PINNED_IMAGES_EXPORTER_IMAGE]: A }
       }),
       "test"

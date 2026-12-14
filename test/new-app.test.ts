@@ -1,6 +1,4 @@
 import * as fs from "fs";
-import * as os from "os";
-import * as path from "path";
 import { DEFAULT_CONFIG, ProjectConfig } from "../src/config";
 import {
   addArrayEntry,
@@ -12,6 +10,7 @@ import {
   newAppChanges,
   newAppNames
 } from "../src/new-app";
+import { tmpDir, writeFiles } from "./helpers";
 
 test("newAppNames, fillTemplate", () => {
   const names = newAppNames("victoria-metrics-k8s-stack");
@@ -143,11 +142,8 @@ const APPS: AppDefinition[] = [
   let dir: string;
   let cwd: string;
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), "new-app-test-"));
-    for (const [file, content] of Object.entries(FILES)) {
-      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-      fs.writeFileSync(path.join(dir, file), content);
-    }
+    dir = tmpDir("new-app-test-");
+    writeFiles(dir, FILES);
     cwd = process.cwd();
     process.chdir(dir);
   });

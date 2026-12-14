@@ -1,5 +1,4 @@
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { kubeMinorVersion } from "../src/charts-yaml";
 import { DEFAULT_CONFIG } from "../src/config";
@@ -10,10 +9,9 @@ import {
   staleImportFiles,
   updateImports
 } from "../src/imports";
+import { tmpDir, writeFile } from "./helpers";
 
-function tmpdir(): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "imports-test-"));
-}
+const tmpdir = (): string => tmpDir("imports-test-");
 
 describe("collectVendoredCrds", () => {
   test("[] when the directory does not exist", () => {
@@ -94,10 +92,7 @@ describe("updateImports", () => {
   // a project whose flux crdImport was removed from charts.yaml (its vendored file with it)
   function project() {
     const dir = tmpdir();
-    const write = (file: string, content: string) => {
-      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-      fs.writeFileSync(path.join(dir, file), content);
-    };
+    const write = (file: string, content: string) => writeFile(path.join(dir, file), content);
     write("charts.yaml", "k8sApiVersion: 1.37.0\n");
     write("vendor/crds/pools.yaml", "x");
     write(

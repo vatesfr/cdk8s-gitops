@@ -1,10 +1,10 @@
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { DEFAULT_CONFIG, loadConfig } from "../src/config";
+import { tmpDir } from "./helpers";
 
 function project(packageJson?: object): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "config-test-"));
+  const dir = tmpDir("config-test-");
   if (packageJson) {
     fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify(packageJson));
   }

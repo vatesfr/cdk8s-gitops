@@ -13,6 +13,7 @@ import {
   splitCollidingFiles,
   toYamlString
 } from "../src/wrapper";
+import { tmpDir } from "./helpers";
 
 const CHART = path.resolve(__dirname, "fixtures/chart");
 
@@ -92,13 +93,10 @@ describe("moveCrds", () => {
   let dir: string;
 
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), "crds-test-"));
+    dir = tmpDir("crds-test-");
   });
 
-  afterEach(() => {
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.rmSync(`${dir}-crds`, { recursive: true, force: true });
-  });
+  afterEach(() => fs.rmSync(`${dir}-crds`, { recursive: true, force: true }));
 
   test("moves the CRDs to <outdir>-crds", () => {
     fs.writeFileSync(path.join(dir, "CustomResourceDefinition.foo.k8s.yaml"), "crd");
@@ -119,7 +117,7 @@ describe("moveCrds", () => {
 
 describe("splitCollidingFiles", () => {
   test("same kind and name in two namespaces: one file each, with the namespace", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "split-test-"));
+    const dir = tmpDir("split-test-");
     const secret = (namespace: string) => ({
       apiVersion: "v1",
       kind: "Secret",
@@ -133,7 +131,6 @@ describe("splitCollidingFiles", () => {
       "Secret.a.pull.k8s.yaml",
       "Secret.b.pull.k8s.yaml"
     ]);
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   test("twice the same object in a namespace fails", () => {
@@ -239,7 +236,7 @@ describe("Helm", () => {
     process.chdir(os.tmpdir());
     try {
       const app = new CustomApp({
-        outdir: fs.mkdtempSync(path.join(os.tmpdir(), "custom-app-test-")),
+        outdir: tmpDir("custom-app-test-"),
         projectDir: path.resolve(__dirname, "fixtures/project")
       });
       const chart = new Chart(app, "chart");
@@ -262,7 +259,7 @@ describe("CustomApp", () => {
   const DIGEST = `sha256:${"a".repeat(64)}`;
 
   test("the lock of its projectDir, from any working directory", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "custom-app-test-"));
+    const dir = tmpDir("custom-app-test-");
     fs.writeFileSync(path.join(dir, "images.lock.yaml"), `images:\n  nginx:1.29: "${DIGEST}"\n`);
     expect(new CustomApp({ projectDir: dir, outdir: dir }).imageLock).toEqual({
       "nginx:1.29": DIGEST
@@ -273,7 +270,7 @@ describe("CustomApp", () => {
   });
 
   test("its imagesLockFile, relative to projectDir", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "custom-app-test-"));
+    const dir = tmpDir("custom-app-test-");
     fs.writeFileSync(
       path.join(dir, "package.json"),
       JSON.stringify({ "cdk8s-gitops": { imagesLockFile: "locks/images.yaml" } })

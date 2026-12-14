@@ -1,6 +1,5 @@
 import { execFileSync } from "child_process";
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { parse } from "yaml";
 import { DEFAULT_CONFIG } from "../src/config";
@@ -13,6 +12,7 @@ import {
   loadEnvironments,
   removeSecrets
 } from "../src/secrets";
+import { tmpDir, writeFile } from "./helpers";
 
 // A repository with the default layout (the cdk8s project in cdk8s/), a .sops.yaml for an
 // age key generated for the test, and a project "built": the compiled code of the secrets
@@ -24,10 +24,7 @@ let cwd: string;
 
 const git = (...args: string[]): string =>
   execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
-const write = (file: string, content: string): void => {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, content);
-};
+const write = writeFile;
 
 // The compiled secrets app: a Secret per environment, its password depending on it
 const SECRET_APP = `
@@ -53,7 +50,7 @@ function build(): void {
 
 beforeAll(() => {
   cwd = process.cwd();
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "secrets-test-")));
+  root = fs.realpathSync(tmpDir("secrets-test-"));
   // the key of test/global-setup.js
   const recipient = execFileSync("age-keygen", ["-y", process.env.SOPS_AGE_KEY_FILE!], {
     encoding: "utf8"
@@ -87,10 +84,7 @@ beforeAll(() => {
   write("src/secrets/helper.ts", "export const helper = 1;\n");
 });
 
-afterAll(() => {
-  process.chdir(cwd);
-  fs.rmSync(root, { recursive: true, force: true });
-});
+afterAll(() => process.chdir(cwd));
 
 const manifest = (env: string) => path.join(root, `cdk8s-secrets/${env}/db/Secret.db.k8s.yaml`);
 

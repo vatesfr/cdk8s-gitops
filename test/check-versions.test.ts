@@ -1,9 +1,8 @@
-import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { checkVersions, miseKubectlVersion, untrackedVersions } from "../src/check-versions";
 import { DEFAULT_CONFIG } from "../src/config";
 import { packageVersion } from "../src/renovate-preset";
+import { tmpDir, writeFiles } from "./helpers";
 
 // the custom manager of the internal-it-kubernetes repositories
 const MANAGER = {
@@ -80,11 +79,8 @@ test("miseKubectlVersion", () => {
 describe("checkVersions", () => {
   // a repository with the project in cdk8s/
   function project(files: Record<string, string>) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "check-versions-test-"));
-    for (const [file, content] of Object.entries(files)) {
-      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-      fs.writeFileSync(path.join(dir, file), content);
-    }
+    const dir = tmpDir("check-versions-test-");
+    writeFiles(dir, files);
     const at = (file: string) => path.join(dir, file);
     return {
       ...DEFAULT_CONFIG,

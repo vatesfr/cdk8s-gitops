@@ -1,5 +1,4 @@
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { initFiles, InitOptions, miseTasks } from "../src/init";
 import {
@@ -8,6 +7,7 @@ import {
   upgradeMiseToml,
   upgradeRenovatePreset
 } from "../src/upgrade";
+import { tmpDir, writeFile, writeFiles } from "./helpers";
 
 const OPTIONS: InitOptions = {
   name: "kubernetes-mgmt",
@@ -90,11 +90,8 @@ describe("upgradeMiseToml", () => {
 
 describe("upgrade", () => {
   const repo = (files: Record<string, string>) => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "upgrade-"));
-    for (const [file, content] of Object.entries(files)) {
-      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-      fs.writeFileSync(path.join(root, file), content);
-    }
+    const root = tmpDir("upgrade-");
+    writeFiles(root, files);
     return root;
   };
 
@@ -160,7 +157,7 @@ describe("upgradeRenovatePreset", () => {
   });
 
   test("upgrade: renovate.json written, --check fails first", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "upgrade-"));
+    const root = tmpDir("upgrade-");
     fs.writeFileSync(path.join(root, "renovate.json"), RENOVATE);
     expect(upgrade(true, root, "0.24.1")).toEqual({
       ok: false,
@@ -239,10 +236,9 @@ ${step}
   });
 
   test("upgrade: the workflow written, --check fails first; a ref of another value fails", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "upgrade-"));
+    const root = tmpDir("upgrade-");
     const file = path.join(root, ".gitea/workflows/ci.yaml");
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, OLD_CI);
+    writeFile(file, OLD_CI);
     expect(upgrade(true, root).lines).toContain(
       "  .gitea/workflows/ci.yaml: the automerge job checks out the base branch"
     );

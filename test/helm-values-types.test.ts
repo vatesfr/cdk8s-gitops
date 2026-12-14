@@ -1,7 +1,6 @@
-import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { chartDefaultValues, inferValuesSchema, valuesTypeName } from "../src/helm-values-types";
+import { tmpDir, writeFile } from "./helpers";
 
 describe("inferValuesSchema", () => {
   test("an object accepts its keys only, typed by their defaults", () => {
@@ -47,13 +46,10 @@ describe("inferValuesSchema", () => {
 
 describe("chartDefaultValues", () => {
   let dir: string;
-  const write = (file: string, content: string) => {
-    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-    fs.writeFileSync(path.join(dir, file), content);
-  };
+  const write = (file: string, content: string) => writeFile(path.join(dir, file), content);
 
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), "chart-"));
+    dir = tmpDir("chart-");
     write(
       "Chart.yaml",
       [
@@ -74,8 +70,6 @@ describe("chartDefaultValues", () => {
     write("charts/common/Chart.yaml", "name: common\ntype: library\n");
     write("charts/common/values.yaml", "unused: true\n");
   });
-
-  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   // a subchart without its directory (not vendored) is skipped, a library chart has no values
   test("the defaults of the subcharts under their key, overridden by the parent", () => {

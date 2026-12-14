@@ -1,12 +1,11 @@
-import { execFileSync } from "child_process";
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { checkSynth, kubeconformArgs, safeSynth } from "../src/checks";
 import { DEFAULT_CONFIG } from "../src/config";
+import { gitIn, tmpDir, writeFiles } from "./helpers";
 
 test("kubeconform: the Kubernetes version of charts.yaml, the CRDs-catalog, distDir", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "checks-test-"));
+  const dir = tmpDir("checks-test-");
   fs.writeFileSync(path.join(dir, "charts.yaml"), "k8sApiVersion: v1.37.0\n");
   const args = kubeconformArgs({ ...DEFAULT_CONFIG, chartsFile: path.join(dir, "charts.yaml") });
   expect(
@@ -20,7 +19,7 @@ describe("safeSynth", () => {
   // A repo with the project in proj/ and its manifests in dist/ (distDir ../dist), committed
   // but for dist/dev/ (ignored: an environment without a cluster yet)
   function repo(): string {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "safe-synth-test-"));
+    const dir = tmpDir("safe-synth-test-");
     const files: Record<string, string> = {
       ".gitignore": "dist/dev/\n",
       "proj/package.json": "{}\n",
@@ -28,15 +27,11 @@ describe("safeSynth", () => {
       "dist/prod/b/y.yaml": "b\n",
       "dist/dev/a/x.yaml": "dev\n"
     };
-    for (const [file, content] of Object.entries(files)) {
-      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-      fs.writeFileSync(path.join(dir, file), content);
-    }
-    const git = (...args: string[]) =>
-      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir });
+    writeFiles(dir, files);
+    const git = gitIn(dir);
     git("init", "-q");
     git("add", ".");
-    git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "init");
+    git("commit", "-q", "-m", "init");
     return dir;
   }
   const config = { ...DEFAULT_CONFIG, distDir: "../dist" };
@@ -75,16 +70,15 @@ describe("safeSynth", () => {
 describe("checkSynth", () => {
   // A repository with its manifests in dist/ (distDir ../dist), and a synth writing `content`
   function repo(commit: boolean): string {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "check-synth-test-"));
+    const dir = tmpDir("check-synth-test-");
     fs.mkdirSync(path.join(dir, "proj"));
     fs.mkdirSync(path.join(dir, "dist/prod"), { recursive: true });
     fs.writeFileSync(path.join(dir, "dist/prod/a.yaml"), "a\n");
-    const git = (...args: string[]) =>
-      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir });
+    const git = gitIn(dir);
     git("init", "-q");
     git("add", ".");
     if (commit) {
-      git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "init");
+      git("commit", "-q", "-m", "init");
     }
     return dir;
   }

@@ -1,8 +1,8 @@
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { DEFAULT_CONFIG } from "../src/config";
 import { newSecret, newSecretChanges, SecretType } from "../src/new-secret";
+import { tmpDir, writeFile } from "./helpers";
 
 describe("secrets new", () => {
   const config = DEFAULT_CONFIG;
@@ -10,7 +10,7 @@ describe("secrets new", () => {
   let dir: string;
 
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), "new-secret-test-"));
+    dir = tmpDir("new-secret-test-");
     fs.mkdirSync(path.join(dir, "src"));
     fs.writeFileSync(
       path.join(dir, "src/config.ts"),
@@ -20,10 +20,7 @@ describe("secrets new", () => {
     process.chdir(dir);
   });
   afterEach(() => process.chdir(cwd));
-  const write = (file: string, content: string) => {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, content);
-  };
+  const write = writeFile;
 
   test("a copy of its example, the example untouched", () => {
     write("src/secrets.example/grafana.ts", "// fake values\n");

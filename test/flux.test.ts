@@ -1,5 +1,4 @@
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { ApiObject, Testing } from "cdk8s";
 import {
@@ -14,6 +13,7 @@ import {
   forceJobs
 } from "../src/flux";
 import { Chart } from "../src/wrapper";
+import { tmpDir } from "./helpers";
 
 const app = (dir: string, extra: Partial<FluxApp> = {}): FluxApp => ({ dir, ...extra });
 
@@ -226,7 +226,7 @@ describe("FluxKustomizations with an existing source (flux bootstrap)", () => {
 
 describe("fluxApps", () => {
   test("hasCrds from the <dir>-crds directories of the synthesized environment", () => {
-    const dist = fs.mkdtempSync(path.join(os.tmpdir(), "flux-apps-"));
+    const dist = tmpDir("flux-apps-");
     fs.mkdirSync(path.join(dist, "a"));
     fs.mkdirSync(path.join(dist, "a-crds"));
     fs.mkdirSync(path.join(dist, "b"));
