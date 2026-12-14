@@ -31,7 +31,7 @@ jobs:
       - uses: jdx/mise-action@v5
 
       - name: Renovate
-        run: npx --yes renovate@44.148.3
+        run: npx --yes renovate@44.264.1
         env:
           RENOVATE_PLATFORM: github
           RENOVATE_ENDPOINT: ${{ github.api_url }}
