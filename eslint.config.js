@@ -18,6 +18,12 @@ const TOOLING = [
   "helm-values-types",
   "imports",
   "init",
+  "init/mise",
+  "init/options",
+  "init/project",
+  "init/repository",
+  "init/versions",
+  "init/workflows",
   "new-app",
   "new-secret",
   "pin-images",
@@ -25,6 +31,7 @@ const TOOLING = [
   "secrets",
   "secrets-check",
   "sops",
+  "templates",
   "tooling",
   "upgrade",
   "vendor"
@@ -34,7 +41,9 @@ module.exports = tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    ignores: ["lib/", "node_modules/", "coverage/"]
+    // templates/: the files of a project, with their {{keys}} (and their own eslint.config.js),
+    // checked once filled (test/init.test.ts)
+    ignores: ["lib/", "node_modules/", "coverage/", "templates/"]
   },
   {
     files: ["**/*.js"],

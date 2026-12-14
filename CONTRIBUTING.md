@@ -43,7 +43,8 @@ of a bot) opens a pull request per update, 3 days after its release, never merge
 automatically. It bumps the packages, the tools of `mise.toml`, the actions (pinned by digest),
 and the versions a project gets from `init` or a cluster runs (the image of the exporter): a
 constant with a `// renovate: datasource=... depName=...` comment right above it, in
-`src/init.ts` or `src/pinned-images-exporter.ts`. What reaches a project (`fix(deps)`,
+`src/init/versions.ts` or `src/pinned-images-exporter.ts`, and the actions of the workflows of
+`templates/init/`. What reaches a project (`fix(deps)`,
 `fix(init)`, `fix(images)`) gets its entry in `CHANGELOG.md` before the merge: push it on the
 branch of the pull request.
 

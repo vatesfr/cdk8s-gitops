@@ -1,0 +1,17 @@
+# The age recipients of the secrets (`mise sops`, `cdk8s-gitops secrets`): one public key per
+# person allowed to decrypt, and the key of the cluster for its Secrets (the private key is the
+# flux-system/sops-age Secret, never committed). After a change: `mise sops`, commit everything.
+# Post-quantum keys (age1pq1..., `age-keygen -pq`) only: a Secret is as weak as the weakest of
+# its recipients, and a classic key (age1..., ssh-ed25519) could be broken by a quantum computer,
+# what is encrypted for it today decrypted then.
+# Anchor names: letters, digits, '_' and '-' only.
+keys:
+{{keys}}
+creation_rules:
+  # the Secrets the Flux of each cluster applies, only their values encrypted: one rule per
+  # cluster, its key added to it (- &fluxcd_<cluster> age1pq1...), else its Flux cannot decrypt
+  # them; and no other cluster can
+{{clusterRules}}
+  # the cdk8s code of the secrets, encrypted as a whole: humans only
+  - path_regex: {{projectDir}}/secrets/.*\.sops$
+    age: [{{recipients}}]

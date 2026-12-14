@@ -1,19 +1,19 @@
 import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
-import { parse } from "yaml";
+import * as ts from "typescript";
+import { parse, parseDocument } from "yaml";
 import { formatChartsYaml } from "../src/charts-yaml";
 import { checkVersions } from "../src/check-versions";
 import { DEFAULT_CONFIG } from "../src/config";
+import { init, initFiles } from "../src/init";
 import {
   giteaUrlOf,
-  platformOf,
-  init,
-  initFiles,
   InitOptions,
   k8sApiVersion,
-  parseInitArgs
-} from "../src/init";
+  parseInitArgs,
+  platformOf
+} from "../src/init/options";
 import { newAppChanges } from "../src/new-app";
 import { packageVersion, RENOVATE_PRESET } from "../src/renovate-preset";
 import { tmpDir, writeFile } from "./helpers";
@@ -230,6 +230,25 @@ describe("initFiles", () => {
     );
     expect(() => initFiles({ ...OPTIONS, k8sVersion: "latest" })).toThrow("x.y or x.y.z");
     expect(() => initFiles({ ...OPTIONS, name: "My Cluster" })).toThrow("invalid name");
+  });
+
+  // the templates (templates/init/) are checked filled only: their {{keys}} are not code
+  test("every file parses: TypeScript, JavaScript, JSON, YAML", () => {
+    for (const options of [OPTIONS, GITHUB, MINIMAL]) {
+      for (const [file, content] of initFiles(options)) {
+        const problems = /\.[jt]s$/.test(file)
+          ? (ts.transpileModule(content, { fileName: file, reportDiagnostics: true }).diagnostics ??
+            [])
+          : [];
+        expect([file, problems.map((d) => d.messageText)]).toEqual([file, []]);
+        if (/\.json$|\.prettierrc$/.test(file)) {
+          expect(() => JSON.parse(content)).not.toThrow();
+        }
+        if (/\.ya?ml$/.test(file)) {
+          expect([file, parseDocument(content).errors]).toEqual([file, []]);
+        }
+      }
+    }
   });
 });
 

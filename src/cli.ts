@@ -7,7 +7,8 @@ import { ciSummary, runCi } from "./ci";
 import { loadConfig } from "./config";
 import { updateImports } from "./imports";
 import { checkProjectImages, pinProjectImages } from "./pin-images";
-import { init, INIT_ARGS, initOptions } from "./init";
+import { init } from "./init";
+import { INIT_ARGS, initOptions } from "./init/options";
 import { newApp } from "./new-app";
 import { newSecret, SecretType } from "./new-secret";
 import {
