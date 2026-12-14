@@ -1,8 +1,8 @@
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { parse } from "yaml";
 import { chartsConfigErrors, loadChartsYaml } from "../src/charts-yaml";
+import { tmpDir } from "./helpers";
 
 // every section, as a project writes them
 const CHARTS = `k8sApiVersion: 1.37.0
@@ -135,7 +135,7 @@ describe("chartsConfigErrors", () => {
 
 describe("loadChartsYaml", () => {
   function file(content: string): string {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "charts-yaml-test-"));
+    const dir = tmpDir("charts-yaml-test-");
     fs.writeFileSync(path.join(dir, "charts.yaml"), content);
     return path.join(dir, "charts.yaml");
   }

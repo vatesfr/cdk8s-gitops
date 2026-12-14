@@ -1,6 +1,5 @@
 import * as crypto from "crypto";
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { gunzipSync } from "zlib";
 import { ApiObject, Chart, Testing } from "cdk8s";
@@ -16,13 +15,14 @@ import {
 } from "../src/image-lock";
 import { checkPinned, checkProjectImages, pinImages, yamlTextImages } from "../src/pin-images";
 import { CustomApp } from "../src/wrapper";
+import { tmpDir } from "./helpers";
 
 const digest = (c: string) => `sha256:${c.repeat(64)}`;
 const A = digest("a");
 const B = digest("b");
 const C = digest("c");
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "image-lock-"));
+const tmp = () => tmpDir("image-lock-");
 
 describe("the lock file", () => {
   test("written sorted, read back", () => {

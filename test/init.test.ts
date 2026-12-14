@@ -1,6 +1,5 @@
 import { execFileSync } from "child_process";
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { parse } from "yaml";
 import { checkVersions } from "../src/check-versions";
@@ -16,6 +15,7 @@ import {
 } from "../src/init";
 import { newAppChanges } from "../src/new-app";
 import { packageVersion, RENOVATE_PRESET } from "../src/renovate-preset";
+import { tmpDir } from "./helpers";
 
 const RECIPIENT = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p";
 
@@ -280,11 +280,10 @@ describe("parseInitArgs", () => {
   let dir: string;
   beforeEach(() => {
     // a repository named as a cluster (mkdtemp adds uppercase letters)
-    dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "init-args-")), "kubernetes-mgmt");
+    dir = path.join(tmpDir("init-args-"), "kubernetes-mgmt");
     fs.mkdirSync(dir);
     execFileSync("git", ["init", "-q"], { cwd: dir });
   });
-  afterEach(() => fs.rmSync(path.dirname(dir), { recursive: true, force: true }));
 
   test("the name of the directory, the origin of its repository", () => {
     execFileSync("git", ["remote", "add", "origin", OPTIONS.gitUrl], { cwd: dir });
@@ -372,13 +371,10 @@ describe("init", () => {
   let dir: string;
   let cwd: string;
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), "init-test-"));
+    dir = tmpDir("init-test-");
     cwd = process.cwd();
   });
-  afterEach(() => {
-    process.chdir(cwd);
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
+  afterEach(() => process.chdir(cwd));
 
   test("writes the files, the hooks executable, then the next steps", () => {
     const messages = init(dir, OPTIONS);

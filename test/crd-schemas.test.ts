@@ -1,10 +1,10 @@
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { stringify } from "yaml";
 import { kubeconformArgs } from "../src/checks";
 import { DEFAULT_CONFIG } from "../src/config";
 import { crdSchemas, toJsonSchema, writeCrdSchemas } from "../src/crd-schemas";
+import { tmpDir } from "./helpers";
 
 const crd = (group: string, kind: string, versions: Record<string, object>) => ({
   apiVersion: "apiextensions.k8s.io/v1",
@@ -53,7 +53,7 @@ test("crdSchemas: one schema per version, at <group>/<kind>_<version>.json", () 
 });
 
 test("writeCrdSchemas: the CRDs of <app>-crds/ and of the vendor directory, once each", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "crd-schemas-test-"));
+  const dir = tmpDir("crd-schemas-test-");
   const dist = path.join(dir, "dist");
   for (const sub of ["app-crds", "app", "vendor/capi", "vendor/crds"]) {
     fs.mkdirSync(path.join(dir, sub.startsWith("vendor") ? sub : `dist/${sub}`), {
@@ -76,7 +76,7 @@ test("writeCrdSchemas: the CRDs of <app>-crds/ and of the vendor directory, once
 });
 
 test("writeCrdSchemas: the CRDs of every environment of crdSourceDir", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "crd-schemas-envs-"));
+  const dir = tmpDir("crd-schemas-envs-");
   for (const [env, group, kind] of [
     ["a", "a.example", "A"],
     ["b", "b.example", "B"]
@@ -98,7 +98,7 @@ test("writeCrdSchemas: the CRDs of every environment of crdSourceDir", () => {
 });
 
 test("kubeconform: the schemas of the CRDs of the project before the CRDs-catalog", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "checks-test-"));
+  const dir = tmpDir("checks-test-");
   fs.writeFileSync(path.join(dir, "charts.yaml"), "k8sApiVersion: 1.37.0\n");
   const args = kubeconformArgs(
     { ...DEFAULT_CONFIG, chartsFile: path.join(dir, "charts.yaml") },

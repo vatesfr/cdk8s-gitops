@@ -1,5 +1,4 @@
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import {
   bearerChallenge,
@@ -9,6 +8,7 @@ import {
   findImages,
   parseImageRef
 } from "../src/check-images";
+import { tmpDir } from "./helpers";
 
 describe("parseImageRef", () => {
   test.each([
@@ -66,7 +66,7 @@ describe("findImages", () => {
 });
 
 test("distImages: the images of the manifests, CRDs excepted", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "images-test-"));
+  const dir = tmpDir("images-test-");
   fs.mkdirSync(path.join(dir, "app"));
   fs.mkdirSync(path.join(dir, "app-crds"));
   fs.writeFileSync(
@@ -197,7 +197,7 @@ describe("private registries", () => {
   });
 
   test("dockerAuths: the auths of the Docker config, by registry host", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "docker-test-"));
+    const dir = tmpDir("docker-test-");
     fs.writeFileSync(
       path.join(dir, "config.json"),
       JSON.stringify({

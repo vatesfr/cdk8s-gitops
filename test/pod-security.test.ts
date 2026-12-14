@@ -1,7 +1,6 @@
-import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { podSecurityLabels, podSecurityProblems, readManifests } from "../src/pod-security";
+import { tmpDir, writeFiles } from "./helpers";
 
 const namespace = (name: string, labels?: Record<string, string>) => ({
   apiVersion: "v1",
@@ -193,14 +192,17 @@ describe("podSecurityProblems", () => {
 });
 
 test("readManifests: every document of the YAML files, subdirectories included", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "manifests-"));
-  try {
-    fs.mkdirSync(path.join(dir, "app"));
-    fs.writeFileSync(path.join(dir, "app", "a.yaml"), "kind: A\n---\nkind: B\n");
-    fs.writeFileSync(path.join(dir, "b.yaml"), "kind: C\n");
-    fs.writeFileSync(path.join(dir, "README.md"), "kind: D\n");
-    expect(readManifests(dir).map((o) => o.kind)).toEqual(["A", "B", "C"]);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = tmpDir("manifests-");
+  writeFiles(dir, {
+    "app/a.yaml": "kind: A\n---\nkind: B\n",
+    "b.yaml": "kind: C\n",
+    "README.md": "kind: D\n"
+  });
+  expect(readManifests(dir).map((o) => o.kind)).toEqual(["A", "B", "C"]);
+});
+
+// a test of the manifests of an environment would read nothing, and pass
+test("readManifests: a directory that does not exist fails", () => {
+  const missing = path.join(tmpDir("manifests-"), "prod");
+  expect(() => readManifests(missing)).toThrow(`${missing}: no such directory`);
 });

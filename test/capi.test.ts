@@ -1,5 +1,4 @@
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { gunzipSync } from "zlib";
 import { Chart, Testing } from "cdk8s";
@@ -9,11 +8,12 @@ import {
   CAPI_VERSION_LABEL,
   CapiComponents
 } from "../src/capi";
+import { tmpDir } from "./helpers";
 
 const METADATA = "apiVersion: clusterctl.cluster.x-k8s.io/v1alpha3\nkind: Metadata\n";
 
 function synth(components: string, version = "v1.1.0-rc7") {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "capi-test-"));
+  const dir = tmpDir("capi-test-");
   fs.writeFileSync(path.join(dir, "vates.yaml"), components);
   fs.writeFileSync(path.join(dir, "vates.metadata.yaml"), METADATA);
   const chart = new Chart(Testing.app(), "test");

@@ -1,8 +1,6 @@
-import * as fs from "fs";
-import * as os from "os";
-import * as path from "path";
 import { checkVendor, vendorConstants } from "../src/check-vendor";
 import { DEFAULT_CONFIG } from "../src/config";
+import { tmpDir, writeFiles } from "./helpers";
 
 test("vendorConstants: wrapped by the formatter or not", () => {
   const content = `// Generated
@@ -52,13 +50,8 @@ export const NODES_DASHBOARD = "vendor/dashboards/nodes.json";
 
   // a project of `files`: the working directory of the check (relative paths, as in a project)
   function check(files: Record<string, string | undefined>): string[] {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "check-vendor-test-"));
-    for (const [file, content] of Object.entries(files)) {
-      if (content !== undefined) {
-        fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-        fs.writeFileSync(path.join(dir, file), content);
-      }
-    }
+    const dir = tmpDir("check-vendor-test-");
+    writeFiles(dir, files);
     const cwd = process.cwd();
     process.chdir(dir);
     try {
