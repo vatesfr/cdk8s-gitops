@@ -25,7 +25,7 @@ export const DEFAULT_CLUSTER = "prod";
 // the rest are its own (package.json). Renovate bumps them all in the project afterwards, and
 // here (renovate.json of this repository: the `// renovate:` comments).
 // renovate: datasource=npm depName=cdk8s-cli
-const CDK8S_CLI_VERSION = "^2.207.67";
+const CDK8S_CLI_VERSION = "^2.207.93";
 // renovate: datasource=npm depName=renovate
 const RENOVATE_VERSION = "44.148.3";
 const MISE_TOOLS: Readonly<Record<string, string>> = {
