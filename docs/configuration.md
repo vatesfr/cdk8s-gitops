@@ -1,8 +1,9 @@
 # Configuration
 
 A project changes the defaults in the `cdk8s-gitops` field of its `package.json`. The paths are
-relative to the cdk8s project, the working directory of the commands. An unknown key fails, so a
-typo is not silently ignored.
+relative to the cdk8s project, the working directory of the commands (`root` of the
+configuration: the directory of `loadConfig(dir)`, not a key of `package.json`). An unknown key
+fails, so a typo is not silently ignored.
 
 ```json
 { "cdk8s-gitops": { "crdSourceDir": "../cdk8s-dist/dev" } }

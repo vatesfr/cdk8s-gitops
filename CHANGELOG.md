@@ -9,9 +9,10 @@
 - `new`, `secrets new`: an app whose key is a key of an object nested in `NAMESPACES` (`monitoring: { grafana: ... }`) is not taken for an app of `NAMESPACES`: `new grafana` did not add `grafana` to it (its chart, using `NAMESPACES.grafana`, did not compile), `secrets new grafana` referenced `NAMESPACES.grafana` too
 - `vendor` and `update-imports` keep the comments of `charts.yaml`: they rewrote it without them. Its form is the same (the one the Renovate preset reads: block style, unquoted values, no blank line inside a section), the blank lines before a section kept
 - `upgrade` finds the checkout of the automerge job with a YAML parser, no longer by the indentation of the lines; the rest of the workflow is still left as it was. An empty `with:` gets the `ref`, a `with:` in flow style (`{ ... }`) is to fix by hand
+- The configuration has its `root` (`ProjectConfig.root`): the directory of `loadConfig(dir)`, `.` in `DEFAULT_CONFIG`. The commands as functions (`@vates/cdk8s-gitops/tooling`) read and write the project there, and run its commands (synth, Prettier, the steps of `ci`, git) there: a script can work on a project from any working directory, `vendor(loadConfig("cdk8s"))`. The paths it prints and writes in the files (`cdk8s.yaml`, the module of the vendored sources, the banners of the types of the Helm values) stay relative to the project. `projectPath(config, file)`: a path of the configuration from the working directory. `secrets encrypt` synthesizes the Secrets with the lock of the images of the project at its root
 - `PinnedImagesExporter`: `intervalSeconds` that is not a whole number of seconds fails at the synth, and the program fails at its start on an `INTERVAL_SECONDS`, `PORT` or `START_DELAY_SECONDS` that is not a number: it checked the images every millisecond. Its ConfigMap changes (its program): the exporter restarts once
 
-Upgrading: nothing to change.
+Upgrading: nothing to change, but a script building a `ProjectConfig` without `DEFAULT_CONFIG` nor `loadConfig`: it adds `root` (`"."`: the working directory, as before).
 
 ## 0.27.2
 

@@ -67,8 +67,10 @@ The commands are exported as functions, for a script of the project: `vendor`,
 with the APIs it uses (`forgeApi`, `GiteaApi`, `GitHubApi`). Also `generateHelmValuesTypes`
 (the types of the values of Helm charts), `distImages` (the images of the manifests), and
 `secretsLayout` with `checkFile` (the secrets check of one file).
-`loadConfig` reads the [configuration](configuration.md) of a project, `loadChartsYaml` its
-`charts.yaml`, checked by `chartsConfigErrors` (from both entry points).
+`loadConfig(dir)` reads the [configuration](configuration.md) of the project in `dir`, its
+`root`: the commands work on it from any working directory (`projectPath(config, file)`, a
+path of the configuration from the working directory). `loadChartsYaml` reads its `charts.yaml`,
+checked by `chartsConfigErrors` (from both entry points).
 
 | Command | |
 | --- | --- |

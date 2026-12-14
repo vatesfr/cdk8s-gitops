@@ -4,7 +4,14 @@
 // which never imports this one: the synth loads none of these modules.
 
 // Configuration, the argument of most of them
-export { AppRegistration, CiStep, DEFAULT_CONFIG, loadConfig, ProjectConfig } from "./config";
+export {
+  AppRegistration,
+  CiStep,
+  DEFAULT_CONFIG,
+  loadConfig,
+  ProjectConfig,
+  projectPath
+} from "./config";
 export {
   ChartsConfig,
   chartsConfigErrors,

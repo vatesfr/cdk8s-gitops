@@ -46,13 +46,14 @@ export function resolveCiSteps(steps: readonly CiStep[]): ResolvedCiStep[] {
   return resolved;
 }
 
-// Runs a step, its output as is: its exit code
-function runStep(step: ResolvedCiStep): number {
+// Runs a step in `cwd` (the project), its output as is: its exit code
+function runStep(step: ResolvedCiStep, cwd: string): number {
   const result = step.cdk8sGitops
     ? spawnSync(process.execPath, [path.join(__dirname, "cli.js"), ...step.cdk8sGitops], {
+        cwd,
         stdio: "inherit"
       })
-    : spawnSync(step.run!, { shell: true, stdio: "inherit" });
+    : spawnSync(step.run!, { cwd, shell: true, stdio: "inherit" });
   return result.status ?? 1;
 }
 
@@ -66,7 +67,7 @@ export interface CiResult {
 export function runCi(
   config: ProjectConfig,
   skip: readonly string[] = [],
-  run: (step: ResolvedCiStep) => number = runStep
+  run: (step: ResolvedCiStep) => number = (step) => runStep(step, config.root)
 ): CiResult {
   const steps = resolveCiSteps(config.ciSteps);
   const unknown = skip.filter((s) => !steps.some((step) => step.name === s));

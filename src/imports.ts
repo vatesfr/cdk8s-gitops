@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { stringify } from "yaml";
 import { formatChartsYaml, loadChartsYaml } from "./charts-yaml";
-import { crdSourceDirs, ProjectConfig } from "./config";
+import { crdSourceDirs, ProjectConfig, projectPath } from "./config";
 import { readYaml, walkFiles } from "./files";
 
 // Writes the `imports` of cdk8s.yaml, for `cdk8s import` to generate the typed constructs:
@@ -16,12 +16,15 @@ import { readYaml, walkFiles } from "./files";
 const CRD_FILE = /^.+-crds\/CustomResourceDefinition\.([^.]*)\..+\.k8s\.yaml$/;
 
 // `<plural>:=<file>` for each CRD of the <app>-crds/ directories of `dists` (the environments),
-// once each: the first one found
-export function collectLocalCrds(dists: string | readonly string[]): string[] {
+// once each: the first one found. The paths of `dists` and of the files are relative to `root`
+// (the project: cdk8s.yaml), unless absolute
+export function collectLocalCrds(dists: string | readonly string[], root = "."): string[] {
   const imports: string[] = [];
   const seen = new Set<string>();
   const files = (typeof dists === "string" ? [dists] : dists).flatMap((dist) =>
-    walkFiles(dist).sort()
+    walkFiles(path.isAbsolute(dist) ? dist : path.join(root, dist))
+      .map((f) => (path.isAbsolute(dist) ? f : path.relative(root, f)))
+      .sort()
   );
   for (const file of files) {
     const match = CRD_FILE.exec(file);
@@ -36,28 +39,30 @@ export function collectLocalCrds(dists: string | readonly string[]): string[] {
 }
 
 // `<name>:=<file>` for each <name>.yaml of a vendor directory (the .source markers and the
-// metadata of the Cluster API providers, <name>.metadata.yaml, ignored)
-export function collectVendoredCrds(dir: string): string[] {
-  if (!fs.existsSync(dir)) {
+// metadata of the Cluster API providers, <name>.metadata.yaml, ignored). `dir` relative to
+// `root`, unless absolute
+export function collectVendoredCrds(dir: string, root = "."): string[] {
+  const at = path.isAbsolute(dir) ? dir : path.join(root, dir);
+  if (!fs.existsSync(at)) {
     return [];
   }
   return fs
-    .readdirSync(dir)
+    .readdirSync(at)
     .filter((f) => f.endsWith(".yaml") && !f.endsWith(".metadata.yaml"))
     .sort()
     .map((f) => `${f.replace(/\.yaml$/, "")}:=${path.join(dir, f)}`);
 }
 
 export function cdk8sImports(config: ProjectConfig): string[] {
-  const charts = loadChartsYaml(config.chartsFile);
+  const charts = loadChartsYaml(projectPath(config, config.chartsFile));
   if (!charts.k8sApiVersion) {
     throw new Error(`k8sApiVersion missing in ${config.chartsFile}`);
   }
   return [
     `k8s@${charts.k8sApiVersion}`,
-    ...collectLocalCrds(crdSourceDirs(config)),
-    ...collectVendoredCrds(path.join(config.vendorDir, "capi")),
-    ...collectVendoredCrds(path.join(config.vendorDir, "crds"))
+    ...collectLocalCrds(crdSourceDirs(config), config.root),
+    ...collectVendoredCrds(path.join(config.vendorDir, "capi"), config.root),
+    ...collectVendoredCrds(path.join(config.vendorDir, "crds"), config.root)
   ];
 }
 
@@ -73,16 +78,17 @@ function generatedBy(file: string, imports: readonly string[]): boolean {
 // more: the types of a CRD no longer rendered or vendored, which `cdk8s import` never deletes.
 // The subdirectories (helm-values/, ...) are not imports.
 export function staleImportFiles(config: ProjectConfig): string[] {
-  if (!fs.existsSync(config.cdk8sFile)) {
+  const at = (file: string) => projectPath(config, file);
+  if (!fs.existsSync(at(config.cdk8sFile))) {
     return [];
   }
-  const cdk8s = readYaml(config.cdk8sFile) ?? {};
+  const cdk8s = readYaml(at(config.cdk8sFile)) ?? {};
   const dir = path.join(path.dirname(config.cdk8sFile), cdk8s.importDirectory ?? "imports");
-  if (!fs.existsSync(dir)) {
+  if (!fs.existsSync(at(dir))) {
     return [];
   }
   return fs
-    .readdirSync(dir, { withFileTypes: true })
+    .readdirSync(at(dir), { withFileTypes: true })
     .filter((e) => e.isFile() && e.name.endsWith(".ts"))
     .filter((e) => !generatedBy(e.name, cdk8s.imports ?? []))
     .map((e) => path.join(dir, e.name))
@@ -90,8 +96,8 @@ export function staleImportFiles(config: ProjectConfig): string[] {
 }
 
 export function updateImports(config: ProjectConfig): void {
-  formatChartsYaml(config.chartsFile);
-  const cdk8sFile = path.resolve(config.cdk8sFile);
+  formatChartsYaml(projectPath(config, config.chartsFile));
+  const cdk8sFile = path.resolve(projectPath(config, config.cdk8sFile));
   if (!fs.existsSync(cdk8sFile)) {
     throw new Error(`${cdk8sFile} not found. Run 'cdk8s init' first.`);
   }
@@ -99,7 +105,7 @@ export function updateImports(config: ProjectConfig): void {
   cdk8s.imports = cdk8sImports(config);
   fs.writeFileSync(cdk8sFile, stringify(cdk8s));
   for (const file of staleImportFiles(config)) {
-    fs.rmSync(file);
+    fs.rmSync(projectPath(config, file));
     console.log(`Removed ${file} (no import of ${config.cdk8sFile} generates it)`);
   }
 }

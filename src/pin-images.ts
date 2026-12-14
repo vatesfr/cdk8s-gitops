@@ -9,7 +9,7 @@ import {
   RegistryAuths,
   tagOnlyImages
 } from "./check-images";
-import { ProjectConfig } from "./config";
+import { ProjectConfig, projectPath } from "./config";
 import { ImageLock, imageLockText, isPinned, pinImage, readImageLock } from "./image-lock";
 import { mapInBatches } from "./util";
 import { vendorPaths } from "./vendor";
@@ -33,10 +33,11 @@ export function yamlTextImages(text: string): string[] {
 // The images of the project: those of the synthesized manifests and of the vendored components
 // of Cluster API (their ConfigMaps: a text, compressed for the core), sorted
 export function projectImages(config: ProjectConfig): string[] {
-  const images = new Set(distImages(config.distDir));
-  if (fs.existsSync(config.chartsFile)) {
-    const paths = vendorPaths(config.vendorDir);
-    for (const c of loadChartsYaml(config.chartsFile).capiComponents ?? []) {
+  const at = (file: string) => projectPath(config, file);
+  const images = new Set(distImages(at(config.distDir)));
+  if (fs.existsSync(at(config.chartsFile))) {
+    const paths = vendorPaths(at(config.vendorDir));
+    for (const c of loadChartsYaml(at(config.chartsFile)).capiComponents ?? []) {
       const file = paths.capiComponent(c);
       if (fs.existsSync(file)) {
         yamlTextImages(fs.readFileSync(file, "utf8")).forEach((i) => images.add(i));
@@ -85,7 +86,8 @@ export async function pinImages(
   auths: RegistryAuths = dockerAuths()
 ): Promise<PinImagesResult> {
   const file = config.imagesLockFile;
-  const current = readImageLock(file);
+  const lockFile = projectPath(config, file);
+  const current = readImageLock(lockFile);
   if (current === undefined && !options.init) {
     return {
       ok: true,
@@ -116,9 +118,9 @@ export async function pinImages(
       .map((i) => `  removed ${i}`)
   ];
   const text = imageLockText(lock);
-  const changed = current === undefined || text !== fs.readFileSync(file, "utf8");
+  const changed = current === undefined || text !== fs.readFileSync(lockFile, "utf8");
   if (changed) {
-    fs.writeFileSync(file, text);
+    fs.writeFileSync(lockFile, text);
   }
   return {
     ok: true,
@@ -137,7 +139,7 @@ export async function pinImages(
 // longer used
 export function checkPinned(config: ProjectConfig, lock: ImageLock): string[] {
   const images = projectImages(config);
-  const dist = new Set(distImages(config.distDir));
+  const dist = new Set(distImages(projectPath(config, config.distDir)));
   const errors: string[] = [];
   for (const image of images) {
     if (!isPinned(image) && (dist.has(image) || lock[image] === undefined)) {
@@ -145,7 +147,7 @@ export function checkPinned(config: ProjectConfig, lock: ImageLock): string[] {
     }
   }
   // a custom resource whose operator chooses the repository: its image is not pinned, silently
-  for (const where of tagOnlyImages(config.distDir)) {
+  for (const where of tagOnlyImages(projectPath(config, config.distDir))) {
     errors.push(
       `${where}: an image without its repository (the default of its operator) cannot be pinned: write its repository`
     );
@@ -177,10 +179,10 @@ export async function checkProjectImages(
   fetchFn: typeof fetch = fetch,
   auths: RegistryAuths = dockerAuths()
 ): Promise<ProjectImagesCheck> {
-  const lock = readImageLock(config.imagesLockFile);
+  const lock = readImageLock(projectPath(config, config.imagesLockFile));
   const images = lock
     ? projectImages(config).map((i) => pinImage(i, lock))
-    : distImages(config.distDir);
+    : distImages(projectPath(config, config.distDir));
   const missing = await mapInBatches(images, 8, async (i) => {
     const result = await manifestDigest(i, fetchFn, auths);
     return "error" in result ? [result.error] : [];

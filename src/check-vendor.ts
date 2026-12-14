@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { loadChartsYaml } from "./charts-yaml";
-import { ProjectConfig } from "./config";
+import { ProjectConfig, projectPath } from "./config";
 import { readYaml } from "./files";
 import { staleImportFiles } from "./imports";
 import {
@@ -29,19 +29,21 @@ export function vendorConstants(content: string): Map<string, string> {
 // Renovate PR whose post-upgrade tasks did not run) would otherwise pass the CI, the synth
 // keeping the old vendored version.
 export function checkVendor(config: ProjectConfig): string[] {
-  const cfg = loadChartsYaml(config.chartsFile);
+  // the paths of the messages relative to the project, the files read from `at` of them
+  const at = (file: string) => projectPath(config, file);
+  const cfg = loadChartsYaml(at(config.chartsFile));
   const paths = vendorPaths(config.vendorDir);
   const errors: string[] = [];
 
   for (const chart of cfg.helmCharts ?? []) {
     const dir = paths.helmChart(chart);
     const chartFile = path.join(dir, "Chart.yaml");
-    if (!fs.existsSync(chartFile)) {
+    if (!fs.existsSync(at(chartFile))) {
       errors.push(`${chart.name} ${chart.revision}: not vendored (${dir})`);
       continue;
     }
     // a leading v aside: the tag of a chart is not always its version
-    const version = String(readYaml(chartFile).version);
+    const version = String(readYaml(at(chartFile)).version);
     if (version.replace(/^v/, "") !== chart.revision.replace(/^v/, "")) {
       errors.push(`${chart.name} ${chart.revision}: ${chartFile} is version ${version}`);
     }
@@ -49,18 +51,18 @@ export function checkVendor(config: ProjectConfig): string[] {
 
   for (const repo of cfg.gitRepositories ?? []) {
     const dir = paths.gitRepository(repo);
-    if (!fs.existsSync(dir)) {
+    if (!fs.existsSync(at(dir))) {
       errors.push(`${repo.url} ${repo.revision}: not vendored (${dir})`);
       continue;
     }
     // a path added to charts.yaml without `vendor`
-    for (const missing of gitRepositoryEntries(repo, dir).filter((v) => !fs.existsSync(v))) {
+    for (const missing of gitRepositoryEntries(repo, dir).filter((v) => !fs.existsSync(at(v)))) {
       errors.push(`${repo.url} ${repo.revision}: ${missing} not vendored`);
     }
   }
 
   for (const url of cfg.httpURLs ?? []) {
-    if (!fs.existsSync(paths.httpUrl(url))) {
+    if (!fs.existsSync(at(paths.httpUrl(url)))) {
       errors.push(`${url}: not vendored (${paths.httpUrl(url)})`);
     }
   }
@@ -69,14 +71,14 @@ export function checkVendor(config: ProjectConfig): string[] {
   for (const [kind, sources, file] of urlSourceKinds(cfg, config.vendorDir)) {
     for (const source of sources ?? []) {
       const dest = file(source);
-      const recorded = fs.existsSync(`${dest}.source`)
-        ? fs.readFileSync(`${dest}.source`, "utf8").trim()
+      const recorded = fs.existsSync(at(`${dest}.source`))
+        ? fs.readFileSync(at(`${dest}.source`), "utf8").trim()
         : undefined;
-      if (!fs.existsSync(dest) || recorded !== source.url) {
+      if (!fs.existsSync(at(dest)) || recorded !== source.url) {
         errors.push(`${kind} ${source.name}: ${source.url} not vendored (${dest})`);
       } else if (dest.endsWith(".json")) {
         try {
-          JSON.parse(fs.readFileSync(dest, "utf8"));
+          JSON.parse(fs.readFileSync(at(dest), "utf8"));
         } catch {
           errors.push(`${kind} ${source.name}: ${dest} is not JSON`);
         }
@@ -85,7 +87,7 @@ export function checkVendor(config: ProjectConfig): string[] {
   }
 
   // nothing else: an old revision, a source removed from charts.yaml, a file put there by hand
-  for (const file of undeclaredVendorPaths(cfg, config.vendorDir)) {
+  for (const file of undeclaredVendorPaths(cfg, config.vendorDir, config.root)) {
     errors.push(`${file} is not in ${config.chartsFile} (vendor deletes it)`);
   }
 
@@ -97,10 +99,10 @@ export function checkVendor(config: ProjectConfig): string[] {
   }
 
   // vendorConfigFile: exactly the constants `vendor` generates from charts.yaml
-  if (!fs.existsSync(config.vendorConfigFile)) {
+  if (!fs.existsSync(at(config.vendorConfigFile))) {
     errors.push(`${config.vendorConfigFile} not found`);
   } else {
-    const actual = vendorConstants(fs.readFileSync(config.vendorConfigFile, "utf8"));
+    const actual = vendorConstants(fs.readFileSync(at(config.vendorConfigFile), "utf8"));
     const expected = new Map(
       vendoredSources(cfg, config.vendorDir).map((s) => [`${s.key}${s.suffix ?? ""}`, s.path])
     );

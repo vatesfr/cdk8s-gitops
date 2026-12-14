@@ -9,7 +9,7 @@ import {
   loadChartsYaml,
   UrlSource
 } from "./charts-yaml";
-import { ProjectConfig } from "./config";
+import { ProjectConfig, projectPath } from "./config";
 import { withTempDir } from "./files";
 import { generateHelmValuesTypes } from "./helm-values-types";
 import { errorMessage } from "./util";
@@ -135,12 +135,14 @@ export function declaredVendorPaths(cfg: ChartsConfig, vendorDir: string): Set<s
 // (a Helm chart, a Git repository, a URL, a whole section), the old revision of a chart, a file
 // put there by hand. `vendor` deletes them, `check-vendor` reports them: else they stay in git
 // forever, and a chart still importing one builds from a source no longer declared. The entries
-// starting with "." (a .gitkeep) are left.
-export function undeclaredVendorPaths(cfg: ChartsConfig, vendorDir: string): string[] {
+// starting with "." (a .gitkeep) are left. `vendorDir`, and the paths returned, relative to
+// `root` (the project), unless absolute.
+export function undeclaredVendorPaths(cfg: ChartsConfig, vendorDir: string, root = "."): string[] {
+  const at = (file: string) => (path.isAbsolute(file) ? file : path.join(root, file));
   const declared = declaredVendorPaths(cfg, vendorDir);
   const undeclared: string[] = [];
   const visit = (dir: string): void => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    for (const entry of fs.readdirSync(at(dir), { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
       if (entry.name.startsWith(".") || declared.has(full)) {
         continue;
@@ -153,7 +155,7 @@ export function undeclaredVendorPaths(cfg: ChartsConfig, vendorDir: string): str
       }
     }
   };
-  if (fs.existsSync(vendorDir)) {
+  if (fs.existsSync(at(vendorDir))) {
     visit(path.normalize(vendorDir));
   }
   return undeclared.sort();
@@ -352,16 +354,18 @@ function removeVendored(vendorDir: string, file: string): void {
 }
 
 export async function vendor(config: ProjectConfig, force = false): Promise<void> {
+  // the paths of the messages and of the module relative to the project, the files at `at`
+  const at = (file: string) => projectPath(config, file);
   // everything in it that charts.yaml does not declare is deleted: never the project itself
-  const vendorDir = path.resolve(config.vendorDir);
-  if (path.relative(vendorDir, path.resolve(".")).split(path.sep)[0] !== "..") {
+  const vendorDir = path.resolve(at(config.vendorDir));
+  if (path.relative(vendorDir, path.resolve(config.root)).split(path.sep)[0] !== "..") {
     throw new Error(
       `vendorDir ${config.vendorDir}: the project is in it, it must be a directory of its own`
     );
   }
-  formatChartsYaml(config.chartsFile);
-  const cfg = loadChartsYaml(config.chartsFile);
-  const paths = vendorPaths(config.vendorDir);
+  formatChartsYaml(at(config.chartsFile));
+  const cfg = loadChartsYaml(at(config.chartsFile));
+  const paths = vendorPaths(at(config.vendorDir));
 
   // every download to its end, even after a failure: none left writing once this has thrown
   const downloads = await Promise.allSettled([
@@ -386,18 +390,19 @@ export async function vendor(config: ProjectConfig, force = false): Promise<void
   }
 
   const sources = vendoredSources(cfg, config.vendorDir);
-  fs.mkdirSync(path.dirname(config.vendorConfigFile), { recursive: true });
-  fs.writeFileSync(config.vendorConfigFile, vendorConfigModule(sources));
+  fs.mkdirSync(path.dirname(at(config.vendorConfigFile)), { recursive: true });
+  fs.writeFileSync(at(config.vendorConfigFile), vendorConfigModule(sources));
   console.log(`${config.vendorConfigFile} updated (${sources.length} source(s))`);
 
   // an old revision, a source removed from charts.yaml, and the directories left empty
-  for (const file of undeclaredVendorPaths(cfg, config.vendorDir)) {
-    removeVendored(config.vendorDir, file);
+  for (const file of undeclaredVendorPaths(cfg, config.vendorDir, config.root)) {
+    removeVendored(at(config.vendorDir), at(file));
     console.log(`Removed ${file} (not in ${config.chartsFile})`);
   }
 
   await generateHelmValuesTypes(
     sources.filter((s) => s.suffix === "_CHART_DIR").map((s) => s.path),
-    config.helmValuesTypesDir
+    config.helmValuesTypesDir,
+    config.root
   );
 }
