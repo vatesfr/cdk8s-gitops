@@ -8,6 +8,7 @@ import { manifestDigest } from "../src/check-images";
 import { DEFAULT_CONFIG, ProjectConfig } from "../src/config";
 import {
   ImageLock,
+  imageLockOf,
   imageLockText,
   pinImage,
   pinImagesInText,
@@ -103,18 +104,15 @@ describe("CustomApp with a lock", () => {
     expect(synth(null)[0].spec.template.spec.containers[0].image).toBe("a:1");
   });
 
-  // the project in the working directory (cdk8s/ of a project): its lock file, if any
+  // the project of projectDir (cdk8s/ of a project): its lock file, if any
   test("by default, the lock file of the project", () => {
     const dir = tmp();
-    const cwd = process.cwd();
-    try {
-      process.chdir(dir);
-      expect(new CustomApp({ outdir: dir }).imageLock).toBeUndefined();
-      fs.writeFileSync("images.lock.yaml", imageLockText({ "a:1": A }));
-      expect(new CustomApp({ outdir: dir }).imageLock).toEqual({ "a:1": A });
-    } finally {
-      process.chdir(cwd);
-    }
+    expect(new CustomApp({ outdir: dir, projectDir: dir }).imageLock).toBeUndefined();
+    fs.writeFileSync(path.join(dir, "images.lock.yaml"), imageLockText({ "a:1": A }));
+    const app = new CustomApp({ outdir: dir, projectDir: dir });
+    expect(app.imageLock).toEqual({ "a:1": A });
+    // what its constructs read (CapiComponents)
+    expect(imageLockOf(new Chart(app, "c"))).toEqual({ "a:1": A });
   });
 });
 

@@ -381,12 +381,9 @@ describe("parseInitArgs", () => {
 
 describe("init", () => {
   let dir: string;
-  let cwd: string;
   beforeEach(() => {
     dir = tmpDir("init-test-");
-    cwd = process.cwd();
   });
-  afterEach(() => process.chdir(cwd));
 
   test("writes the files, the hooks executable, then the next steps", () => {
     const messages = init(dir, OPTIONS);
@@ -406,12 +403,12 @@ describe("init", () => {
   // the project the other commands expect: `new` adds an app, check-versions passes
   test("new and check-versions work on the project", () => {
     init(dir, OPTIONS);
-    process.chdir(path.join(dir, "cdk8s"));
-    const { files } = newAppChanges(DEFAULT_CONFIG, { name: "cert-manager" });
+    const config = { ...DEFAULT_CONFIG, root: path.join(dir, "cdk8s") };
+    const { files } = newAppChanges(config, { name: "cert-manager" });
     expect(files.get("src/main.ts")).toContain(
       '{ dir: "cert-manager", name: "cert-manager", build: (app, name) => new CertManager(app, name) },'
     );
     expect(files.get("src/config.ts")).toContain('certManager: "cert-manager",');
-    expect(checkVersions(DEFAULT_CONFIG)).toEqual([]);
+    expect(checkVersions(config)).toEqual([]);
   });
 });

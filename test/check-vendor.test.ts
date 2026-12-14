@@ -48,17 +48,11 @@ export const NODES_DASHBOARD = "vendor/dashboards/nodes.json";
 `
   };
 
-  // a project of `files`: the working directory of the check (relative paths, as in a project)
+  // a project of `files`, its root (the paths of the messages relative to it)
   function check(files: Record<string, string | undefined>): string[] {
     const dir = tmpDir("check-vendor-test-");
     writeFiles(dir, files);
-    const cwd = process.cwd();
-    process.chdir(dir);
-    try {
-      return checkVendor(DEFAULT_CONFIG);
-    } finally {
-      process.chdir(cwd);
-    }
+    return checkVendor({ ...DEFAULT_CONFIG, root: dir });
   }
 
   test("what charts.yaml declares is vendored (the v of the revision aside)", () => {

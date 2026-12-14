@@ -13,6 +13,8 @@ import {
   splitCollidingFiles,
   toYamlString
 } from "../src/wrapper";
+import { loadConfig } from "../src/config";
+import { projectContext } from "../src/project";
 import { tmpDir } from "./helpers";
 
 const CHART = path.resolve(__dirname, "fixtures/chart");
@@ -139,14 +141,13 @@ describe("splitCollidingFiles", () => {
   });
 });
 
-// The Helm wrapper reads charts.yaml (k8sApiVersion) from the project directory
+// The Helm wrapper reads charts.yaml (k8sApiVersion) from the project of its app
 describe("Helm", () => {
-  const cwd = process.cwd();
-  beforeAll(() => process.chdir(path.resolve(__dirname, "fixtures/project")));
-  afterAll(() => process.chdir(cwd));
+  const PROJECT = path.resolve(__dirname, "fixtures/project");
+  const projectApp = () => new CustomApp({ outdir: tmpDir("helm-test-"), projectDir: PROJECT });
 
   function render() {
-    const chart = new Chart(Testing.app(), "chart");
+    const chart = new Chart(projectApp(), "chart");
     const helm = new Helm(chart, "demo", { chart: CHART, namespace: "demo" });
     return { chart, helm };
   }
@@ -179,7 +180,7 @@ describe("Helm", () => {
       spec: { group: "example.com", names: { kind, plural: `${kind.toLowerCase()}s` }, scope }
     });
     const namespaces = (options = {}) => {
-      const app = Testing.app();
+      const app = projectApp();
       const chart = new Chart(app, "chart");
       const helm = new Helm(chart, "s", {
         chart: path.resolve(__dirname, "fixtures/scoped-chart"),
@@ -210,7 +211,7 @@ describe("Helm", () => {
     });
 
     test("once, whatever the number of synths", () => {
-      const app = Testing.app();
+      const app = projectApp();
       const chart = new Chart(app, "chart");
       const helm = new Helm(chart, "s", {
         chart: path.resolve(__dirname, "fixtures/scoped-chart"),
@@ -232,19 +233,16 @@ describe("Helm", () => {
     expect(deployment.spec.replicas).toBe(2);
   });
 
+  // the working directory (this package) has no charts.yaml
   test("in a CustomApp: k8sApiVersion read from its projectDir, not the working directory", () => {
-    process.chdir(os.tmpdir());
-    try {
-      const app = new CustomApp({
-        outdir: tmpDir("custom-app-test-"),
-        projectDir: path.resolve(__dirname, "fixtures/project")
-      });
-      const chart = new Chart(app, "chart");
-      new Helm(chart, "demo", { chart: CHART, namespace: "demo" });
-      expect(Testing.synth(chart).map((o) => o.kind)).toContain("PodDisruptionBudget");
-    } finally {
-      process.chdir(path.resolve(__dirname, "fixtures/project"));
-    }
+    const chart = new Chart(projectApp(), "chart");
+    new Helm(chart, "demo", { chart: CHART, namespace: "demo" });
+    expect(Testing.synth(chart).map((o) => o.kind)).toContain("PodDisruptionBudget");
+  });
+
+  test("another App: the project of the working directory", () => {
+    expect(projectContext(Testing.app()).config).toEqual(loadConfig());
+    expect(projectContext(new Chart(projectApp(), "chart")).config.root).toBe(PROJECT);
   });
 
   test("helmObject throws when the chart does not render it", () => {
