@@ -3,6 +3,16 @@
 The commands run in the directory of the cdk8s project (`cdk8s/`), as `npx cdk8s-gitops
 <command>`. `npx cdk8s-gitops help` lists them.
 
+Their exit code, as `cdk8s-gitops-automerge`'s:
+
+| Code | |
+| --- | --- |
+| 0 | done, or the check passed. `help`, `--help` or no command: the usage, on stdout |
+| 1 | a check or the command failed |
+| 2 | a usage error: an unknown command or option, an option without its value, a missing or extra argument. The usage of the command follows the error |
+
+An error is printed on stderr as `ERROR: <message>`.
+
 ## Build
 
 | Command | |

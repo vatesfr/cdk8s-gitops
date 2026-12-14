@@ -1,9 +1,11 @@
 import * as fs from "fs";
 import * as path from "path";
+import { ParseArgsOptionsConfig } from "util";
 import { Platform, PLATFORMS } from "./automerge";
 import { readJson } from "./files";
 import { gitLine } from "./git";
 import { PACKAGE_REPOSITORY_URL, packageVersion, RENOVATE_PRESET } from "./renovate-preset";
+import { CommandArgs, parseCommandArgs } from "./util";
 
 // `cdk8s-gitops init`: the files of a new repository, run at its root. The cdk8s project in
 // cdk8s/ (the default layout of ProjectConfig: a Namespaces app, the Flux Kustomizations
@@ -79,77 +81,64 @@ export interface InitOptions {
 // an account of its own: --bot and --bot-email are required there
 export const DEFAULT_BOT = "renovate-bot";
 
-const VALUE_FLAGS = [
-  "--name",
-  "--git-url",
-  "--cluster",
-  "--k8s-version",
-  "--age-recipient",
-  "--platform",
-  "--gitea-url",
-  "--bot",
-  "--bot-email"
-];
-const USAGE_FLAGS =
-  "--name <name> --git-url <url> --cluster <name> --k8s-version <x.y.z> " +
-  "--age-recipient <recipient> --platform <gitea|github> --gitea-url <url> --bot <login> " +
-  "--bot-email <email> --no-mise --no-ci --no-renovate --no-sops --no-hooks";
+// The arguments of `init` (parseArgs): --cluster and --age-recipient once per value, --no-gitea
+// the name of --no-ci before GitHub
+export const INIT_ARGS: ParseArgsOptionsConfig = {
+  name: { type: "string" },
+  "git-url": { type: "string" },
+  cluster: { type: "string", multiple: true },
+  "k8s-version": { type: "string" },
+  "age-recipient": { type: "string", multiple: true },
+  platform: { type: "string" },
+  "gitea-url": { type: "string" },
+  bot: { type: "string" },
+  "bot-email": { type: "string" },
+  "no-mise": { type: "boolean" },
+  "no-ci": { type: "boolean" },
+  "no-gitea": { type: "boolean" },
+  "no-renovate": { type: "boolean" },
+  "no-sops": { type: "boolean" },
+  "no-hooks": { type: "boolean" }
+};
 
 // The options of `init <args>`, run in `root`: the name of the directory and the origin of
 // its git repository by default
 export function parseInitArgs(args: readonly string[], root: string): InitOptions {
-  const values: Record<string, string> = {};
-  const ageRecipients: string[] = [];
-  const clusters: string[] = [];
-  const disabled = new Set<string>();
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (/^--no-(mise|ci|gitea|renovate|sops|hooks)$/.test(arg)) {
-      // --no-gitea: the name of --no-ci before GitHub
-      disabled.add(arg === "--no-gitea" ? "ci" : arg.slice("--no-".length));
-    } else if (VALUE_FLAGS.includes(arg)) {
-      const value = args[++i];
-      if (value === undefined || value.startsWith("--")) {
-        throw new Error(`${arg}: a value is needed`);
-      }
-      if (arg === "--age-recipient") {
-        ageRecipients.push(value);
-      } else if (arg === "--cluster") {
-        clusters.push(value);
-      } else {
-        values[arg] = value;
-      }
-    } else {
-      throw new Error(`unknown argument "${arg}" (${USAGE_FLAGS})`);
-    }
-  }
-  const gitUrl = values["--git-url"] ?? originUrl(root);
-  const ci = !disabled.has("ci");
-  const renovate = !disabled.has("renovate");
-  const platform = (values["--platform"] ?? platformOf(gitUrl)) as Platform;
+  return initOptions(parseCommandArgs(args, INIT_ARGS).values, root);
+}
+
+// The options of the arguments of `init`, parsed (INIT_ARGS), run in `root`
+export function initOptions(args: CommandArgs["values"], root: string): InitOptions {
+  const values = args as Readonly<Record<string, string | undefined>>;
+  const disabled = (option: string) => args[`no-${option}`] === true;
+  const clusters = (args.cluster as string[] | undefined) ?? [];
+  const gitUrl = values["git-url"] ?? originUrl(root);
+  const ci = !disabled("ci") && !disabled("gitea");
+  const renovate = !disabled("renovate");
+  const platform = (values.platform ?? platformOf(gitUrl)) as Platform;
   // the Gitea instance, the bot: only for the workflow of Renovate and the automerge
   const bots = ci && renovate;
   const gitea = bots && platform === "gitea";
-  const giteaUrl = gitea ? (values["--gitea-url"] ?? giteaUrlOf(gitUrl)) : values["--gitea-url"];
-  const bot = values["--bot"] ?? (gitea ? DEFAULT_BOT : undefined);
+  const giteaUrl = gitea ? (values["gitea-url"] ?? giteaUrlOf(gitUrl)) : values["gitea-url"];
+  const bot = values.bot ?? (gitea ? DEFAULT_BOT : undefined);
   const options: InitOptions = {
-    name: values["--name"] ?? path.basename(path.resolve(root)),
+    name: values.name ?? path.basename(path.resolve(root)),
     gitUrl,
     clusters: clusters.length > 0 ? clusters : [DEFAULT_CLUSTER],
-    k8sVersion: (values["--k8s-version"] ?? DEFAULT_K8S_VERSION).replace(/^v/, ""),
-    ageRecipients,
-    mise: !disabled.has("mise"),
+    k8sVersion: (values["k8s-version"] ?? DEFAULT_K8S_VERSION).replace(/^v/, ""),
+    ageRecipients: (args["age-recipient"] as string[] | undefined) ?? [],
+    mise: !disabled("mise"),
     ci,
     platform,
     renovate,
-    sops: !disabled.has("sops"),
-    hooks: !disabled.has("hooks"),
+    sops: !disabled("sops"),
+    hooks: !disabled("hooks"),
     giteaUrl,
     bot,
     // on Gitea, a default from the host of the instance, if it is a URL (else
     // validateInitOptions fails)
     botEmail:
-      values["--bot-email"] ?? (gitea ? hostname(giteaUrl, (h) => `renovate@${h}`) : undefined)
+      values["bot-email"] ?? (gitea ? hostname(giteaUrl, (h) => `renovate@${h}`) : undefined)
   };
   validateInitOptions(options);
   return options;

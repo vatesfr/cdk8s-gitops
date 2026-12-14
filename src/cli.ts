@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-import { execSync } from "child_process";
+import { ParseArgsOptionsConfig } from "util";
 import { checkVendor } from "./check-vendor";
 import { checkVersions } from "./check-versions";
 import { checkSynth, kubeconform, safeSynth } from "./checks";
 import { ciSummary, runCi } from "./ci";
-import { loadConfig, ProjectConfig } from "./config";
+import { loadConfig } from "./config";
 import { updateImports } from "./imports";
-import { checkProjectImages, pinImages } from "./pin-images";
-import { init, parseInitArgs } from "./init";
+import { checkProjectImages, pinProjectImages } from "./pin-images";
+import { init, INIT_ARGS, initOptions } from "./init";
 import { newApp } from "./new-app";
 import { newSecret, SecretType } from "./new-secret";
 import {
@@ -18,247 +18,376 @@ import {
   removeSecrets
 } from "./secrets";
 import { upgrade } from "./upgrade";
-import { errorMessage } from "./util";
+import { CommandArgs, errorMessage, parseCommandArgs, UsageError } from "./util";
 import { vendor } from "./vendor";
 
-// cdk8s-gitops <command>, run in the directory of the cdk8s project (its cdk8s.yaml)
-const USAGE = `Usage: cdk8s-gitops <command>
+// cdk8s-gitops <command>, run in the directory of the cdk8s project (its cdk8s.yaml). Exit
+// codes: 0 ok, 1 a failed check or command, 2 a usage error (the arguments of COMMANDS)
 
-  init [--name <name>] [--git-url <url>] [--k8s-version <x.y.z>] [--age-recipient <r>]...
-       [--cluster <name>]... [--platform gitea|github] [--gitea-url <url>]
-       [--bot <login>] [--bot-email <email>]
-       [--no-mise] [--no-ci] [--no-renovate] [--no-sops] [--no-hooks]
-                    at the root of a new repository: the files of a minimal project (cdk8s/,
-                    its Flux), with mise, the CI and Renovate of Gitea or GitHub Actions
-                    (GitHub: --bot and --bot-email), sops, the git hooks (each optional);
-                    nothing overwritten
-  vendor [--force]  download what charts.yaml declares into the vendor directory, generate
-                    the module of their paths and the types of the Helm values
-  update-imports    write the imports of cdk8s.yaml (k8s, synthesized and vendored CRDs);
-                    then run \`cdk8s import\`
-  synth [args]      run \`cdk8s synth [args]\`; if it fails, restore the synthesized
-                    manifests from git (no partial output left to commit)
-  check-synth       fail if the synthesized manifests differ from a synth from scratch
-  kubeconform       validate the synthesized manifests offline (needs kubeconform)
-  check-images      fail if an image of the synthesized manifests is not in its registry;
-                    with the lock of pin-images, also if one is not pinned by it, warn if a
-                    tag of the lock points now to another image
-  pin-images [--init] [--refresh]
-                    pin the images by digest (after a synth): the digests of the new images
-                    of the manifests and of the Cluster API components added to the lock
-                    (imagesLockFile), those no longer used removed, then synth if it
-                    changed; --init: create the lock (nothing pinned without it);
-                    --refresh: resolve every tag again
-  check-vendor      fail if the vendor directory or its module is not what charts.yaml
-                    declares (run \`vendor\`)
-  check-versions    fail if a version of the versions file is not updated by Renovate, or
-                    if kubectl (mise.toml) does not target the minor of k8sApiVersion
-  ci [--skip <step>[,<step>]]
-                    run the steps of ciSteps (format, lint, test, the checks above,
-                    secrets), every one, then fail if one failed
-  new <name> [--resource] [--chart <chart>]
-                    scaffold an app: its chart (the vendored Helm chart <name> or <chart>,
-                    else plain resources), its namespace, its registrations
-  upgrade [--check]  bring the tasks of mise.toml up to date with this version (the tasks
-                    init writes; the other tasks, the tools and the comments kept), the tag
-                    of the Renovate preset of renovate.json, and the checkout of the
-                    automerge job of the CI workflow; --check: fail if they are not, write
-                    nothing
-  secrets new [generic|docker-registry|tls] <name>
-                    the secrets of an app to fill in: a copy of its example
-                    (src/secrets.example/<name>.ts), else a Secret of this type (generic by
-                    default) written to both
-  secrets encrypt [--prune]
-                    encrypt the code of the secrets and the Secrets it synthesizes, with
-                    sops (the project built first); --prune deletes the encrypted files
-                    with no plain source
-  secrets decrypt [--force]
-                    decrypt the code of the secrets, delete the plain files whose encrypted
-                    file a commit deleted; --force overwrites local changes
-  secrets remove <name>
-                    delete the secrets of an app: its code (in clear, encrypted, its
-                    example) and its Secrets of every environment; no key needed
-  secrets check [--staged]
-                    fail if a tracked file (--staged: a staged file) has a secret in clear;
-                    --staged: also if an encrypted file is left out of a commit of others
-
-Paths: the "cdk8s-gitops" field of package.json (docs/configuration.md).`;
-
-function secrets(config: ProjectConfig, args: string[]): number {
-  const [subcommand, ...flags] = args;
-  switch (subcommand) {
-    case "new": {
-      // [<type>] <name>, as `kubectl create secret <type> <name>`
-      const [type, name] = flags.length === 2 ? flags : [undefined, ...flags];
-      if (name === undefined || flags.length > 2 || flags.some((f) => f.startsWith("--"))) {
-        console.error(USAGE);
-        return 1;
-      }
-      newSecret(config, name, type as SecretType | undefined);
-      return 0;
-    }
-    case "encrypt":
-      encryptSecrets(config, flags.includes("--prune"));
-      return 0;
-    case "decrypt":
-      decryptSecrets(config, flags.includes("--force"));
-      return 0;
-    case "remove":
-      if (flags.length !== 1 || flags[0].startsWith("--")) {
-        console.error(USAGE);
-        return 1;
-      }
-      removeSecrets(config, flags[0]);
-      console.log("Commit the deletions; the others run 'cdk8s-gitops secrets decrypt'");
-      return 0;
-    case "check": {
-      if (flags.includes("--staged")) {
-        const errors = checkStagedSecrets(config);
-        if (errors.length > 0) {
-          console.error(`Commit refused:\n  ${errors.join("\n  ")}`);
-          console.error(
-            "Encrypt with 'cdk8s-gitops secrets encrypt' and stage the encrypted files."
-          );
-          return 1;
-        }
-        return 0;
-      }
-      const { errors, files } = checkSecrets(config);
-      if (errors.length > 0) {
-        console.error(errors.join("\n"));
-        return 1;
-      }
-      console.log(`Secrets OK: nothing in clear (${files} files)`);
-      return 0;
-    }
-    default:
-      console.error(USAGE);
-      return 1;
-  }
+export interface Command {
+  // its words: `vendor`, `secrets new`
+  readonly name: string;
+  // its arguments, as the usage writes them
+  readonly args?: string;
+  readonly help: string;
+  // its options (parseArgs, strict) and the number of its positional arguments: none by default
+  readonly options?: ParseArgsOptionsConfig;
+  readonly positionals?: readonly [min: number, max: number];
+  // its arguments as they are, for the command it runs (`synth`)
+  readonly passthrough?: boolean;
+  readonly run: (args: CommandArgs) => number | Promise<number>;
 }
 
-// The errors of a check (exit 1), else `ok`
-function report(errors: string[], ok: string): number {
-  if (errors.length > 0) {
-    console.error(errors.map((e) => `ERROR: ${e}`).join("\n"));
-    return 1;
-  }
-  console.log(ok);
-  return 0;
-}
+const flag = { type: "boolean" } as const;
+const withValue = { type: "string" } as const;
 
-async function main(argv: string[]): Promise<number> {
-  const [command, ...args] = argv;
-  // before loadConfig: there is no project yet
-  if (command === "init") {
-    init(".", parseInitArgs(args, ".")).forEach((line) => console.log(line));
-    return 0;
-  }
-  // mise.toml, at the root of the repository
-  if (command === "upgrade") {
-    if (args.some((a) => a !== "--check")) {
-      console.error(USAGE);
-      return 1;
+export const COMMANDS: readonly Command[] = [
+  {
+    name: "init",
+    args:
+      "[--name <name>] [--git-url <url>] [--k8s-version <x.y.z>] [--age-recipient <r>]... " +
+      "[--cluster <name>]... [--platform gitea|github] [--gitea-url <url>] [--bot <login>] " +
+      "[--bot-email <email>] [--no-mise] [--no-ci] [--no-renovate] [--no-sops] [--no-hooks]",
+    help:
+      "at the root of a new repository: the files of a minimal project (cdk8s/, its Flux), with " +
+      "mise, the CI and Renovate of Gitea or GitHub Actions (GitHub: --bot and --bot-email), " +
+      "sops, the git hooks (each optional); nothing overwritten. --no-gitea: an alias of --no-ci",
+    options: INIT_ARGS,
+    // no loadConfig: there is no project yet
+    run: ({ values }) => {
+      init(".", initOptions(values, ".")).forEach((line) => console.log(line));
+      return 0;
     }
-    const { ok, lines } = upgrade(args.includes("--check"));
-    lines.forEach((line) => (ok ? console.log : console.error)(line));
-    return ok ? 0 : 1;
-  }
-  const config = loadConfig();
-  switch (command) {
-    case "vendor":
-      await vendor(config, args.includes("--force"));
+  },
+  {
+    name: "vendor",
+    args: "[--force]",
+    help:
+      "download what charts.yaml declares into the vendor directory, generate the module of " +
+      "their paths and the types of the Helm values",
+    options: { force: flag },
+    run: async ({ values }) => {
+      await vendor(loadConfig(), values.force === true);
       return 0;
-    case "update-imports":
-      updateImports(config);
+    }
+  },
+  {
+    name: "update-imports",
+    help:
+      "write the imports of cdk8s.yaml (k8s, synthesized and vendored CRDs); then run " +
+      "`cdk8s import`",
+    run: () => {
+      updateImports(loadConfig());
       return 0;
-    case "synth":
-      return safeSynth(config, ["npx", "cdk8s", "synth", ...args]);
-    case "check-synth": {
+    }
+  },
+  {
+    name: "synth",
+    args: "[args]",
+    help:
+      "run `cdk8s synth [args]`; if it fails, restore the synthesized manifests from git (no " +
+      "partial output left to commit)",
+    passthrough: true,
+    run: ({ positionals }) => safeSynth(loadConfig(), ["npx", "cdk8s", "synth", ...positionals])
+  },
+  {
+    name: "check-synth",
+    help: "fail if the synthesized manifests differ from a synth from scratch",
+    run: () => {
+      const config = loadConfig();
       const changes = checkSynth(config);
       if (changes.length > 0) {
         console.error(changes.join("\n"));
-        console.error(
-          `ERROR: ${config.distDir} is out of date: synth, then stage (git add) and commit the result.`
-        );
-        return 1;
       }
-      console.log(`${config.distDir} is up to date`);
-      return 0;
+      return report(
+        changes.length > 0
+          ? [`${config.distDir} is out of date: synth, then stage (git add) and commit the result.`]
+          : [],
+        `${config.distDir} is up to date`
+      );
     }
-    case "kubeconform":
-      return kubeconform(config);
-    case "check-images": {
-      const { images, errors, warnings } = await checkProjectImages(config);
+  },
+  {
+    name: "kubeconform",
+    help: "validate the synthesized manifests offline (needs kubeconform)",
+    run: () => kubeconform(loadConfig())
+  },
+  {
+    name: "check-images",
+    help:
+      "fail if an image of the synthesized manifests is not in its registry; with the lock of " +
+      "pin-images, also if one is not pinned by it, warn if a tag of the lock points now to " +
+      "another image",
+    run: async () => {
+      const { images, errors, warnings } = await checkProjectImages(loadConfig());
       warnings.forEach((w) => console.warn(`WARNING: ${w}`));
-      if (errors.length > 0) {
-        console.error(errors.map((e) => `ERROR: ${e}`).join("\n"));
-        console.error("Check the image name and version.");
-        return 1;
-      }
-      console.log(`Images OK: ${images.length} images exist in their registries`);
-      return 0;
+      return report(
+        errors,
+        `Images OK: ${images.length} images exist in their registries`,
+        "Check the image name and version."
+      );
     }
-    case "pin-images": {
-      if (args.some((a) => a !== "--init" && a !== "--refresh")) {
-        console.error(USAGE);
-        return 1;
-      }
-      const { ok, changed, lines } = await pinImages(config, {
-        init: args.includes("--init"),
-        refresh: args.includes("--refresh")
-      });
-      lines.forEach((line) => (ok ? console.log : console.error)(line));
-      if (!ok) {
-        return 1;
-      }
-      if (changed) {
-        // the manifests with the new digests
-        execSync(config.synthCommand, { cwd: config.root, stdio: "inherit" });
-      }
-      return 0;
+  },
+  {
+    name: "pin-images",
+    args: "[--init] [--refresh]",
+    help:
+      "pin the images by digest (after a synth): the digests of the new images of the " +
+      "manifests and of the Cluster API components added to the lock (imagesLockFile), those " +
+      "no longer used removed, then synth if it changed; --init: create the lock (nothing " +
+      "pinned without it); --refresh: resolve every tag again",
+    options: { init: flag, refresh: flag },
+    run: async ({ values }) => {
+      const options = { init: values.init === true, refresh: values.refresh === true };
+      return (await pinProjectImages(loadConfig(), options)) ? 0 : 1;
     }
-    case "check-vendor":
-      return report(checkVendor(config), "Vendor OK: what charts.yaml declares");
-    case "check-versions":
-      return report(checkVersions(config), "Versions OK");
-    case "ci": {
-      const skip = args.flatMap((a, i) => (args[i - 1] === "--skip" ? a.split(",") : []));
-      if (args.some((a, i) => a !== "--skip" && args[i - 1] !== "--skip")) {
-        console.error(USAGE);
-        return 1;
-      }
-      const { ok, message } = ciSummary(runCi(config, skip));
+  },
+  {
+    name: "check-vendor",
+    help:
+      "fail if the vendor directory or its module is not what charts.yaml declares (run " +
+      "`vendor`)",
+    run: () => report(checkVendor(loadConfig()), "Vendor OK: what charts.yaml declares")
+  },
+  {
+    name: "check-versions",
+    help:
+      "fail if a version of the versions file is not updated by Renovate, or if kubectl " +
+      "(mise.toml) does not target the minor of k8sApiVersion",
+    run: () => report(checkVersions(loadConfig()), "Versions OK")
+  },
+  {
+    name: "ci",
+    args: "[--skip <step>[,<step>]]",
+    help:
+      "run the steps of ciSteps (format, lint, test, the checks above, secrets), every one, " +
+      "then fail if one failed",
+    // --skip a,b or --skip a --skip b
+    options: { skip: { ...withValue, multiple: true } },
+    run: ({ values }) => {
+      const skip = ((values.skip as string[] | undefined) ?? []).flatMap((s) => s.split(","));
+      const { ok, message } = ciSummary(runCi(loadConfig(), skip));
       (ok ? console.log : console.error)(`\n${message}`);
       return ok ? 0 : 1;
     }
-    case "new": {
-      const chart = args.indexOf("--chart");
-      // the argument that is neither a flag nor the value of --chart
-      const name = args.find((a, i) => !a.startsWith("--") && (chart < 0 || i !== chart + 1));
-      if (name === undefined || (chart >= 0 && args[chart + 1] === undefined)) {
-        console.error(USAGE);
-        return 1;
-      }
-      newApp(config, {
+  },
+  {
+    name: "new",
+    args: "<name> [--resource] [--chart <chart>]",
+    help:
+      "scaffold an app: its chart (the vendored Helm chart <name> or <chart>, else plain " +
+      "resources), its namespace, its registrations",
+    options: { resource: flag, chart: withValue },
+    positionals: [1, 1],
+    run: ({ values, positionals: [name] }) => {
+      newApp(loadConfig(), {
         name,
-        chart: chart >= 0 ? args[chart + 1] : undefined,
-        resource: args.includes("--resource")
+        chart: values.chart as string | undefined,
+        resource: values.resource === true
       });
       return 0;
     }
-    case "secrets":
-      return secrets(config, args);
-    default:
-      console.error(USAGE);
-      return command === undefined || command === "help" ? 0 : 1;
+  },
+  {
+    name: "upgrade",
+    args: "[--check]",
+    help:
+      "bring the tasks of mise.toml up to date with this version (the tasks init writes; the " +
+      "other tasks, the tools and the comments kept), the tag of the Renovate preset of " +
+      "renovate.json, and the checkout of the automerge job of the CI workflow; --check: fail " +
+      "if they are not, write nothing",
+    options: { check: flag },
+    // mise.toml, at the root of the repository: no project needed
+    run: ({ values }) => {
+      const { ok, lines } = upgrade(values.check === true);
+      lines.forEach((line) => (ok ? console.log : console.error)(line));
+      return ok ? 0 : 1;
+    }
+  },
+  {
+    name: "secrets new",
+    args: "[generic|docker-registry|tls] <name>",
+    help:
+      "the secrets of an app to fill in: a copy of its example (src/secrets.example/<name>.ts), " +
+      "else a Secret of this type (generic by default) written to both",
+    // [<type>] <name>, as `kubectl create secret <type> <name>`
+    positionals: [1, 2],
+    run: ({ positionals }) => {
+      const [type, name] = positionals.length === 2 ? positionals : [undefined, positionals[0]];
+      newSecret(loadConfig(), name, type as SecretType | undefined);
+      return 0;
+    }
+  },
+  {
+    name: "secrets encrypt",
+    args: "[--prune]",
+    help:
+      "encrypt the code of the secrets and the Secrets it synthesizes, with sops (the project " +
+      "built first); --prune deletes the encrypted files with no plain source",
+    options: { prune: flag },
+    run: ({ values }) => {
+      encryptSecrets(loadConfig(), values.prune === true);
+      return 0;
+    }
+  },
+  {
+    name: "secrets decrypt",
+    args: "[--force]",
+    help:
+      "decrypt the code of the secrets, delete the plain files whose encrypted file a commit " +
+      "deleted; --force overwrites local changes",
+    options: { force: flag },
+    run: ({ values }) => {
+      decryptSecrets(loadConfig(), values.force === true);
+      return 0;
+    }
+  },
+  {
+    name: "secrets remove",
+    args: "<name>",
+    help:
+      "delete the secrets of an app: its code (in clear, encrypted, its example) and its " +
+      "Secrets of every environment; no key needed",
+    positionals: [1, 1],
+    run: ({ positionals: [name] }) => {
+      removeSecrets(loadConfig(), name);
+      console.log("Commit the deletions; the others run 'cdk8s-gitops secrets decrypt'");
+      return 0;
+    }
+  },
+  {
+    name: "secrets check",
+    args: "[--staged]",
+    help:
+      "fail if a tracked file (--staged: a staged file) has a secret in clear; --staged: also " +
+      "if an encrypted file is left out of a commit of others",
+    options: { staged: flag },
+    run: ({ values }) => {
+      const config = loadConfig();
+      if (values.staged === true) {
+        return report(
+          checkStagedSecrets(config),
+          undefined,
+          "Commit refused: encrypt with 'cdk8s-gitops secrets encrypt' and stage the encrypted files."
+        );
+      }
+      const { errors, files } = checkSecrets(config);
+      return report(errors, `Secrets OK: nothing in clear (${files} files)`);
+    }
+  }
+];
+
+// The column of the help of a command in USAGE, and the width of its lines
+const HELP_COLUMN = 20;
+const WIDTH = 96;
+
+// `text` in lines of WIDTH at most, the first one starting at the column `start`, the next
+// ones indented by `indent`; never broken inside [...]
+function wrap(text: string, start: number, indent: number): string {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.match(/\[[^\]]*\]\S*|\S+/g) ?? []) {
+    const column = lines.length === 0 ? start : indent;
+    if (line !== "" && column + line.length + 1 + word.length > WIDTH) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = line === "" ? word : `${line} ${word}`;
+    }
+  }
+  return [...lines, line].join(`\n${" ".repeat(indent)}`);
+}
+
+// `<name> <args>` from the column `start`, the next lines aligned after the name
+function usageOf(command: Command, start: number): string {
+  const usage = command.args ? `${command.name} ${command.args}` : command.name;
+  return wrap(usage, start, start + command.name.length + 1);
+}
+
+// A command and its help: on its line if the usage is short, else below it
+function usageEntry(command: Command): string {
+  const usage = usageOf(command, 2);
+  const help = wrap(command.help, HELP_COLUMN, HELP_COLUMN);
+  return !usage.includes("\n") && usage.length + 4 <= HELP_COLUMN
+    ? `  ${usage.padEnd(HELP_COLUMN - 2)}${help}`
+    : `  ${usage}\n${" ".repeat(HELP_COLUMN)}${help}`;
+}
+
+export const USAGE = `Usage: cdk8s-gitops <command>
+
+${COMMANDS.map(usageEntry).join("\n")}
+
+Paths: the "cdk8s-gitops" field of package.json (docs/configuration.md).
+Exit codes: 0 ok, 1 a failed check or command, 2 a usage error.`;
+
+// An error, as every command prints it
+function printError(message: string): void {
+  console.error(`ERROR: ${message}`);
+}
+
+// The errors of a check (exit 1) then `hint`, else `ok`
+function report(errors: readonly string[], ok?: string, hint?: string): number {
+  if (errors.length > 0) {
+    errors.forEach(printError);
+    if (hint !== undefined) {
+      console.error(hint);
+    }
+    return 1;
+  }
+  if (ok !== undefined) {
+    console.log(ok);
+  }
+  return 0;
+}
+
+// The command of `argv` (its words) and its arguments, else a UsageError
+function findCommand(argv: readonly string[]): { command: Command; args: string[] } {
+  const [first, second] = argv;
+  const command =
+    COMMANDS.find((c) => c.name === `${first} ${second}`) ?? COMMANDS.find((c) => c.name === first);
+  if (command !== undefined) {
+    return { command, args: argv.slice(command.name.split(" ").length) };
+  }
+  // `secrets <subcommand>`
+  const subcommands = COMMANDS.filter((c) => c.name.startsWith(`${first} `)).map((c) =>
+    c.name.slice(first.length + 1)
+  );
+  if (subcommands.length === 0) {
+    throw new UsageError(`unknown command "${first}"`);
+  }
+  throw new UsageError(
+    `${first}: ${second === undefined ? "missing command" : `unknown command "${second}"`} ` +
+      `(${subcommands.join(", ")})`
+  );
+}
+
+// Runs the command of `argv` (the arguments of the process): its exit code
+export async function main(argv: readonly string[]): Promise<number> {
+  if (argv.length === 0 || argv[0] === "help" || argv[0] === "--help") {
+    console.log(USAGE);
+    return 0;
+  }
+  let command: Command | undefined;
+  try {
+    const found = findCommand(argv);
+    command = found.command;
+    return await command.run(
+      command.passthrough
+        ? { values: {}, positionals: found.args }
+        : parseCommandArgs(found.args, command.options ?? {}, command.positionals)
+    );
+  } catch (err) {
+    printError(errorMessage(err));
+    if (err instanceof UsageError) {
+      console.error(
+        command ? `Usage: cdk8s-gitops ${usageOf(command, 20)}` : "The commands: cdk8s-gitops help"
+      );
+      return 2;
+    }
+    return 1;
   }
 }
 
-main(process.argv.slice(2)).then(
-  (code) => process.exit(code),
-  (err) => {
-    console.error(errorMessage(err));
-    process.exit(1);
-  }
-);
+if (require.main === module) {
+  main(process.argv.slice(2)).then((code) => process.exit(code));
+}

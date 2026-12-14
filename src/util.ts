@@ -1,3 +1,5 @@
+import { parseArgs, ParseArgsOptionsConfig } from "util";
+
 // Helpers of every module, constructs and tooling: node only.
 
 // The message of what a `catch` got: an Error, or anything thrown
@@ -22,4 +24,57 @@ export async function mapInBatches<T, R>(
     results.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
   }
   return results;
+}
+
+// A command run with arguments it does not take (an unknown option, a missing value, a missing
+// or extra argument): exit 2, not 1 as a failed command
+export class UsageError extends Error {}
+
+export interface CommandArgs {
+  readonly values: Readonly<Record<string, string | boolean | (string | boolean)[] | undefined>>;
+  readonly positionals: string[];
+}
+
+// `args` parsed against `options` (parseArgs of node, strict), with `min` to `max` positional
+// arguments: a UsageError otherwise
+export function parseCommandArgs(
+  args: readonly string[],
+  options: ParseArgsOptionsConfig,
+  [min, max]: readonly [number, number] = [0, 0]
+): CommandArgs {
+  let parsed: CommandArgs;
+  try {
+    parsed = parseArgs({ args: [...args], options, strict: true, allowPositionals: true });
+  } catch (err) {
+    throw parseArgsError(err);
+  }
+  const { positionals } = parsed;
+  if (positionals.length < min) {
+    throw new UsageError("missing argument");
+  }
+  if (positionals.length > max) {
+    throw new UsageError(`unexpected argument "${positionals[max]}"`);
+  }
+  return parsed;
+}
+
+// The error of parseArgs (an Error with its code), shorter: the option its message quotes
+function parseArgsError(err: unknown): unknown {
+  const code = (err as { code?: string }).code;
+  if (!code?.startsWith("ERR_PARSE_ARGS_")) {
+    return err;
+  }
+  const message = errorMessage(err);
+  const option = /'(-[^' ]*)/.exec(message)?.[1];
+  if (option !== undefined && code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") {
+    return new UsageError(`unknown argument "${option}"`);
+  }
+  if (option !== undefined && code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") {
+    return new UsageError(
+      message.includes("does not take")
+        ? `${option} takes no value`
+        : `${option}: a value is needed`
+    );
+  }
+  return new UsageError(message);
 }
