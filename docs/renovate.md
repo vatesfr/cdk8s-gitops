@@ -91,11 +91,28 @@ post-upgrade commands regenerate the output.
 - its head is the commit the CI checked (`--sha`): a commit pushed since is not merged;
 - it changes nothing that Flux deploys (`distDir`, `secretsDistDir`), nor the encrypted code of
   the secrets (`encryptedSecretsDir`), `renovate.json`, `.gitea/`, `.github/` or `.sops.yaml`.
-  The CI files are excluded because a pull request runs its own version of the CI.
+  The CI files are excluded because a pull request runs its own version of the CI. One
+  exception: a manifest of `distDir` whose only change is the version of its chart in the
+  `helm.sh/chart` label of its objects (below).
 
 Otherwise it prints why and succeeds: the pull request waits for a review. The CI
 (`check-vendor`, `check-synth`) guarantees that the committed output is the output of the code,
 so nothing changes in the cluster. The release age still applies.
+
+### A chart bump that changes only its label
+
+A Helm chart writes its version in the `helm.sh/chart` label of its objects
+(`helm.sh/chart: grafana-15.0.0`). A bump of a chart that renders the same objects still changes
+every manifest of the chart, by this label only: Kubernetes and Flux set it, nothing that runs
+changes. Such a pull request is merged: the automerge reads each manifest it changes, before and
+after (the API of the forge), and accepts the change of a line `helm.sh/chart: <value>` in the
+labels of an object (`metadata.labels`), nothing else. Not in the labels of the pods of a
+template, whose change restarts them, nor in a selector. A new, deleted or renamed manifest is
+not merged either. The manifests are read only when they are all that keeps the pull request
+from being merged, and when it changes at most 100 of them.
+
+The check reads the text as the synth writes it (block style, indented by 2), without a YAML
+parser: the command loads no package (see Security). Any other form is not merged.
 
 ### Chaining the merges
 

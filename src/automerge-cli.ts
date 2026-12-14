@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import * as path from "path";
 import {
   automerge,
   forgeApi,
@@ -20,8 +21,9 @@ const USAGE = `Usage: cdk8s-gitops-automerge --api-url <url> --repository <owner
 
   In the directory of the cdk8s project, in the CI of a PR, once its checks passed: merge it
   if it is a PR of the Renovate bot, of its commits only, at the commit the CI checked, and
-  changes nothing of what Flux deploys (the synthesized manifests and Secrets), nor the CI,
-  Renovate or sops configuration. Else print why and exit 0.
+  changes nothing of what Flux deploys (the synthesized manifests and Secrets: a manifest
+  whose only change is the version of its chart in its helm.sh/chart label aside), nor the
+  CI, Renovate or sops configuration. Else print why and exit 0.
   --dispatch: once merged, run this workflow (renovate.yaml) on the base branch: Renovate
   rebases the other PRs, merged in turn by their CI.
   The token (merge permission): environment variable AUTOMERGE_TOKEN.`;
@@ -69,13 +71,15 @@ async function main(argv: string[]): Promise<number> {
     return 1;
   }
   const v = args.values;
-  const paths = protectedPaths(loadConfig(), projectDirInRepository());
+  const config = loadConfig();
+  const projectDir = projectDirInRepository();
+  const paths = protectedPaths(config, projectDir);
   if (!(PLATFORMS as readonly string[]).includes(v["--platform"])) {
     console.error(`ERROR: --platform ${v["--platform"]}: ${PLATFORMS.join(" or ")}`);
     return 1;
   }
   const api = forgeApi(v["--platform"] as Platform, v["--api-url"], v["--repository"], token);
-  const { merged, refusals, dispatched } = await automerge(api, paths, {
+  const { merged, refusals, chartLabels, dispatched } = await automerge(api, paths, {
     pr,
     sha: v["--sha"],
     author: v["--author"],
@@ -83,16 +87,21 @@ async function main(argv: string[]): Promise<number> {
     branchPrefix: v["--branch-prefix"],
     style: v["--style"],
     dryRun: args.dryRun,
-    dispatch: v["--dispatch"]
+    dispatch: v["--dispatch"],
+    manifestDirs: [path.posix.normalize(path.posix.join(projectDir, config.distDir))]
   });
+  const labels = chartLabels
+    ? `\n${chartLabels.length} manifest(s) changed, only their helm.sh/chart label:\n  - ${chartLabels.join("\n  - ")}`
+    : "";
   if (refusals.length > 0) {
     console.log(`PR #${pr} not merged automatically:\n  - ${refusals.join("\n  - ")}`);
   } else {
     console.log(
       merged
         ? `PR #${pr} merged: it deploys nothing (protected: ${paths.join(", ")})` +
+            labels +
             (dispatched ? `\n${dispatched} run: Renovate rebases the other PRs` : "")
-        : `PR #${pr} would be merged (--dry-run)`
+        : `PR #${pr} would be merged (--dry-run)${labels}`
     );
   }
   return 0;

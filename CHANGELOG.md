@@ -4,6 +4,9 @@
 
 - `upgrade` makes the `automerge` job of the CI workflow (`.gitea/workflows/ci.yaml`, `.github/workflows/ci.yaml`) check out the base branch: it adds `ref: ${{ github.base_ref }}` under `with:` of its `actions/checkout` step, the fix of 0.26.0 that was only in the CHANGELOG. `upgrade --check` fails without it; a `ref` of another value fails `upgrade`, to fix by hand
 
+- `cdk8s-gitops-automerge` merges a pull request whose manifests change only by the version of their chart in the `helm.sh/chart` label of their objects (`metadata.labels`): a bump of a Helm chart rendering the same objects, which changes every manifest of the chart by this label and needed a review. Not a label of the pods of a template (it restarts them), nor a selector, nor a new, deleted or renamed manifest. The manifests are read through the API of the forge (`/raw` on Gitea, `/contents` and `/compare` on GitHub), only when they are all that keeps the pull request from being merged
+- `ForgeApi` (`@vates/cdk8s-gitops/tooling`) has `mergeBase` and `fileAt`: an implementation of its own needs them
+
 Upgrading: nothing to change (Renovate runs `upgrade` in the pull request of the bump: it changes the workflow if needed, reviewed before the merge).
 
 ## 0.26.0
