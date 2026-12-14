@@ -44,7 +44,7 @@ function projectDir(config: ProjectConfig, root: string): string {
 }
 
 // `config` with the paths of the secrets from the working directory (its root joined): the
-// paths the files are read and written at, and printed
+// paths the files are read and written at
 function fromCwd(config: ProjectConfig): ProjectConfig {
   const at = (file: string) => projectPath(config, file);
   return {
@@ -57,6 +57,10 @@ function fromCwd(config: ProjectConfig): ProjectConfig {
     environmentsModule: at(config.environmentsModule)
   };
 }
+
+// A path from the working directory (fromCwd), as printed: relative to the project
+const shown = (project: ProjectConfig, file: string): string =>
+  path.relative(project.root, file) || ".";
 
 const sopsConfigFile = (root: string): string => path.join(root, ".sops.yaml");
 
@@ -217,7 +221,8 @@ function encryptChanged(
   const encrypted = new Map<string, Buffer>();
   for (const [src, dest] of pairs) {
     if (!unchanged(root, src, dest, type)) {
-      encrypted.set(dest, sopsEncrypt(src, dest, type));
+      // the .sops.yaml of the repository: sops would look for it from the working directory
+      encrypted.set(dest, sopsEncrypt(src, dest, type, { config: sopsConfigFile(root) }));
     }
   }
   return encrypted;
@@ -249,7 +254,8 @@ export function loadEnvironments(config: ProjectConfig): SecretsEnvironment[] {
 // synthesized for every environment into `outRoot/<env>/<app>/`, with the environment as
 // third constructor argument (`new App(scope, id, env)`). An app creating nothing for an
 // environment has no manifest there. Other files (helpers) are only encrypted.
-function synthSecrets(config: ProjectConfig, projectDir: string, outRoot: string): void {
+function synthSecrets(project: ProjectConfig, outRoot: string): void {
+  const config = fromCwd(project);
   const compiled = config.compiledSecretsDir;
   if (!fs.existsSync(compiled)) {
     return; // no secret code left
@@ -267,10 +273,13 @@ function synthSecrets(config: ProjectConfig, projectDir: string, outRoot: string
     if (typeof chart !== "function") {
       continue;
     }
-    envs ??= loadEnvironments(config);
+    envs ??= loadEnvironments(project);
     const name = path.basename(f, ".js");
     for (const env of envs) {
-      const app = new CustomApp({ outdir: path.join(outRoot, env.name, name), projectDir });
+      const app = new CustomApp({
+        outdir: path.join(outRoot, env.name, name),
+        projectDir: project.root
+      });
       new chart(app, name, env);
       app.synth();
     }
@@ -283,7 +292,7 @@ export function encryptSecrets(project: ProjectConfig, prune = false): void {
   const config = fromCwd(project);
   const root = repositoryRoot(project.root);
   if (!fs.existsSync(config.secretsDir)) {
-    throw new Error(`${config.secretsDir}/ not found: run 'cdk8s-gitops secrets decrypt' first`);
+    throw new Error(`${project.secretsDir}/ not found: run 'cdk8s-gitops secrets decrypt' first`);
   }
 
   const sources = new Map<string, string>();
@@ -300,7 +309,7 @@ export function encryptSecrets(project: ProjectConfig, prune = false): void {
     withTempDir("secrets-", (tmp) => {
       // Synthesize first: if a secrets app fails, nothing is encrypted, so the encrypted code
       // and the encrypted manifests never get out of sync.
-      synthSecrets(config, project.root, tmp);
+      synthSecrets(project, tmp);
       const manifests = new Map<string, string>();
       for (const file of walkFiles(tmp)) {
         manifests.set(file, path.join(config.secretsDistDir, path.relative(tmp, file)));
@@ -313,7 +322,7 @@ export function encryptSecrets(project: ProjectConfig, prune = false): void {
       if (orphans.length > 0 && !prune) {
         throw new Error(
           `Encrypted files with no plain source (decrypt them first, or encrypt with --prune ` +
-            `to delete them):\n${orphans.join("\n")}`
+            `to delete them):\n${orphans.map((o) => shown(project, o)).join("\n")}`
         );
       }
 
@@ -325,13 +334,13 @@ export function encryptSecrets(project: ProjectConfig, prune = false): void {
       ]);
       for (const orphan of orphans) {
         fs.rmSync(orphan);
-        console.log(`Deleted ${orphan}`);
+        console.log(`Deleted ${shown(project, orphan)}`);
         removeEmptyDirs(config, path.dirname(orphan));
       }
       for (const [dest, content] of encrypted) {
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         fs.writeFileSync(dest, content);
-        console.log(`Encrypted ${dest}`);
+        console.log(`Encrypted ${shown(project, dest)}`);
       }
     });
   } finally {
@@ -375,10 +384,10 @@ function removeStaleSources(project: ProjectConfig): void {
       }
       if (same) {
         fs.rmSync(src);
-        console.log(`Deleted ${src}: its encrypted file was deleted in ${short}`);
+        console.log(`Deleted ${shown(project, src)}: its encrypted file was deleted in ${short}`);
       } else {
         console.warn(
-          `Kept ${src}: its encrypted file was deleted in ${short}, but it differs from it. ` +
+          `Kept ${shown(project, src)}: its encrypted file was deleted in ${short}, but it differs from it. ` +
             `Delete it if its secrets are gone, or encrypt it to bring them back`
         );
       }
@@ -388,7 +397,7 @@ function removeStaleSources(project: ProjectConfig): void {
 
 // `secrets remove <app>`: the secrets of an app deleted, no key needed: its code in clear and
 // encrypted, its example, its Secrets of every environment (the directories of secretsDistDir).
-// Returns what was deleted; throws if the app has no secrets.
+// Returns what was deleted (paths of the project); throws if the app has no secrets.
 export function removeSecrets(project: ProjectConfig, name: string): string[] {
   const config = fromCwd(project);
   if (!KEBAB.test(name)) {
@@ -407,13 +416,13 @@ export function removeSecrets(project: ProjectConfig, name: string): string[] {
     ...envs
   ].filter((p) => fs.existsSync(p));
   if (paths.length === 0) {
-    throw new Error(`${name}: no secrets (${config.encryptedSecretsDir}/${name}.ts.sops)`);
+    throw new Error(`${name}: no secrets (${project.encryptedSecretsDir}/${name}.ts.sops)`);
   }
   for (const p of paths) {
     fs.rmSync(p, { recursive: true });
-    console.log(`Deleted ${p}`);
+    console.log(`Deleted ${shown(project, p)}`);
   }
-  return paths;
+  return paths.map((p) => shown(project, p));
 }
 
 // Decrypts encryptedSecretsDir into secretsDir, and deletes the plain files whose encrypted
@@ -431,14 +440,14 @@ export function decryptSecrets(project: ProjectConfig, force = false): void {
     const dest = path.join(config.secretsDir, rel);
     const plain = sopsDecrypt(file, "binary");
     if (fs.existsSync(dest) && !fs.readFileSync(dest).equals(plain) && !force) {
-      conflicts.push(dest);
+      conflicts.push(shown(project, dest));
       continue;
     }
     // plain secrets: readable by the owner only
     fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
     fs.writeFileSync(dest, plain, { mode: 0o600 });
     fs.chmodSync(dest, 0o600); // also when the file already existed
-    console.log(`Decrypted ${dest}`);
+    console.log(`Decrypted ${shown(project, dest)}`);
   }
 
   removeStaleSources(project);

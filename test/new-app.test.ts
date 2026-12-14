@@ -1,4 +1,5 @@
 import * as fs from "fs";
+import * as path from "path";
 import { DEFAULT_CONFIG, ProjectConfig } from "../src/config";
 import {
   addArrayEntry,
@@ -162,18 +163,17 @@ const APPS: AppDefinition[] = [
   };
 
   let dir: string;
-  let cwd: string;
+  let config: ProjectConfig;
   beforeEach(() => {
     dir = tmpDir("new-app-test-");
     writeFiles(dir, FILES);
-    cwd = process.cwd();
-    process.chdir(dir);
+    config = { ...CONFIG, root: dir };
   });
-  afterEach(() => process.chdir(cwd));
-  const read = (file: string) => fs.readFileSync(file, "utf8");
+  // a file of the project
+  const read = (file: string) => fs.readFileSync(path.join(dir, file), "utf8");
 
   test("a vendored chart: its values typed by the name vendor generates", () => {
-    const { files } = newAppChanges(CONFIG, { name: "victoria-metrics-k8s-stack" });
+    const { files } = newAppChanges(config, { name: "victoria-metrics-k8s-stack" });
     const chart = files.get("src/charts/victoria-metrics-k8s-stack.ts")!;
     expect(chart).toContain(
       'import { VictoriaMetricsK8SStackValues } from "../imports/helm-values/victoria-metrics-k8s-stack";'
@@ -187,7 +187,7 @@ const APPS: AppDefinition[] = [
   });
 
   test("every registration: the app and its Flux Kustomization, the class imported", () => {
-    newApp(CONFIG, { name: "foo-bar" }, false);
+    newApp(config, { name: "foo-bar" }, false);
     const main = read("src/main.ts");
     expect(main).toContain(
       '} from "./charts/fluxcd-apps";\nimport { FooBar } from "./charts/foo-bar";\n'
@@ -203,7 +203,7 @@ const APPS: AppDefinition[] = [
   });
 
   test("plain resources: the k8s import of importDirectory, the port the image listens on", () => {
-    newApp(CONFIG, { name: "foo-bar" }, false);
+    newApp(config, { name: "foo-bar" }, false);
     const chart = read("src/charts/foo-bar.ts");
     expect(chart).toContain('import * as k8s from "../imports/k8s";');
     expect(chart).toContain("containerPort: 8080");
@@ -212,12 +212,12 @@ const APPS: AppDefinition[] = [
   });
 
   test("a namespace key of another object (SECRETS) is still added to NAMESPACES", () => {
-    newApp(CONFIG, { name: "litellm" }, false);
+    newApp(config, { name: "litellm" }, false);
     expect(read("src/config.ts")).toContain('NAMESPACES = {\n  litellm: "litellm",');
   });
 
   test("--chart: a chart of another name; one not vendored fails", () => {
-    const { files } = newAppChanges(CONFIG, {
+    const { files } = newAppChanges(config, {
       name: "monitoring",
       chart: "victoria-metrics-k8s-stack"
     });
@@ -225,32 +225,32 @@ const APPS: AppDefinition[] = [
       "export class Monitoring extends Chart"
     );
     expect(files.get("src/charts/monitoring.ts")).toContain("VICTORIA_METRICS_K8S_STACK_CHART_DIR");
-    expect(() => newAppChanges(CONFIG, { name: "monitoring", chart: "prometheus" })).toThrow(
+    expect(() => newAppChanges(config, { name: "monitoring", chart: "prometheus" })).toThrow(
       "PROMETHEUS_CHART_DIR not in src/config-vendor.ts"
     );
   });
 
   test("--resource: plain resources even if the chart is vendored", () => {
-    const { files } = newAppChanges(CONFIG, { name: "victoria-metrics-k8s-stack", resource: true });
+    const { files } = newAppChanges(config, { name: "victoria-metrics-k8s-stack", resource: true });
     expect(files.get("src/charts/victoria-metrics-k8s-stack.ts")).toContain("KubeDeployment");
   });
 
   test("an error writes nothing: an array not found, an existing chart, a bad name", () => {
     const broken = {
-      ...CONFIG,
+      ...config,
       appRegistrations: [
-        ...CONFIG.appRegistrations,
+        ...config.appRegistrations,
         { file: "src/main.ts", array: "NONE", entry: "{}" }
       ]
     };
     expect(() => newApp(broken, { name: "foo-bar" }, false)).toThrow("src/main.ts: no array NONE");
-    expect(fs.existsSync("src/charts/foo-bar.ts")).toBe(false);
+    expect(fs.existsSync(path.join(dir, "src/charts/foo-bar.ts"))).toBe(false);
     for (const [file, content] of Object.entries(FILES)) {
       expect(read(file)).toBe(content);
     }
 
-    newApp(CONFIG, { name: "foo-bar" }, false);
-    expect(() => newApp(CONFIG, { name: "foo-bar" }, false)).toThrow("already exists");
-    expect(() => newApp(CONFIG, { name: "Foo_bar" }, false)).toThrow("kebab-case");
+    newApp(config, { name: "foo-bar" }, false);
+    expect(() => newApp(config, { name: "foo-bar" }, false)).toThrow("already exists");
+    expect(() => newApp(config, { name: "Foo_bar" }, false)).toThrow("kebab-case");
   });
 });

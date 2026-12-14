@@ -200,13 +200,9 @@ describe("a source removed from charts.yaml", () => {
 
   test("a vendorDir holding the project: refused, nothing deleted", async () => {
     const { dir, config } = project();
-    const cwd = process.cwd();
-    process.chdir(dir);
-    try {
-      await expect(vendor({ ...config, vendorDir: "." })).rejects.toThrow(/the project is in it/);
-    } finally {
-      process.chdir(cwd);
-    }
+    await expect(vendor({ ...config, root: dir, vendorDir: "." })).rejects.toThrow(
+      /the project is in it/
+    );
     expect(fs.existsSync(path.join(dir, "vendor", "manifests", "old.yaml"))).toBe(true);
   });
 });

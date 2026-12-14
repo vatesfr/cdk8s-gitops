@@ -1,13 +1,14 @@
 import * as fs from "fs";
 import * as path from "path";
-import { DEFAULT_CONFIG } from "../src/config";
+import { DEFAULT_CONFIG, ProjectConfig } from "../src/config";
 import { newSecret, newSecretChanges, SecretType } from "../src/new-secret";
 import { tmpDir, writeFile } from "./helpers";
 
 describe("secrets new", () => {
-  const config = DEFAULT_CONFIG;
-  const cwd = process.cwd();
   let dir: string;
+  let config: ProjectConfig;
+  // a path of the project
+  const at = (file: string) => path.join(dir, file);
 
   beforeEach(() => {
     dir = tmpDir("new-secret-test-");
@@ -17,10 +18,9 @@ describe("secrets new", () => {
       'export const NAMESPACES = {\n  certManager: "cert-manager"\n};\n'
     );
     fs.writeFileSync(path.join(dir, "cdk8s.yaml"), "importDirectory: src/imports\n");
-    process.chdir(dir);
+    config = { ...DEFAULT_CONFIG, root: dir };
   });
-  afterEach(() => process.chdir(cwd));
-  const write = writeFile;
+  const write = (file: string, content: string) => writeFile(at(file), content);
 
   test("a copy of its example, the example untouched", () => {
     write("src/secrets.example/grafana.ts", "// fake values\n");
@@ -53,7 +53,7 @@ describe("secrets new", () => {
     expect(() => newSecretChanges(config, "cert-manager")).toThrow(
       "src/config.ts: no object NAMESPACES"
     );
-    fs.rmSync("src/config.ts");
+    fs.rmSync(at("src/config.ts"));
     expect(
       newSecretChanges(config, "cert-manager").files.get("src/secrets/cert-manager.ts")
     ).toContain('namespace: "default"');
@@ -97,14 +97,14 @@ describe("secrets new", () => {
     expect(() => newSecret(config, "loki", undefined, false)).toThrow(
       "secrets/loki.ts.sops exists: decrypt it"
     );
-    expect(fs.existsSync("src/secrets/loki.ts")).toBe(false);
+    expect(fs.existsSync(at("src/secrets/loki.ts"))).toBe(false);
     expect(() => newSecretChanges(config, "Grafana")).toThrow('invalid name "Grafana"');
   });
 
   test("written", () => {
     newSecret(config, "grafana", undefined, false);
-    expect(fs.readFileSync("src/secrets/grafana.ts", "utf8")).toBe(
-      fs.readFileSync("src/secrets.example/grafana.ts", "utf8")
+    expect(fs.readFileSync(at("src/secrets/grafana.ts"), "utf8")).toBe(
+      fs.readFileSync(at("src/secrets.example/grafana.ts"), "utf8")
     );
   });
 });
