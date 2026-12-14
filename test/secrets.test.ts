@@ -120,6 +120,26 @@ describe("secrets", () => {
     expect(fs.readFileSync("secrets/db.ts.sops", "utf8")).toBe(code);
   });
 
+  test("encrypt failing (no rule for the manifests): nothing written, code and Secrets in sync", () => {
+    const sopsYaml = path.join(root, ".sops.yaml");
+    const rules = fs.readFileSync(sopsYaml, "utf8");
+    const code = fs.readFileSync("secrets/db.ts.sops", "utf8");
+    const before = fs.readFileSync(manifest("prod"), "utf8");
+    fs.writeFileSync(sopsYaml, rules.replace("cdk8s-secrets/", "elsewhere/"));
+    write("src/secrets/db.ts", "// the code of the Db secrets, changed\n");
+    write("lib/secrets/db.js", SECRET_APP.replace('"pw-"', '"new-pw-"'));
+    write("lib/secrets/helper.js", "exports.helper = 1;\n");
+    try {
+      expect(() => encryptSecrets(config)).toThrow();
+      // the code was encrypted first: not written either
+      expect(fs.readFileSync("secrets/db.ts.sops", "utf8")).toBe(code);
+      expect(fs.readFileSync(manifest("prod"), "utf8")).toBe(before);
+    } finally {
+      fs.writeFileSync(sopsYaml, rules);
+      write("src/secrets/db.ts", "// the code of the Db secrets\n");
+    }
+  });
+
   test("check: nothing in clear in the tracked files", () => {
     git("add", "-A");
     git("commit", "-qm", "secrets");

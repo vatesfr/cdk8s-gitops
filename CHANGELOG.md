@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `secrets encrypt` encrypts every changed file before writing any: when sops failed on a file (a creation rule, a key), the files encrypted before it were written, the encrypted code of the secrets and their encrypted manifests out of sync. The orphans are deleted once everything is encrypted too
 - `applyChartNamespace` sets no namespace on a cluster-scoped object: it knew 8 kinds, and set one on the others (`ValidatingWebhookConfiguration`, `MutatingWebhookConfiguration`, `APIService`, `IngressClass`, `CSIDriver`, `RuntimeClass`, `ValidatingAdmissionPolicy`...), and on the cluster-scoped custom resources (`ClusterIssuer`, `GatewayClass`...). It knows the cluster-scoped kinds of the APIs of Kubernetes, the scope of the custom resources whose CRD the app renders, and `clusterScoped` (`ChartNamespaceOptions`) for a CRD installed by another project. It sets the namespace at the synth (cdk8s validates the constructs first), when every CRD of the app is there: a `toJson()` of an object before the synth has no namespace yet
 
 Upgrading: synthesize and check the diff: the namespace leaves the cluster-scoped objects of the charts. A custom resource whose CRD is not in the app: `applyChartNamespace(helm, "<namespace>", { clusterScoped: ["<Kind>"] })`.
