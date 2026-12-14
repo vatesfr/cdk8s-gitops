@@ -1,6 +1,5 @@
 import * as fs from "fs";
-import * as path from "path";
-import { parseAllDocuments } from "yaml";
+import { readYamlObjects, walkFiles } from "./files";
 
 // The Pod Security Standards (https://kubernetes.io/docs/concepts/security/pod-security-standards/)
 // enforced by the Pod Security Admission of the API server, per namespace, by its labels:
@@ -44,13 +43,11 @@ export interface PodSecurityOptions {
 // Every object of the YAML files of `dir` and its subdirectories (e.g. an environment of the
 // synthesized manifests)
 export function readManifests(dir: string): any[] {
-  return fs
-    .readdirSync(dir, { recursive: true, encoding: "utf8" })
-    .filter((f) => f.endsWith(".yaml"))
-    .sort()
-    .flatMap((f) => parseAllDocuments(fs.readFileSync(path.join(dir, f), "utf8")))
-    .map((d) => d.toJS())
-    .filter(Boolean);
+  // a test of a directory that does not exist would read no object, and pass
+  if (!fs.existsSync(dir)) {
+    throw new Error(`${dir}: no such directory`);
+  }
+  return walkFiles(dir, { ext: ".yaml" }).sort().flatMap(readYamlObjects);
 }
 
 // The pods of `objects` (Pod, and the templates of the workloads) breaking the level of their

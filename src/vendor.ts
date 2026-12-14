@@ -1,6 +1,5 @@
 import { spawn } from "child_process";
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import {
   ChartsConfig,
@@ -11,7 +10,9 @@ import {
   UrlSource
 } from "./charts-yaml";
 import { ProjectConfig } from "./config";
+import { withTempDir } from "./files";
 import { generateHelmValuesTypes } from "./helm-values-types";
+import { errorMessage } from "./util";
 
 // Downloads what charts.yaml declares into the vendor directory (committed: the synth needs
 // no network, and a bump is a reviewable diff), and generates the module of their paths
@@ -249,8 +250,7 @@ async function vendorHelm(chart: HelmChart, dest: string, force: boolean): Promi
     return;
   }
   console.log(`Vendoring Helm ${dest}`);
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-"));
-  try {
+  await withTempDir("vendor-", async (tmp) => {
     const cmd =
       new URL(chart.repo).protocol === "oci:"
         ? ["helm", "pull", `${chart.repo}/${chart.name}`]
@@ -262,9 +262,7 @@ async function vendorHelm(chart: HelmChart, dest: string, force: boolean): Promi
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.cpSync(path.join(tmp, chart.name), dest, { recursive: true });
     console.log(`Done Helm ${dest}`);
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+  });
 }
 
 async function vendorGit(repo: GitRepository, dest: string, force: boolean): Promise<void> {
@@ -274,8 +272,7 @@ async function vendorGit(repo: GitRepository, dest: string, force: boolean): Pro
     return;
   }
   console.log(`Vendoring Git ${dest}`);
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-"));
-  try {
+  await withTempDir("vendor-", async (tmp) => {
     const git = ["git", "--git-dir", path.join(tmp, ".git"), "--work-tree", tmp];
     await execCmd(
       "git",
@@ -309,9 +306,7 @@ async function vendorGit(repo: GitRepository, dest: string, force: boolean): Pro
       fs.cpSync(path.join(tmp, srcPath), path.join(dest, chartName), { recursive: true });
     }
     console.log(`Done Git ${dest}`);
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+  });
 }
 
 // A file downloaded from a URL to `dest`, the URL recorded in `dest`.source
@@ -383,9 +378,7 @@ export async function vendor(config: ProjectConfig, force = false): Promise<void
     ...(cfg.rules ?? []).map((r) => vendorUrl(r, paths.rules(r), force))
   ]);
   const failures = downloads.flatMap((d) =>
-    d.status === "rejected"
-      ? [d.reason instanceof Error ? d.reason.message.trim() : String(d.reason)]
-      : []
+    d.status === "rejected" ? [errorMessage(d.reason).trim()] : []
   );
   if (failures.length > 0) {
     // the module of the paths and the undeclared files left as they were: run it again

@@ -2,6 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { kubeMinorVersion, loadChartsYaml } from "./charts-yaml";
 import { ProjectConfig } from "./config";
+import { readJson } from "./files";
 import {
   packageVersion,
   presetReference,
@@ -88,7 +89,7 @@ export function checkVersions(config: ProjectConfig): string[] {
 
   let renovate: unknown = undefined;
   if (fs.existsSync(config.renovateFile)) {
-    renovate = JSON.parse(fs.readFileSync(config.renovateFile, "utf8"));
+    renovate = readJson(config.renovateFile);
     const preset = presetReference(renovate);
     if (preset !== undefined) {
       const installed = packageVersion();
@@ -98,7 +99,7 @@ export function checkVersions(config: ProjectConfig): string[] {
             `is ${installed}: #v${installed}`
         );
       }
-      renovate = withPreset(renovate, JSON.parse(fs.readFileSync(RENOVATE_PRESET_FILE, "utf8")));
+      renovate = withPreset(renovate, readJson(RENOVATE_PRESET_FILE));
     }
   }
 

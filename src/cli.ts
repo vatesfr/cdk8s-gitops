@@ -18,6 +18,7 @@ import {
   removeSecrets
 } from "./secrets";
 import { upgrade } from "./upgrade";
+import { errorMessage } from "./util";
 import { vendor } from "./vendor";
 
 // cdk8s-gitops <command>, run in the directory of the cdk8s project (its cdk8s.yaml)
@@ -257,7 +258,7 @@ async function main(argv: string[]): Promise<number> {
 main(process.argv.slice(2)).then(
   (code) => process.exit(code),
   (err) => {
-    console.error(err instanceof Error ? err.message : err);
+    console.error(errorMessage(err));
     process.exit(1);
   }
 );

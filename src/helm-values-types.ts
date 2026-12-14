@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import type { JSONSchema } from "json-schema-to-typescript";
-import { parse } from "yaml";
+import { readJson, readYaml } from "./files";
 
 export function toPascal(name: string): string {
   return name
@@ -62,7 +62,7 @@ function chartValuesSchema(dir: string): { schema: JSONSchema; source: string } 
   const schemaFile = path.join(dir, "values.schema.json");
   if (fs.existsSync(schemaFile)) {
     return {
-      schema: JSON.parse(fs.readFileSync(schemaFile, "utf8")) as JSONSchema,
+      schema: readJson(schemaFile) as JSONSchema,
       source: schemaFile
     };
   }
@@ -87,19 +87,16 @@ interface ChartDependency {
 export function chartDefaultValues(dir: string): Record<string, unknown> {
   const valuesFile = path.join(dir, "values.yaml");
   const values = fs.existsSync(valuesFile)
-    ? ((parse(fs.readFileSync(valuesFile, "utf8"), { merge: true }) ?? {}) as Record<
-        string,
-        unknown
-      >)
+    ? ((readYaml(valuesFile, { merge: true }) ?? {}) as Record<string, unknown>)
     : {};
   const chartFile = path.join(dir, "Chart.yaml");
   if (!fs.existsSync(chartFile)) return values;
-  const chart = parse(fs.readFileSync(chartFile, "utf8")) as { dependencies?: ChartDependency[] };
+  const chart = readYaml(chartFile) as { dependencies?: ChartDependency[] };
   for (const dependency of chart.dependencies ?? []) {
     const subchartDir = path.join(dir, "charts", dependency.name);
     const subchartFile = path.join(subchartDir, "Chart.yaml");
     if (!fs.existsSync(subchartFile)) continue;
-    if ((parse(fs.readFileSync(subchartFile, "utf8")) as { type?: string }).type === "library") {
+    if ((readYaml(subchartFile) as { type?: string }).type === "library") {
       continue;
     }
     const key = dependency.alias ?? dependency.name;

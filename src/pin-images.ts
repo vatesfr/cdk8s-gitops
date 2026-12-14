@@ -11,6 +11,7 @@ import {
 } from "./check-images";
 import { ProjectConfig } from "./config";
 import { ImageLock, imageLockText, isPinned, pinImage, readImageLock } from "./image-lock";
+import { mapInBatches } from "./util";
 import { vendorPaths } from "./vendor";
 
 // The commands of the lock of the images (image-lock.ts): `pin-images` writes it from the
@@ -60,14 +61,6 @@ export function imagesToLock(images: readonly string[], lock: ImageLock): string
   ].sort();
 }
 
-async function eightAtATime<T, R>(items: readonly T[], fn: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = [];
-  for (let i = 0; i < items.length; i += 8) {
-    results.push(...(await Promise.all(items.slice(i, i + 8).map(fn))));
-  }
-  return results;
-}
-
 export interface PinImagesOptions {
   // create the lock (the images of the project pinned from now on)
   readonly init?: boolean;
@@ -103,7 +96,7 @@ export async function pinImages(
   const old = current ?? {};
   const images = imagesToLock(projectImages(config), old);
   const toResolve = images.filter((i) => options.refresh || old[i] === undefined);
-  const results = await eightAtATime(toResolve, (i) => manifestDigest(i, fetchFn, auths));
+  const results = await mapInBatches(toResolve, 8, (i) => manifestDigest(i, fetchFn, auths));
   const errors = results.flatMap((r) => ("error" in r ? [r.error] : []));
   if (errors.length > 0) {
     return { ok: false, changed: false, lines: errors.map((e) => `ERROR: ${e}`) };
@@ -188,13 +181,13 @@ export async function checkProjectImages(
   const images = lock
     ? projectImages(config).map((i) => pinImage(i, lock))
     : distImages(config.distDir);
-  const missing = await eightAtATime(images, async (i) => {
+  const missing = await mapInBatches(images, 8, async (i) => {
     const result = await manifestDigest(i, fetchFn, auths);
     return "error" in result ? [result.error] : [];
   });
   const errors = [...(lock ? checkPinned(config, lock) : []), ...missing.flat()];
   const locked = Object.entries(lock ?? {});
-  const tags = await eightAtATime(locked, ([image]) => manifestDigest(image, fetchFn, auths));
+  const tags = await mapInBatches(locked, 8, ([image]) => manifestDigest(image, fetchFn, auths));
   const warnings = locked.flatMap(([image, digest], i) => {
     const tag = tags[i];
     if ("error" in tag) {

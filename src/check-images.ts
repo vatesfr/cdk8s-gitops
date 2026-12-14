@@ -1,8 +1,9 @@
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { parseAllDocuments } from "yaml";
+import { readJson, readYamlObjects, walkFiles } from "./files";
 import { manifestDigest, RegistryAuths } from "./registry";
+import { mapInBatches } from "./util";
 
 export {
   bearerChallenge,
@@ -50,28 +51,9 @@ export function findImages(obj: unknown, found = new Set<string>()): Set<string>
 // The objects of every manifest of distDir, CRDs excepted (their schemas have `image`
 // properties that are not images)
 function distObjects(distDir: string): any[] {
-  const objects: any[] = [];
-  const walk = (dir: string): void => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (!entry.name.endsWith("-crds")) {
-          walk(full);
-        }
-      } else if (entry.name.endsWith(".yaml")) {
-        for (const doc of parseAllDocuments(fs.readFileSync(full, "utf8"))) {
-          const obj = doc.toJS();
-          if (obj && obj.kind !== "CustomResourceDefinition") {
-            objects.push(obj);
-          }
-        }
-      }
-    }
-  };
-  if (fs.existsSync(distDir)) {
-    walk(distDir);
-  }
-  return objects;
+  return walkFiles(distDir, { ext: ".yaml", enter: (name) => !name.endsWith("-crds") })
+    .flatMap(readYamlObjects)
+    .filter((obj) => obj.kind !== "CustomResourceDefinition");
 }
 
 // Images of every manifest of distDir (CRDs excepted), sorted.
@@ -124,7 +106,7 @@ export function dockerAuths(
     return {};
   }
   const auths: Record<string, { auth?: string; username?: string; password?: string }> =
-    JSON.parse(fs.readFileSync(file, "utf8")).auths ?? {};
+    readJson(file).auths ?? {};
   const result: RegistryAuths = {};
   for (const [key, entry] of Object.entries(auths)) {
     // a host, or a URL (https://index.docker.io/v1/ for Docker Hub)
@@ -162,12 +144,6 @@ export async function checkImages(
   auths: RegistryAuths = dockerAuths()
 ): Promise<{ images: string[]; errors: string[] }> {
   const images = distImages(distDir);
-  const errors: string[] = [];
-  for (let i = 0; i < images.length; i += 8) {
-    const results = await Promise.all(
-      images.slice(i, i + 8).map((image) => checkImage(image, fetchFn, auths))
-    );
-    errors.push(...results.filter((r): r is string => r !== undefined));
-  }
-  return { images, errors };
+  const results = await mapInBatches(images, 8, (image) => checkImage(image, fetchFn, auths));
+  return { images, errors: results.filter((r): r is string => r !== undefined) };
 }

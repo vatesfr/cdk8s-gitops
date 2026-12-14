@@ -1,9 +1,10 @@
 import { spawnSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
-import { parse } from "yaml";
 import { ProjectConfig } from "./config";
+import { readYaml } from "./files";
 import { toPascal, valuesTypeName } from "./helm-values-types";
+import { errorMessage } from "./util";
 import { toKey } from "./vendor";
 
 // `cdk8s-gitops new <name> [--resource] [--chart <chart>]`: the scaffold of a new app. Its
@@ -139,9 +140,7 @@ export function modulePath(fromDir: string, file: string): string {
 
 // The directory of the imports of `cdk8s import` (importDirectory of cdk8s.yaml)
 export function importDirectory(config: ProjectConfig): string {
-  const cdk8s = fs.existsSync(config.cdk8sFile)
-    ? parse(fs.readFileSync(config.cdk8sFile, "utf8"))
-    : undefined;
+  const cdk8s = fs.existsSync(config.cdk8sFile) ? readYaml(config.cdk8sFile) : undefined;
   return path.join(path.dirname(config.cdk8sFile), cdk8s?.importDirectory ?? "imports");
 }
 
@@ -299,7 +298,7 @@ export function newAppChanges(
       }
       return changed !== undefined;
     } catch (err) {
-      throw new Error(`${file}: ${(err as Error).message}`, { cause: err });
+      throw new Error(`${file}: ${errorMessage(err)}`, { cause: err });
     }
   };
 

@@ -1,7 +1,8 @@
 import * as fs from "fs";
 import { IResolver, ResolutionContext } from "cdk8s";
 import { Construct } from "constructs";
-import { parse, stringify } from "yaml";
+import { stringify } from "yaml";
+import { readYaml } from "./files";
 
 // The images of the manifests pinned by digest: what a node pulls is the image the review of
 // its version saw, not what its tag points to when the pod starts (a tag can be pushed again:
@@ -26,7 +27,7 @@ export function readImageLock(file: string): ImageLock | undefined {
   if (!fs.existsSync(file)) {
     return undefined;
   }
-  const images: unknown = parse(fs.readFileSync(file, "utf8"))?.images ?? {};
+  const images: unknown = readYaml(file)?.images ?? {};
   if (typeof images !== "object" || images === null || Array.isArray(images)) {
     throw new Error(`${file}: "images" is not a map of image -> digest`);
   }

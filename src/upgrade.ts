@@ -1,8 +1,9 @@
-import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
+import { repositoryRoot } from "./git";
 import { MiseTask, miseTasks } from "./init";
 import { packageVersion, presetReference } from "./renovate-preset";
+import { errorMessage } from "./util";
 
 // `upgrade`: an existing project gets what `init` of the installed version writes, for what a
 // project does not change itself: the tasks of mise.toml, the tag of the Renovate preset in
@@ -149,11 +150,6 @@ export function upgradeAutomergeCheckout(content: string): string | undefined {
   return lines.join("\n");
 }
 
-// The root of the repository: where init wrote mise.toml and renovate.json
-function repositoryRoot(): string {
-  return execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
-}
-
 // Brings mise.toml, the preset of renovate.json and the automerge job of the CI workflow up to
 // date (check: only says what is not), the options of mise.toml read from the repository as
 // init wrote it: sops with a .sops.yaml, the hooks with .githooks/pre-commit. Returns the lines
@@ -205,7 +201,7 @@ export function upgrade(
         changes.push(`  ${workflow}: the automerge job checks out the base branch`);
       }
     } catch (err) {
-      problems.push(`  ${workflow}: ${(err as Error).message}`);
+      problems.push(`  ${workflow}: ${errorMessage(err)}`);
     }
   }
   const byHand = problems.length > 0 ? ["To fix by hand:", ...problems] : [];
