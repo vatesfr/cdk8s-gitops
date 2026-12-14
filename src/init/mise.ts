@@ -1,0 +1,134 @@
+import { InitOptions, PROJECT_DIR } from "./options";
+import { HOOKS_DIR } from "./repository";
+import { MISE_TOOLS, SOPS_TOOLS } from "./versions";
+
+// The mise.toml of init: the tools of the repository and its tasks, those `upgrade` brings up to
+// date.
+
+// A task of the mise.toml of init: its name and its section ([tasks.<name>] and its keys)
+export interface MiseTask {
+  readonly name: string;
+  readonly text: string;
+}
+
+// The tasks of the mise.toml of init, for these options: also those `upgrade` brings up to date
+// in an existing project
+export function miseTasks(o: Pick<InitOptions, "sops" | "hooks">): MiseTask[] {
+  // the tasks running the code of the project or its npm dependencies depend on install: after
+  // a pull changing the lock file (a bump of this package), they run with the new dependencies,
+  // not with those of node_modules
+  const task = (name: string, description: string, run: string, deps = true): MiseTask => ({
+    name,
+    text: `[tasks.${name}]\ndescription = ${JSON.stringify(description)}\n${
+      deps ? 'depends = ["install"]\n' : ""
+    }run = ${JSON.stringify(run)}\n`
+  });
+  return [
+    // skipped while node_modules is newer than the lock file: npm writes
+    // node_modules/.package-lock.json at each install
+    {
+      name: "install",
+      text: `[tasks.install]
+description = "Install the npm dependencies from the lock file, if it changed since (CI, Renovate, the other tasks)"
+run = "npm ci --no-audit --no-fund"
+sources = ["package.json", "package-lock.json"]
+outputs = ["node_modules/.package-lock.json"]
+`
+    },
+    task(
+      "dependances",
+      `Install the npm dependencies${o.hooks ? " and the git hooks (pre-commit: no secret in clear)" : ""}`,
+      `npm install${o.hooks ? ` && git config core.hooksPath ${HOOKS_DIR}` : ""}`,
+      false
+    ),
+    task(
+      "new",
+      "Scaffold a new app <name>: its chart (Helm if vendored, else plain Kubernetes resources), its namespace, its APPS entry",
+      "npx cdk8s-gitops new"
+    ),
+    task(
+      "import",
+      "Vendor charts.yaml and import the types (k8s, the CRDs of cdk8s-dist/ and of the vendored sources)",
+      "npm run vendor && npm run update-imports"
+    ),
+    task(
+      "regenerate",
+      "Regenerate everything from charts.yaml and src/: vendor, synth, import the CRDs, synth again, pin the new images (after a bump, e.g. by Renovate)",
+      "npm run vendor && npm run synth && npm run update-imports && npm run synth && npx cdk8s-gitops pin-images"
+    ),
+    task("synth", "Synthesize the manifests into ../cdk8s-dist", "npm run synth"),
+    task(
+      "pin-images",
+      "Pin the images by digest (images.lock.yaml): synth, the digests of the new images added, synth again. --init: start pinning; --refresh: resolve every tag again",
+      "npm run synth && npx cdk8s-gitops pin-images"
+    ),
+    task("lint", "Run ESLint", "npm run lint"),
+    task("format", "Format the code with Prettier", "npm run format"),
+    task("test", "Run the Jest tests", "npm test"),
+    task(
+      "ci",
+      "Run the checks of the CI (ciSteps): format, lint, test, vendor, versions, synth, kubeconform, images, secrets. --skip <step>[,<step>]",
+      "npx cdk8s-gitops ci"
+    ),
+    task(
+      "upgrade",
+      "Bring the tasks of mise.toml and the Renovate preset of renovate.json up to date with the installed @vates/cdk8s-gitops (after a bump of it), the other tasks and the tools kept. --check: fail if one is not",
+      "npx cdk8s-gitops upgrade"
+    ),
+    ...(o.sops
+      ? [
+          task(
+            "sops",
+            "Encrypt src/secrets/ into secrets/ and ../cdk8s-secrets/ (--prune deletes the encrypted files with no source)",
+            "npm run build && npx cdk8s-gitops secrets encrypt"
+          ),
+          task(
+            "secret-new",
+            "The secrets of an app [generic|docker-registry|tls] <name> to fill in, in src/secrets/: a copy of src/secrets.example/<name>.ts, else a Secret of this type written to both",
+            "npx cdk8s-gitops secrets new"
+          ),
+          task(
+            "secret-rm",
+            "Delete the secrets of an app <name>: its code in src/secrets/, secrets/ and src/secrets.example/, its Secrets in ../cdk8s-secrets/ (no key needed)",
+            "npx cdk8s-gitops secrets remove"
+          ),
+          task(
+            "unsops",
+            "Decrypt secrets/ into src/secrets/, delete what a commit removed (--force overwrites local changes)",
+            "npx cdk8s-gitops secrets decrypt"
+          )
+        ]
+      : []),
+    ...(o.hooks
+      ? [
+          task(
+            "pre-commit",
+            "The checks of the git pre-commit hook (.githooks/pre-commit), on the staged files",
+            "npx cdk8s-gitops secrets check --staged"
+          )
+        ]
+      : [])
+  ];
+}
+
+export function miseToml(o: InitOptions): string {
+  const tools = {
+    ...MISE_TOOLS,
+    // the minor of k8sApiVersion (check-versions)
+    kubectl: o.k8sVersion,
+    ...(o.sops ? SOPS_TOOLS : {})
+  };
+  return [
+    `# The tools and the tasks of the repository: \`mise <task>\` works from any directory of it.
+[tools]
+${Object.entries(tools)
+  .map(([tool, version]) => `${tool} = "${version}"`)
+  .join("\n")}
+
+# Every task runs in ${PROJECT_DIR}/ (its paths are relative to it: ../cdk8s-dist, src/, ...)
+[task_config]
+dir = "{{config_root}}/${PROJECT_DIR}"
+`,
+    ...miseTasks(o).map((t) => t.text)
+  ].join("\n");
+}

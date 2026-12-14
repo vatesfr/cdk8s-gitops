@@ -13,9 +13,12 @@ export const PACKAGE_REPOSITORY_URL = "https://github.com/vatesfr/cdk8s-gitops";
 export const RENOVATE_PRESET = "github>vatesfr/cdk8s-gitops:renovate-preset";
 export const RENOVATE_PRESET_FILE = path.join(__dirname, "..", "renovate-preset.json");
 
+// The package.json of the installed package
+export const PACKAGE_JSON_FILE = path.join(__dirname, "..", "package.json");
+
 // The version of the installed package
 export function packageVersion(): string {
-  return readJson(path.join(__dirname, "..", "package.json")).version;
+  return readJson(PACKAGE_JSON_FILE).version;
 }
 
 // The reference to the preset in `extends` of `renovate`, and its tag (without the v), if any

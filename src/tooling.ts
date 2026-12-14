@@ -40,7 +40,8 @@ export { checkVersions } from "./check-versions";
 export { CI_COMMANDS, CiResult, ciSummary, runCi } from "./ci";
 export { newApp, NewAppOptions } from "./new-app";
 export { newSecret, SECRET_TYPES, SecretType } from "./new-secret";
-export { init, InitOptions } from "./init";
+export { init } from "./init";
+export { InitOptions } from "./init/options";
 export {
   checkSecrets,
   checkStagedSecrets,

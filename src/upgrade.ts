@@ -1,8 +1,11 @@
 import * as fs from "fs";
 import * as path from "path";
 import { Document, isMap, isScalar, isSeq, Pair, parseDocument, Scalar, YAMLMap } from "yaml";
+import { PLATFORMS } from "./automerge";
 import { repositoryRoot } from "./git";
-import { MiseTask, miseTasks } from "./init";
+import { MiseTask, miseTasks } from "./init/mise";
+import { HOOKS_DIR, SOPS_FILE } from "./init/repository";
+import { ciWorkflowFile } from "./init/workflows";
 import { packageVersion, presetReference } from "./renovate-preset";
 import { errorMessage } from "./util";
 
@@ -76,7 +79,7 @@ export function upgradeRenovatePreset(content: string, version: string): string 
 }
 
 // The CI workflows init writes, one per forge
-const CI_WORKFLOWS = [".gitea/workflows/ci.yaml", ".github/workflows/ci.yaml"];
+const CI_WORKFLOWS = PLATFORMS.map(ciWorkflowFile);
 
 // The checkout of the base branch, for the automerge job
 const BASE_REF = "ref: ${{ github.base_ref }}";
@@ -189,8 +192,8 @@ export function upgrade(
   const miseFile = path.join(root, "mise.toml");
   if (fs.existsSync(miseFile)) {
     const tasks = miseTasks({
-      sops: fs.existsSync(path.join(root, ".sops.yaml")),
-      hooks: fs.existsSync(path.join(root, ".githooks/pre-commit"))
+      sops: fs.existsSync(path.join(root, SOPS_FILE)),
+      hooks: fs.existsSync(path.join(root, HOOKS_DIR, "pre-commit"))
     });
     const { content, updated, added } = upgradeMiseToml(fs.readFileSync(miseFile, "utf8"), tasks);
     if (updated.length + added.length > 0) {

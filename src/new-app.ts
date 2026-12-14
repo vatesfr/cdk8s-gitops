@@ -4,6 +4,7 @@ import * as path from "path";
 import { ProjectConfig, projectPath } from "./config";
 import { readYaml } from "./files";
 import { toPascal, valuesTypeName } from "./helm-values-types";
+import { fillTemplate } from "./templates";
 import { errorMessage, escapeRegExp } from "./util";
 import { toKey } from "./vendor-layout";
 
@@ -35,12 +36,6 @@ export interface NewAppNames {
 export function newAppNames(name: string): NewAppNames {
   const className = toPascal(name);
   return { name, className, namespaceKey: className[0].toLowerCase() + className.slice(1) };
-}
-
-export function fillTemplate(template: string, names: NewAppNames): string {
-  return template.replace(/\{\{(\w+)\}\}/g, (m, key: string) =>
-    key in names ? names[key as keyof NewAppNames] : m
-  );
 }
 
 // The index of the last character of the string or the comment starting at `i` of the

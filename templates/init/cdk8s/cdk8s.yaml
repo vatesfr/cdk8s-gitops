@@ -1,0 +1,6 @@
+language: typescript
+app: node lib/main.js
+output: {{distDir}}
+importDirectory: src/imports
+imports:
+  - k8s@{{k8sApiVersion}}

@@ -1,6 +1,8 @@
 import * as fs from "fs";
 import * as path from "path";
-import { initFiles, InitOptions, miseTasks } from "../src/init";
+import { initFiles } from "../src/init";
+import { miseTasks } from "../src/init/mise";
+import { InitOptions } from "../src/init/options";
 import {
   upgrade,
   upgradeAutomergeCheckout,

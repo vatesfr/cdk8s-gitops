@@ -6,12 +6,12 @@ import {
   addImport,
   addObjectEntry,
   closingBracket,
-  fillTemplate,
   hasObjectKey,
   newApp,
   newAppChanges,
   newAppNames
 } from "../src/new-app";
+import { fillTemplate } from "../src/templates";
 import { tmpDir, writeFiles } from "./helpers";
 
 test("newAppNames, fillTemplate", () => {

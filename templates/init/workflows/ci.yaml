@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+
+{{permissions}}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # the tools at the versions pinned in mise.toml
+      - uses: jdx/mise-action@v5
+
+      - run: mise run install
+      # every step of ciSteps, each in a group of the log, all run even after a failure
+      - run: mise run ci
+{{automerge}}

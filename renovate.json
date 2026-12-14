@@ -15,9 +15,9 @@
   },
   "customManagers": [
     {
-      "description": "Versions in code (the files of a new project in src/init.ts, the image of the exporter): a string after a `// renovate: datasource=... depName=... [versioning=...] [extractVersion=...]` comment at the start of its line, not the example of the versions file of a project",
+      "description": "Versions in code (the files of a new project in src/init/versions.ts, the image of the exporter): a string after a `// renovate: datasource=... depName=... [versioning=...] [extractVersion=...]` comment at the start of its line",
       "customType": "regex",
-      "managerFilePatterns": ["src/init.ts", "src/pinned-images-exporter.ts"],
+      "managerFilePatterns": ["src/init/versions.ts", "src/pinned-images-exporter.ts"],
       "matchStrings": [
         "\\n *// renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)( versioning=(?<versioning>\\S+))?( extractVersion=(?<extractVersion>\\S+))?\\n[^\\n\"]*\"(?:\\^|[^\"]*:)?(?<currentValue>[^\"]+)\""
       ]
@@ -30,9 +30,9 @@
       "datasourceTemplate": "npm"
     },
     {
-      "description": "The actions of the workflows a new project gets (src/init.ts), at their major version (vN)",
+      "description": "The actions of the workflows a new project gets (templates/init/workflows/), at their major version (vN)",
       "customType": "regex",
-      "managerFilePatterns": ["src/init.ts"],
+      "managerFilePatterns": ["templates/init/workflows/*.yaml"],
       "matchStrings": ["uses: (?<depName>[\\w.-]+/[\\w.-]+)@(?<currentValue>v\\d+)\\n"],
       "datasourceTemplate": "github-tags",
       "versioningTemplate": "regex:^v(?<major>\\d+)$"
@@ -40,8 +40,12 @@
   ],
   "packageRules": [
     {
-      "description": "What a new project gets (src/init.ts) or a cluster runs (the exporter): shipped to the users, a fix with its line in the CHANGELOG",
-      "matchFileNames": ["src/init.ts", "src/pinned-images-exporter.ts"],
+      "description": "What a new project gets (src/init/versions.ts, templates/init/) or a cluster runs (the exporter): shipped to the users, a fix with its line in the CHANGELOG",
+      "matchFileNames": [
+        "src/init/versions.ts",
+        "templates/init/**",
+        "src/pinned-images-exporter.ts"
+      ],
       "semanticCommitType": "fix",
       "semanticCommitScope": "init"
     },
