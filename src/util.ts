@@ -5,6 +5,11 @@ export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+// `text` matched as is in a RegExp: its special characters escaped
+export function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 // `fn` of each item, `size` at a time (the requests to a registry: a few registries, a few
 // dozen images), in the order of `items`
 export async function mapInBatches<T, R>(

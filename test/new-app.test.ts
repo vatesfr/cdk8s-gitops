@@ -6,6 +6,7 @@ import {
   addObjectEntry,
   closingBracket,
   fillTemplate,
+  hasObjectKey,
   newApp,
   newAppChanges,
   newAppNames
@@ -94,6 +95,27 @@ export const NAMESPACES = {
   test("no such object", () => {
     expect(() => addObjectEntry(source, "OTHER", "a", "a")).toThrow("no object OTHER");
   });
+});
+
+test("hasObjectKey: the keys of the object, not of the objects of its values", () => {
+  const source = `const NAMESPACES = {
+  // grafana: "commented"
+  monitoring: { grafana: "monitoring", list: [{ loki: "x" }] },
+  "quoted-key": "q", 'single': "s",
+  call: f({ inCall: 1 }),
+  text: "a, b: c"
+};`;
+  for (const key of ["monitoring", "quoted-key", "single", "call", "text"]) {
+    expect(hasObjectKey(source, "NAMESPACES", key)).toBe(true);
+  }
+  for (const key of ["grafana", "loki", "inCall", "b"]) {
+    expect(hasObjectKey(source, "NAMESPACES", key)).toBe(false);
+  }
+  expect(addObjectEntry(source, "NAMESPACES", "grafana", "grafana")).toContain(
+    'NAMESPACES = {\n  grafana: "grafana",'
+  );
+  // a name is not a RegExp
+  expect(() => hasObjectKey(source, "NAME.PACES", "a")).toThrow("no object NAME.PACES");
 });
 
 test("addArrayEntry: first, not twice, the array found by its name", () => {

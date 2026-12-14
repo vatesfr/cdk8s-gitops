@@ -48,6 +48,17 @@ describe("secrets new", () => {
     expect(source).toContain('metadata: { name: "canary", namespace: "default" }');
   });
 
+  test("a namespaces file without NAMESPACES fails, rather than the namespace default", () => {
+    write("src/config.ts", "export const NAMESPACE = {};\n");
+    expect(() => newSecretChanges(config, "cert-manager")).toThrow(
+      "src/config.ts: no object NAMESPACES"
+    );
+    fs.rmSync("src/config.ts");
+    expect(
+      newSecretChanges(config, "cert-manager").files.get("src/secrets/cert-manager.ts")
+    ).toContain('namespace: "default"');
+  });
+
   // the types of kubectl create secret
   test("docker-registry: a RegistryPullSecret, without the k8s imports", () => {
     const source = newSecretChanges(config, "cert-manager", "docker-registry").files.get(

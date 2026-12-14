@@ -1,7 +1,8 @@
 import * as fs from "fs";
 import * as path from "path";
 import { ProjectConfig } from "./config";
-import { addObjectEntry, importDirectory, modulePath, newAppNames, writeChanges } from "./new-app";
+import { hasObjectKey, importDirectory, modulePath, newAppNames, writeChanges } from "./new-app";
+import { errorMessage } from "./util";
 
 // `cdk8s-gitops secrets new [<type>] <name>`: the file of the secrets of an app in secretsDir,
 // to fill in, then encrypt. Its example (<secretsDir>.example/<name>.ts, fake values, committed)
@@ -74,14 +75,19 @@ ${t.namespace ? "" : "\n    // default: the namespace of the app instead"}
 `;
 }
 
-// The key of the app `name` in the NAMESPACES object of namespacesFile, if it has one
+// The key of the app `name` in the NAMESPACES object of namespacesFile, if it has one (none
+// without the file). A file that cannot be read, or without NAMESPACES, fails: else the Secret
+// would be in the namespace "default", silently
 function namespaceKey(config: ProjectConfig, name: string): string | undefined {
-  const key = newAppNames(name).namespaceKey;
-  try {
-    const source = fs.readFileSync(config.namespacesFile, "utf8");
-    return addObjectEntry(source, "NAMESPACES", key, name) === undefined ? key : undefined;
-  } catch {
+  if (!fs.existsSync(config.namespacesFile)) {
     return undefined;
+  }
+  const key = newAppNames(name).namespaceKey;
+  const source = fs.readFileSync(config.namespacesFile, "utf8");
+  try {
+    return hasObjectKey(source, "NAMESPACES", key) ? key : undefined;
+  } catch (err) {
+    throw new Error(`${config.namespacesFile}: ${errorMessage(err)}`, { cause: err });
   }
 }
 

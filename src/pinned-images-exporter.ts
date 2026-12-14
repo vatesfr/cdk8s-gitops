@@ -53,6 +53,10 @@ function programFile(name: string): string {
 export class PinnedImagesExporter extends Construct {
   constructor(scope: Construct, id: string, props: PinnedImagesExporterProps) {
     super(scope, id);
+    const interval = props.intervalSeconds ?? 21600;
+    if (!Number.isInteger(interval) || interval < 1) {
+      throw new Error(`PinnedImagesExporter: intervalSeconds ${interval}, a number of seconds`);
+    }
     const name = props.name ?? "pinned-images-exporter";
     const namespace = props.namespace;
     const labels = { "app.kubernetes.io/name": name };
@@ -116,7 +120,7 @@ export class PinnedImagesExporter extends Construct {
                 image: props.image ?? PINNED_IMAGES_EXPORTER_IMAGE,
                 command: ["node", `/app/${PROGRAM}.js`],
                 env: [
-                  { name: "INTERVAL_SECONDS", value: String(props.intervalSeconds ?? 21600) },
+                  { name: "INTERVAL_SECONDS", value: String(interval) },
                   { name: "EXCLUDE", value: (props.exclude ?? []).join(",") },
                   { name: "PORT", value: String(PORT) },
                   // the CA of the API server, for fetch

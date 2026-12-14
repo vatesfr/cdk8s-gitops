@@ -4,6 +4,7 @@ import { Chart, Testing } from "cdk8s";
 import {
   checkPinnedImage,
   checkPinnedImages,
+  envNumber,
   metricsText,
   pinnedImages
 } from "../src/pinned-images-exporter-main";
@@ -137,6 +138,19 @@ test("manifestDigest: the network error behind fetch failed", async () => {
   });
 });
 
+// NaN or 0 as the interval: setInterval runs the check every millisecond
+test("envNumber: the default when not set, fails when not a number or too small", () => {
+  expect(envNumber("INTERVAL_SECONDS", 21600, 1, {})).toBe(21600);
+  expect(envNumber("INTERVAL_SECONDS", 21600, 1, { INTERVAL_SECONDS: " " })).toBe(21600);
+  expect(envNumber("INTERVAL_SECONDS", 21600, 1, { INTERVAL_SECONDS: "60" })).toBe(60);
+  expect(envNumber("START_DELAY_SECONDS", 10, 0, { START_DELAY_SECONDS: "0" })).toBe(0);
+  for (const value of ["6h", "0", "-1", "Infinity"]) {
+    expect(() => envNumber("INTERVAL_SECONDS", 21600, 1, { INTERVAL_SECONDS: value })).toThrow(
+      `INTERVAL_SECONDS=${value}: a number, at least 1`
+    );
+  }
+});
+
 describe("metricsText", () => {
   test("a series per image, with its status; the time of the last check", () => {
     const text = metricsText(
@@ -183,6 +197,19 @@ describe("PinnedImagesExporter", () => {
     expect(container.image).toBe(PINNED_IMAGES_EXPORTER_IMAGE);
     expect(container.env).toContainEqual({ name: "EXCLUDE", value: "git.example.com/" });
     expect(container.securityContext.readOnlyRootFilesystem).toBe(true);
+  });
+
+  test("intervalSeconds: a number of seconds", () => {
+    const env = (o: any[]) => o[4].spec.template.spec.containers[0].env;
+    expect(env(synth({ intervalSeconds: 3600 }))).toContainEqual({
+      name: "INTERVAL_SECONDS",
+      value: "3600"
+    });
+    for (const intervalSeconds of [0, -1, 1.5, NaN]) {
+      expect(() => synth({ intervalSeconds })).toThrow(
+        `PinnedImagesExporter: intervalSeconds ${intervalSeconds}, a number of seconds`
+      );
+    }
   });
 
   test("no VMServiceScrape if not wanted", () => {

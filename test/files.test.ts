@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { readJson, readYaml, readYamlObjects, walkFiles, withTempDir } from "../src/files";
-import { errorMessage, mapInBatches } from "../src/util";
+import { errorMessage, escapeRegExp, mapInBatches } from "../src/util";
 
 describe("withTempDir", () => {
   test("deleted once fn returns, its result returned", () => {
@@ -123,6 +123,12 @@ describe("util", () => {
     expect(errorMessage(new Error("boom"))).toBe("boom");
     expect(errorMessage("text")).toBe("text");
     expect(errorMessage(undefined)).toBe("undefined");
+  });
+
+  test("escapeRegExp: the text matched as is", () => {
+    const text = "a.b*c+d?e^f$g{h}i(j)k|l[m]n\\o";
+    expect(new RegExp(`^${escapeRegExp(text)}$`).test(text)).toBe(true);
+    expect(new RegExp(escapeRegExp("a.b")).test("axb")).toBe(false);
   });
 
   test("mapInBatches: in order, at most `size` at a time", async () => {
