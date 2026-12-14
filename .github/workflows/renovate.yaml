@@ -1,0 +1,45 @@
+name: Renovate
+
+# Self-hosted Renovate of this repository (renovate.json), with the token of a bot account:
+# its PRs run the CI, which those opened with the job token would not.
+# Actions secret RENOVATE_TOKEN: a fine-grained personal access token of the bot, on this
+# repository, with read and write on contents, pull requests, issues (the dependency
+# dashboard), workflows (the digests of the actions) and commit statuses
+# (renovate/stability-days: without it, Renovate aborts with "Repository has changed during
+# renovation"), read on Dependabot alerts.
+# Actions variable RENOVATE_GIT_AUTHOR: the author of its commits, "Name <email>" of the bot.
+on:
+  schedule:
+    - cron: "0 5 * * 1" # Monday morning (renovate.json: "before 9am on monday", UTC)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: renovate
+
+jobs:
+  renovate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # the node of mise.toml (Renovate updates package-lock.json with its npm)
+      - uses: jdx/mise-action@v5
+
+      - name: Renovate
+        run: npx --yes renovate@44.148.3
+        env:
+          RENOVATE_PLATFORM: github
+          RENOVATE_ENDPOINT: ${{ github.api_url }}
+          RENOVATE_REPOSITORIES: ${{ github.repository }}
+          RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+          RENOVATE_GIT_AUTHOR: ${{ vars.RENOVATE_GIT_AUTHOR }}
+          RENOVATE_ONBOARDING: "false"
+          RENOVATE_REQUIRE_CONFIG: "required"
+          # renovate.json runs no command
+          RENOVATE_ALLOWED_COMMANDS: "[]"
+          LOG_LEVEL: info

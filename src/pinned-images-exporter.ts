@@ -15,6 +15,8 @@ import { Construct } from "constructs";
 
 // The image it runs on: Node, an exact version (a tag that moves would be reported by the
 // exporter itself). A project can give its own (`image`, a version of its versions file).
+// the alpine version as the last parts: a new Node comes with the alpine of the day
+// renovate: datasource=docker depName=node versioning=regex:^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)-alpine(?<build>\d+)\.(?<revision>\d+)$
 export const PINNED_IMAGES_EXPORTER_IMAGE = "node:24.23.0-alpine3.23";
 
 const PROGRAM = "pinned-images-exporter-main";

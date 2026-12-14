@@ -1,0 +1,78 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Renovate of this repository (.github/workflows/renovate.yaml), not of the projects: their preset is renovate-preset.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "schedule": ["before 9am on monday"],
+  "semanticCommits": "enabled",
+  "minimumReleaseAge": "3 days",
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "osvVulnerabilityAlerts": true,
+  "rebaseWhen": "behind-base-branch",
+  "ignorePaths": ["**/node_modules/**", "test/fixtures/**"],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 9am on the first day of the month"]
+  },
+  "customManagers": [
+    {
+      "description": "Versions in code (the files of a new project in src/init.ts, the image of the exporter): a string after a `// renovate: datasource=... depName=... [versioning=...] [extractVersion=...]` comment at the start of its line, not the example of the versions file of a project",
+      "customType": "regex",
+      "managerFilePatterns": ["src/init.ts", "src/pinned-images-exporter.ts"],
+      "matchStrings": [
+        "\\n *// renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)( versioning=(?<versioning>\\S+))?( extractVersion=(?<extractVersion>\\S+))?\\n[^\\n\"]*\"(?:\\^|[^\"]*:)?(?<currentValue>[^\"]+)\""
+      ]
+    },
+    {
+      "description": "The version of Renovate of its workflow",
+      "customType": "regex",
+      "managerFilePatterns": [".github/workflows/renovate.yaml"],
+      "matchStrings": ["npx --yes (?<depName>renovate)@(?<currentValue>\\S+)"],
+      "datasourceTemplate": "npm"
+    },
+    {
+      "description": "The actions of the workflows a new project gets (src/init.ts), at their major version (vN)",
+      "customType": "regex",
+      "managerFilePatterns": ["src/init.ts"],
+      "matchStrings": ["uses: (?<depName>[\\w.-]+/[\\w.-]+)@(?<currentValue>v\\d+)\\n"],
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)$"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "What a new project gets (src/init.ts) or a cluster runs (the exporter): shipped to the users, a fix with its line in the CHANGELOG",
+      "matchFileNames": ["src/init.ts", "src/pinned-images-exporter.ts"],
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "init"
+    },
+    {
+      "matchFileNames": ["src/pinned-images-exporter.ts"],
+      "semanticCommitScope": "images"
+    },
+    {
+      "description": "The types of the Node of mise.toml (24), the Node of the exporter",
+      "matchPackageNames": ["@types/node", "node"],
+      "matchDatasources": ["npm", "docker"],
+      "allowedVersions": "<25"
+    },
+    {
+      "description": "The major version of Node (mise.toml): a choice (an LTS), not a bump",
+      "matchManagers": ["mise"],
+      "matchPackageNames": ["node"],
+      "enabled": false
+    },
+    {
+      "description": "Renovate: of this workflow and of the workflows of a new project, together",
+      "matchPackageNames": ["renovate"],
+      "groupName": "renovate"
+    },
+    {
+      "matchPackageNames": ["eslint", "@eslint/**", "typescript-eslint"],
+      "groupName": "eslint"
+    },
+    {
+      "matchPackageNames": ["jest", "ts-jest", "@types/jest"],
+      "groupName": "jest"
+    }
+  ]
+}
