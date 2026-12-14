@@ -69,8 +69,23 @@ export function readJson(file: string): any {
   }
 }
 
-// The objects of a YAML file of several documents (the empty ones skipped)
-export function readYamlObjects(file: string): any[] {
+// A Kubernetes object, as the manifests have it (a parsed YAML document, the toJson() of an
+// ApiObject): what every object has typed, the rest unknown, to narrow before reading it
+export interface KubeObject {
+  readonly apiVersion: string;
+  readonly kind: string;
+  readonly metadata?: {
+    readonly name?: string;
+    readonly namespace?: string;
+    readonly labels?: Readonly<Record<string, string>>;
+    readonly annotations?: Readonly<Record<string, string>>;
+    readonly [key: string]: unknown;
+  };
+  readonly [key: string]: unknown;
+}
+
+// The objects of a YAML file of manifests, of several documents (the empty ones skipped)
+export function readYamlObjects(file: string): KubeObject[] {
   return parseAllDocuments(fs.readFileSync(file, "utf8"))
     .map((doc) => doc.toJS())
     .filter(Boolean);

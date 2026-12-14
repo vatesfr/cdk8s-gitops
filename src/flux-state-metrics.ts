@@ -1,3 +1,5 @@
+import { KubeObject } from "./files";
+
 // The state of the Flux resources as metrics, for the alerts of a deployment that fails: the
 // controllers of Flux have no metric of the Ready condition anymore, Flux documents
 // kube-state-metrics instead (its Custom Resource State metrics,
@@ -59,10 +61,40 @@ export const FLUX_RESOURCES = {
 
 export const FLUX_STATE_METRIC = "gotk_resource_info";
 
+// The values of fluxStateMetricsValues. Type aliases, not interfaces: they can be given to the
+// generated types of the values of a chart, whose objects take any key (an index signature)
+export type FluxStateMetricsValues = {
+  rbac: { extraRules: { apiGroups: string[]; resources: string[]; verbs: string[] }[] };
+  customResourceState: {
+    enabled: boolean;
+    config: {
+      kind: string;
+      spec: {
+        // a kind of Flux each
+        resources: {
+          groupVersionKind: { group: string; version: string; kind: string };
+          metricNamePrefix: string;
+          metrics: {
+            name: string;
+            help: string;
+            each: { type: string; info: { labelsFromPath: { name: string[] } } };
+            labelsFromPath: {
+              namespace: string[];
+              ready: string[];
+              reason: string[];
+              suspended: string[];
+            };
+          }[];
+        }[];
+      };
+    };
+  };
+};
+
 // The values of the kube-state-metrics chart (e.g. the kube-state-metrics key of
 // victoria-metrics-k8s-stack or kube-prometheus-stack) adding FLUX_STATE_METRIC for
 // `resources`: the kinds the project deploys. Its RBAC lists and watches them.
-export function fluxStateMetricsValues(resources: readonly FluxResource[]) {
+export function fluxStateMetricsValues(resources: readonly FluxResource[]): FluxStateMetricsValues {
   if (resources.length === 0) {
     throw new Error("fluxStateMetricsValues: no Flux resource");
   }
@@ -111,20 +143,21 @@ export function fluxStateMetricsValues(resources: readonly FluxResource[]) {
 // CustomResourceDefinitions of its Flux, e.g. cdk8s-dist/prod/fluxcd-crds/): a kind without
 // its CRD, another plural, or another storage version (a Flux upgrade moving to a new
 // version: kube-state-metrics would silently lose the metrics). Empty if none.
-export function fluxResourceProblems(resources: readonly FluxResource[], crds: any[]): string[] {
+export function fluxResourceProblems(
+  resources: readonly FluxResource[],
+  crds: readonly KubeObject[]
+): string[] {
+  const definitions = crds.filter((c) => c?.kind === "CustomResourceDefinition") as Crd[];
   return resources.flatMap((r) => {
-    const crd = crds.find(
-      (c) =>
-        c?.kind === "CustomResourceDefinition" &&
-        c.spec?.group === r.group &&
-        c.spec?.names?.kind === r.kind
+    const crd = definitions.find(
+      (c) => c.spec?.group === r.group && c.spec?.names?.kind === r.kind
     );
     if (!crd) return [`${r.kind}: no CRD of group ${r.group}`];
     const problems: string[] = [];
-    if (crd.spec.names.plural !== r.plural) {
-      problems.push(`${r.kind}: plural ${r.plural}, the CRD has ${crd.spec.names.plural}`);
+    if (crd.spec?.names?.plural !== r.plural) {
+      problems.push(`${r.kind}: plural ${r.plural}, the CRD has ${crd.spec?.names?.plural}`);
     }
-    const storage = (crd.spec.versions ?? []).find((v: { storage?: boolean }) => v.storage)?.name;
+    const storage = (crd.spec?.versions ?? []).find((v) => v.storage)?.name;
     if (storage !== r.version) {
       problems.push(
         `${r.kind}: version ${r.version}, the storage version of the CRD is ${storage}`
@@ -132,4 +165,13 @@ export function fluxResourceProblems(resources: readonly FluxResource[], crds: a
     }
     return problems;
   });
+}
+
+// What fluxResourceProblems reads of a CustomResourceDefinition
+interface Crd extends KubeObject {
+  readonly spec?: {
+    readonly group?: string;
+    readonly names?: { readonly kind?: string; readonly plural?: string };
+    readonly versions?: readonly { readonly name?: string; readonly storage?: boolean }[];
+  };
 }

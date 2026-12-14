@@ -15,25 +15,30 @@ const RENDER = [
   ...CILIUM_PREFLIGHT_OBJECTS.map((o) => {
     const [kind, name] = o.split("/");
     return {
+      apiVersion: "v1",
       kind,
       metadata: { name, namespace: "kube-system" },
       spec: { template: { spec: { containers: [{ image: IMAGE }] } } }
     };
   }),
-  { kind: "GatewayClass", metadata: { name: "cilium" } }
+  { apiVersion: "gateway.networking.k8s.io/v1", kind: "GatewayClass", metadata: { name: "cilium" } }
 ];
 
 describe("preflightObjects", () => {
   test("keeps only the pre-flight objects, never those of the running Cilium", () => {
     const kept = preflightObjects(RENDER);
-    expect(kept.map((o) => `${o.kind}/${o.metadata.name}`).sort()).toEqual(
+    expect(kept.map((o) => `${o.kind}/${o.metadata?.name}`).sort()).toEqual(
       CILIUM_PREFLIGHT_OBJECTS
     );
   });
 
   // a new chart version may rename or add objects
   test("refuses a render with other pre-flight objects", () => {
-    const extra = { kind: "ConfigMap", metadata: { name: "cilium-pre-flight-new" } };
+    const extra = {
+      apiVersion: "v1",
+      kind: "ConfigMap",
+      metadata: { name: "cilium-pre-flight-new" }
+    };
     expect(() => preflightObjects([...RENDER, extra])).toThrow(/unexpected pre-flight objects/);
     expect(() => preflightObjects(RENDER.slice(1))).toThrow(/unexpected pre-flight objects/);
   });

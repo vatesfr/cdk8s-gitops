@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { readJson, readYamlObjects, walkFiles } from "./files";
+import { KubeObject, readJson, readYamlObjects, walkFiles } from "./files";
 import { manifestDigest, RegistryAuths } from "./registry";
 import { mapInBatches } from "./util";
 
@@ -50,7 +50,7 @@ export function findImages(obj: unknown, found = new Set<string>()): Set<string>
 
 // The objects of every manifest of distDir, CRDs excepted (their schemas have `image`
 // properties that are not images)
-function distObjects(distDir: string): any[] {
+function distObjects(distDir: string): KubeObject[] {
   return walkFiles(distDir, { ext: ".yaml", enter: (name) => !name.endsWith("-crds") })
     .flatMap(readYamlObjects)
     .filter((obj) => obj.kind !== "CustomResourceDefinition");
@@ -88,8 +88,8 @@ export function tagOnlyImages(distDir: string): string[] {
     }
   };
   for (const obj of distObjects(distDir)) {
-    const meta = obj.metadata ?? {};
-    visit([obj.kind, meta.namespace, meta.name].filter((p) => p).join("/"), obj);
+    const { namespace, name } = obj.metadata ?? {};
+    visit([obj.kind, namespace, name].filter((p) => p).join("/"), obj);
   }
   return [...found].sort();
 }

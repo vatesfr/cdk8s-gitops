@@ -174,16 +174,23 @@ describe("podSecurityProblems", () => {
 
   test("the pods of a CronJob, a Pod; not the other objects", () => {
     const cronJob = {
+      apiVersion: "batch/v1",
       kind: "CronJob",
       metadata: { name: "backup", namespace: "app" },
       spec: { jobTemplate: { spec: { template: { spec: { hostIPC: true, containers: [] } } } } }
     };
     const pod = {
+      apiVersion: "v1",
       kind: "Pod",
       metadata: { name: "debug", namespace: "app" },
       spec: { hostNetwork: true, containers: [] }
     };
-    const service = { kind: "Service", metadata: { name: "web", namespace: "app" }, spec: {} };
+    const service = {
+      apiVersion: "v1",
+      kind: "Service",
+      metadata: { name: "web", namespace: "app" },
+      spec: {}
+    };
     expect(podSecurityProblems([cronJob, pod, service], options)).toEqual([
       "app/CronJob/backup (baseline): hostIPC: true",
       "app/Pod/debug (baseline): hostNetwork: true"

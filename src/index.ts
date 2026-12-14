@@ -62,10 +62,12 @@ export {
   FLUX_STATE_METRIC,
   FluxResource,
   fluxResourceProblems,
-  fluxStateMetricsValues
+  fluxStateMetricsValues,
+  FluxStateMetricsValues
 } from "./flux-state-metrics";
 
 // Tests and operations
+export { KubeObject } from "./files";
 export {
   PodSecurityLevel,
   PodSecurityMode,

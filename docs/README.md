@@ -41,7 +41,7 @@ helpers of its tests), and `@vates/cdk8s-gitops/tooling`, the commands as functi
 | `conditionHealthCheck`, `HealthCheckExpr` | when Flux finds a custom resource ready ([Flux](flux.md#health-checks)) |
 | `disablePrune`, `ObjectKind`, `PRUNE_ANNOTATION` | objects Flux never deletes |
 | `forceJobs`, `FLUX_FORCE_ANNOTATION` | Jobs recreated when they change |
-| `fluxStateMetricsValues`, `FLUX_RESOURCES`, `fluxResourceProblems` | the Ready condition of Flux as a metric |
+| `fluxStateMetricsValues`, `FluxStateMetricsValues`, `FLUX_RESOURCES`, `fluxResourceProblems` | the Ready condition of Flux as a metric |
 
 ### Tests and operations
 
@@ -50,6 +50,7 @@ helpers of its tests), and `@vates/cdk8s-gitops/tooling`, the commands as functi
 | `Namespaces`, `PodSecurity`, `DEFAULT_POD_SECURITY` | the namespaces of the apps, with their Pod Security level and their clusters ([Pod Security](pod-security.md#the-namespaces-of-the-apps)) |
 | `CapiComponents`, `CAPI_VERSION_LABEL`, `CAPI_COMPRESSED_ANNOTATION`, `CAPI_COMPRESS_ABOVE` | a Cluster API provider installed by cluster-api-operator from the vendored files ([Cluster API providers](project.md#cluster-api-providers-from-git)) |
 | `podSecurityLabels`, `podSecurityProblems`, `readManifests` | the Pod Security levels of the namespaces ([Pod Security](pod-security.md)) |
+| `KubeObject` | a Kubernetes object of the manifests (`apiVersion`, `kind`, `metadata`, the rest `unknown`), what `podSecurityProblems`, `fluxResourceProblems` and the Cilium pre-flight check take |
 | `ciliumPreflightMain`, `CILIUM_PREFLIGHT_VALUES` | the pre-flight check of a Cilium upgrade ([Cilium upgrades](cilium.md)) |
 
 ### Tooling

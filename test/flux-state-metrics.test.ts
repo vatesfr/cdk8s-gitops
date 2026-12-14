@@ -78,7 +78,7 @@ describe("fluxResourceProblems", () => {
     const crds = [
       crd(HelmRelease, "v3"),
       crd({ ...GitRepository, plural: "gitrepos" }, "v1"),
-      { kind: "ConfigMap" }
+      { apiVersion: "v1", kind: "ConfigMap" }
     ];
     expect(fluxResourceProblems([Kustomization, HelmRelease, GitRepository], crds)).toEqual([
       "Kustomization: no CRD of group kustomize.toolkit.fluxcd.io",
