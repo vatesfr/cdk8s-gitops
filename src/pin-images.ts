@@ -13,7 +13,7 @@ import {
 import { ProjectConfig, projectPath } from "./config";
 import { ImageLock, imageLockText, isPinned, pinImage, readImageLock } from "./image-lock";
 import { mapInBatches } from "./util";
-import { vendorPaths } from "./vendor";
+import { urlSourcePath } from "./vendor-layout";
 
 // The commands of the lock of the images (image-lock.ts): `pin-images` writes it from the
 // registries, `check-images` checks the project against it.
@@ -37,9 +37,8 @@ export function projectImages(config: ProjectConfig): string[] {
   const at = (file: string) => projectPath(config, file);
   const images = new Set(distImages(at(config.distDir)));
   if (fs.existsSync(at(config.chartsFile))) {
-    const paths = vendorPaths(at(config.vendorDir));
     for (const c of loadChartsYaml(at(config.chartsFile)).capiComponents ?? []) {
-      const file = paths.capiComponent(c);
+      const file = urlSourcePath(at(config.vendorDir), "capiComponents", c);
       if (fs.existsSync(file)) {
         yamlTextImages(fs.readFileSync(file, "utf8")).forEach((i) => images.add(i));
       }

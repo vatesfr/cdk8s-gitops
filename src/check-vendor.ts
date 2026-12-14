@@ -6,11 +6,12 @@ import { readYaml } from "./files";
 import { staleImportFiles } from "./imports";
 import {
   gitRepositoryEntries,
+  readRecordedUrl,
   undeclaredVendorPaths,
-  urlSourceKinds,
+  urlFiles,
   vendoredSources,
   vendorPaths
-} from "./vendor";
+} from "./vendor-layout";
 
 // The constants of a vendorConfigFile (`export const NAME = "path";`, wrapped or not by the
 // formatter of the project), by name
@@ -68,20 +69,14 @@ export function checkVendor(config: ProjectConfig): string[] {
   }
 
   // the files vendored from a URL: the URL recorded next to each is the one declared now
-  for (const [kind, sources, file] of urlSourceKinds(cfg, config.vendorDir)) {
-    for (const source of sources ?? []) {
-      const dest = file(source);
-      const recorded = fs.existsSync(at(`${dest}.source`))
-        ? fs.readFileSync(at(`${dest}.source`), "utf8").trim()
-        : undefined;
-      if (!fs.existsSync(at(dest)) || recorded !== source.url) {
-        errors.push(`${kind} ${source.name}: ${source.url} not vendored (${dest})`);
-      } else if (dest.endsWith(".json")) {
-        try {
-          JSON.parse(fs.readFileSync(at(dest), "utf8"));
-        } catch {
-          errors.push(`${kind} ${source.name}: ${dest} is not JSON`);
-        }
+  for (const { kind, name, url, path: file } of urlFiles(cfg, config.vendorDir)) {
+    if (!fs.existsSync(at(file)) || readRecordedUrl(at(file)) !== url) {
+      errors.push(`${kind} ${name}: ${url} not vendored (${file})`);
+    } else if (file.endsWith(".json")) {
+      try {
+        JSON.parse(fs.readFileSync(at(file), "utf8"));
+      } catch {
+        errors.push(`${kind} ${name}: ${file} is not JSON`);
       }
     }
   }

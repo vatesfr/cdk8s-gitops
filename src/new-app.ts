@@ -5,7 +5,7 @@ import { ProjectConfig, projectPath } from "./config";
 import { readYaml } from "./files";
 import { toPascal, valuesTypeName } from "./helm-values-types";
 import { errorMessage, escapeRegExp } from "./util";
-import { toKey } from "./vendor";
+import { toKey } from "./vendor-layout";
 
 // `cdk8s-gitops new <name> [--resource] [--chart <chart>]`: the scaffold of a new app. Its
 // chart in chartsDir (a vendored Helm chart, else plain Kubernetes resources), its namespace
