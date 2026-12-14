@@ -43,7 +43,8 @@ which the hosted Renovate app cannot run. `init` writes a workflow for GitHub or
   the CI would fail (`check-vendor`, `check-synth`).
 - **A bump of this package brings the tasks of `mise.toml` up to date** in its pull request
   (`mise run upgrade`, [upgrade](commands.md#upgrade)): the tasks `init` writes, as the new
-  version writes them; the other tasks and the tools stay as they are.
+  version writes them; the other tasks and the tools stay as they are. Also the preset of
+  `renovate.json`, and the checkout of the automerge job of the CI workflow.
 - **A pull request behind its base branch is rebased** (`rebaseWhen: behind-base-branch`) and
   its output regenerated. The CI checks what the merge will give: another pull request may have
   changed the same output.

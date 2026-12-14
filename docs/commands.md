@@ -11,7 +11,7 @@ The commands run in the directory of the cdk8s project (`cdk8s/`), as `npx cdk8s
 | `update-imports` | Writes the imports of `cdk8s.yaml`: the Kubernetes API at `k8sApiVersion`, the CRDs the project synthesizes, the vendored CRDs. Then run `cdk8s import`. It deletes the types of an import that no longer exists, which `cdk8s import` never does |
 | `synth [args]` | Runs `cdk8s synth`. If it fails, the manifests are restored from git: `cdk8s synth` empties the output directory first, and a failing app would otherwise leave a partial output to commit |
 | `new <name>` | Scaffolds an app (see [below](#new)) |
-| `upgrade [--check]` | Brings the tasks of `mise.toml` up to date with this version (see [below](#upgrade)) |
+| `upgrade [--check]` | Brings the tasks of `mise.toml`, the preset of `renovate.json` and the automerge job up to date with this version (see [below](#upgrade)) |
 | `pin-images [--init] [--refresh]` | Pins the images by digest (see [below](#pin-images)) |
 | `secrets` | `new` starts the secrets of an app, `encrypt` and `decrypt` them, `check` (see [Secrets](secrets.md#commands), and its [workflow](secrets.md#workflow)) |
 
@@ -255,10 +255,18 @@ A task of `init` changed by hand is overwritten: give it another name to keep it
 
 It also sets the tag of the Renovate preset in `extends` of `renovate.json` to the installed
 version, as `check-versions` requires, the rest of the file unchanged: Renovate bumps it with
-the package in its pull request, a bump by hand did not. `--check` writes nothing and fails if
-a task or the preset is not up to date.
+the package in its pull request, a bump by hand did not.
+
+In the CI workflow (`.gitea/workflows/ci.yaml`, `.github/workflows/ci.yaml`), the `automerge`
+job checks out the base branch: it adds `ref: ${{ github.base_ref }}` under `with:` of its
+`actions/checkout` step, the rest of the file unchanged (before 0.26.0, the token that can merge
+ran the code of the pull request, see [Renovate](renovate.md#security)). A `ref` of another
+value is left as it is, and `upgrade` fails: fix it by hand.
+
+`--check` writes nothing and fails if a task, the preset or the automerge job is not up to date.
 
 Renovate runs it in the pull request of a bump of this package
-([Renovate](renovate.md)). The other files `init` wrote (`charts.yaml`, `src/`, the
-workflows, the rest of `renovate.json`) are the project's own: their changes are in the
-CHANGELOG ("Upgrading").
+([Renovate](renovate.md)): a change of the workflow is in the pull request, which is then
+reviewed (the automerge never merges a change of `.gitea/` or `.github/`). The other files
+`init` wrote (`charts.yaml`, `src/`, the rest of the workflows and of `renovate.json`) are the
+project's own: their changes are in the CHANGELOG ("Upgrading").
