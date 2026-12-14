@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `upgrade` makes the `automerge` job of the CI workflow (`.gitea/workflows/ci.yaml`, `.github/workflows/ci.yaml`) check out the base branch: it adds `ref: ${{ github.base_ref }}` under `with:` of its `actions/checkout` step, the fix of 0.26.0 that was only in the CHANGELOG. `upgrade --check` fails without it; a `ref` of another value fails `upgrade`, to fix by hand
+
+Upgrading: nothing to change (Renovate runs `upgrade` in the pull request of the bump: it changes the workflow if needed, reviewed before the merge).
+
 ## 0.26.0
 
 - The automerge job that `init` writes checks out the base branch (`ref: ${{ github.base_ref }}`), not the pull request: the token that can merge never runs the code of the pull request. Before, a pull request bumping `@vates/cdk8s-gitops` ran its new version of `cdk8s-gitops-automerge` with the token, and one changing the `cdk8s-gitops` field of `package.json` changed the protected paths it was checked against. The pull request is only read through the API of the forge

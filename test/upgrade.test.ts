@@ -2,7 +2,12 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { initFiles, InitOptions, miseTasks } from "../src/init";
-import { upgrade, upgradeMiseToml, upgradeRenovatePreset } from "../src/upgrade";
+import {
+  upgrade,
+  upgradeAutomergeCheckout,
+  upgradeMiseToml,
+  upgradeRenovatePreset
+} from "../src/upgrade";
 
 const OPTIONS: InitOptions = {
   name: "kubernetes-mgmt",
@@ -103,7 +108,7 @@ describe("upgrade", () => {
     expect(upgrade(false, root).ok).toBe(true);
     expect(upgrade(true, root)).toEqual({
       ok: true,
-      lines: ["mise.toml and renovate.json are up to date"]
+      lines: ["mise.toml, renovate.json and the CI workflow are up to date"]
     });
   });
 
@@ -167,5 +172,87 @@ describe("upgradeRenovatePreset", () => {
     expect(upgrade(false, root, "0.24.1").ok).toBe(true);
     expect(fs.readFileSync(path.join(root, "renovate.json"), "utf8")).toContain("#v0.24.1");
     expect(upgrade(true, root, "0.24.1").ok).toBe(true);
+  });
+});
+
+// the CI workflow of init, and as the init of a version before 0.26.0 wrote it: the automerge
+// job checking out the pull request
+const CI = initFiles(OPTIONS).get(".gitea/workflows/ci.yaml")!;
+const OLD_CI = CI.replace("          ref: ${{ github.base_ref }}\n", "");
+
+describe("upgradeAutomergeCheckout", () => {
+  test("the workflows of init check out the base branch: nothing to change", () => {
+    expect(OLD_CI).not.toBe(CI);
+    expect(upgradeAutomergeCheckout(CI)).toBeUndefined();
+    const github = initFiles({ ...OPTIONS, platform: "github" }).get(".github/workflows/ci.yaml")!;
+    expect(upgradeAutomergeCheckout(github)).toBeUndefined();
+  });
+
+  test("the ref added under with: of the checkout of the automerge job only", () => {
+    expect(upgradeAutomergeCheckout(OLD_CI)).toBe(CI);
+  });
+
+  test("a checkout without with:, a step with a name", () => {
+    const job = (step: string) => `jobs:
+  check:
+    steps:
+      - uses: actions/checkout@v7
+  automerge:
+    needs: check
+    steps:
+${step}
+      - run: npm ci
+      - run: npx --no-install cdk8s-gitops-automerge --pr 1
+`;
+    expect(upgradeAutomergeCheckout(job("      - uses: actions/checkout@v7"))).toBe(
+      job("      - uses: actions/checkout@v7\n        with:\n          ref: ${{ github.base_ref }}")
+    );
+    expect(
+      upgradeAutomergeCheckout(
+        job(
+          "      - name: checkout\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 1"
+        )
+      )
+    ).toBe(
+      job(
+        "      - name: checkout\n        uses: actions/checkout@v7\n        with:\n          ref: ${{ github.base_ref }}\n          fetch-depth: 1"
+      )
+    );
+  });
+
+  test("a ref of another value: to fix by hand", () => {
+    const head = OLD_CI.replace(
+      "        with:\n",
+      "        with:\n          ref: ${{ github.head_ref }}\n"
+    );
+    expect(() => upgradeAutomergeCheckout(head)).toThrow(
+      "its automerge job checks out ref: ${{ github.head_ref }}"
+    );
+  });
+
+  test("no automerge job: nothing to change", () => {
+    expect(
+      upgradeAutomergeCheckout(
+        initFiles({ ...OPTIONS, renovate: false }).get(".gitea/workflows/ci.yaml")!
+      )
+    ).toBeUndefined();
+  });
+
+  test("upgrade: the workflow written, --check fails first; a ref of another value fails", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "upgrade-"));
+    const file = path.join(root, ".gitea/workflows/ci.yaml");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, OLD_CI);
+    expect(upgrade(true, root).lines).toContain(
+      "  .gitea/workflows/ci.yaml: the automerge job checks out the base branch"
+    );
+    expect(fs.readFileSync(file, "utf8")).toBe(OLD_CI);
+    expect(upgrade(false, root).ok).toBe(true);
+    expect(fs.readFileSync(file, "utf8")).toBe(CI);
+
+    fs.writeFileSync(file, CI.replace("github.base_ref", "github.head_ref"));
+    const { ok, lines } = upgrade(false, root);
+    expect(ok).toBe(false);
+    expect(lines[0]).toBe("To fix by hand:");
   });
 });
