@@ -94,7 +94,14 @@ export {
 } from "./cilium-preflight";
 
 // Configuration
-export { AppRegistration, CiStep, DEFAULT_CONFIG, loadConfig, ProjectConfig } from "./config";
+export {
+  AppRegistration,
+  CiStep,
+  DEFAULT_CONFIG,
+  loadConfig,
+  ProjectConfig,
+  projectPath
+} from "./config";
 export {
   ChartsConfig,
   chartsConfigErrors,

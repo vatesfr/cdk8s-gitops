@@ -2,7 +2,7 @@ import { spawnSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { kubeMinorVersion, loadChartsYaml } from "./charts-yaml";
-import { ProjectConfig } from "./config";
+import { ProjectConfig, projectPath } from "./config";
 import { CRD_SCHEMA_LOCATION, writeCrdSchemas } from "./crd-schemas";
 import { withTempDir } from "./files";
 import { git } from "./git";
@@ -17,7 +17,7 @@ import { git } from "./git";
 export function safeSynth(
   config: ProjectConfig,
   command: string[] = ["npx", "cdk8s", "synth"],
-  dir = "."
+  dir = config.root
 ): number {
   const [file, ...args] = command;
   const synth = spawnSync(file, args, { cwd: dir, stdio: "inherit" });
@@ -41,7 +41,7 @@ export function safeSynth(
 // left behind (the synth starts from an empty distDir). Compared with the index: what is
 // staged counts (a new repository before its first commit, or a change checked before it is
 // committed); in a CI, the index is the commit.
-export function checkSynth(config: ProjectConfig, cwd = "."): string[] {
+export function checkSynth(config: ProjectConfig, cwd = config.root): string[] {
   fs.rmSync(path.resolve(cwd, config.distDir), { recursive: true, force: true });
   const synth = spawnSync(config.synthCommand, { shell: true, stdio: "inherit", cwd });
   if (synth.status !== 0) {
@@ -57,7 +57,7 @@ export function checkSynth(config: ProjectConfig, cwd = "."): string[] {
 // CRDs of the project (crdSchemaDir, see crd-schemas.ts), else the CRDs-catalog. CRD objects
 // themselves have no schema: skipped.
 export function kubeconformArgs(config: ProjectConfig, crdSchemaDir?: string): string[] {
-  const version = loadChartsYaml(config.chartsFile).k8sApiVersion;
+  const version = loadChartsYaml(projectPath(config, config.chartsFile)).k8sApiVersion;
   kubeMinorVersion(version); // fails on an invalid version
   return [
     "-strict",
@@ -80,6 +80,7 @@ export function kubeconform(config: ProjectConfig): number {
     const count = writeCrdSchemas(config, crdSchemaDir);
     console.log(`${count} schemas from the CRDs of the project`);
     const run = spawnSync("kubeconform", kubeconformArgs(config, crdSchemaDir), {
+      cwd: config.root,
       stdio: "inherit"
     });
     if (run.error) {

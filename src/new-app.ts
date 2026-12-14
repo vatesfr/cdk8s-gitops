@@ -1,7 +1,7 @@
 import { spawnSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
-import { ProjectConfig } from "./config";
+import { ProjectConfig, projectPath } from "./config";
 import { readYaml } from "./files";
 import { toPascal, valuesTypeName } from "./helm-values-types";
 import { errorMessage, escapeRegExp } from "./util";
@@ -194,7 +194,8 @@ export function modulePath(fromDir: string, file: string): string {
 
 // The directory of the imports of `cdk8s import` (importDirectory of cdk8s.yaml)
 export function importDirectory(config: ProjectConfig): string {
-  const cdk8s = fs.existsSync(config.cdk8sFile) ? readYaml(config.cdk8sFile) : undefined;
+  const cdk8sFile = projectPath(config, config.cdk8sFile);
+  const cdk8s = fs.existsSync(cdk8sFile) ? readYaml(cdk8sFile) : undefined;
   return path.join(path.dirname(config.cdk8sFile), cdk8s?.importDirectory ?? "imports");
 }
 
@@ -296,8 +297,10 @@ export function newAppChanges(
     throw new Error(`invalid name "${name}": kebab-case, e.g. external-secrets`);
   }
   const names = newAppNames(name);
+  // the paths of the changes relative to the project, the files read from `at` of them
+  const at = (file: string) => projectPath(config, file);
   const chartFile = path.join(config.chartsDir, `${name}.ts`);
-  if (fs.existsSync(chartFile)) {
+  if (fs.existsSync(at(chartFile))) {
     throw new Error(`${chartFile} already exists`);
   }
 
@@ -305,9 +308,9 @@ export function newAppChanges(
   const chart = options.chart ?? name;
   const constant = `${toKey(chart)}_CHART_DIR`;
   const vendored =
-    fs.existsSync(config.vendorConfigFile) &&
+    fs.existsSync(at(config.vendorConfigFile)) &&
     new RegExp(`^export const ${escapeRegExp(constant)}\\b`, "m").test(
-      fs.readFileSync(config.vendorConfigFile, "utf8")
+      fs.readFileSync(at(config.vendorConfigFile), "utf8")
     );
   if (options.chart !== undefined && !vendored) {
     throw new Error(
@@ -331,7 +334,7 @@ export function newAppChanges(
         namespaces,
         vendorConfig: modulePath(config.chartsDir, config.vendorConfigFile),
         constant,
-        valuesTypes: fs.existsSync(typesFile)
+        valuesTypes: fs.existsSync(at(typesFile))
           ? { module: modulePath(config.chartsDir, typesFile), name: valuesTypeName(chart) }
           : undefined
       })
@@ -343,7 +346,7 @@ export function newAppChanges(
   messages.push(`Created ${chartFile}${helm ? ` (Helm chart ${chart})` : ""}`);
 
   // read once, changed in turn: a file may be both the namespaces file and a registration one
-  const read = (file: string) => files.get(file) ?? fs.readFileSync(file, "utf8");
+  const read = (file: string) => files.get(file) ?? fs.readFileSync(at(file), "utf8");
   const edit = (file: string, change: (source: string) => string | undefined) => {
     try {
       const changed = change(read(file));
@@ -378,22 +381,24 @@ export function newAppChanges(
 
 // Writes the changes of newAppChanges, then formats them with the Prettier of the project
 export function newApp(config: ProjectConfig, options: NewAppOptions, format = true): void {
-  writeChanges(newAppChanges(config, options), format);
+  writeChanges(config, newAppChanges(config, options), format);
 }
 
-// Writes `files` (path -> content), prints `messages`, then formats the files with the
-// Prettier of the project
+// Writes `files` (path of the project -> content), prints `messages`, then formats the files
+// with the Prettier of the project
 export function writeChanges(
+  config: ProjectConfig,
   { files, messages }: { files: Map<string, string>; messages: string[] },
   format: boolean
 ): void {
   for (const [file, content] of files) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, content);
+    fs.mkdirSync(path.dirname(projectPath(config, file)), { recursive: true });
+    fs.writeFileSync(projectPath(config, file), content);
   }
   messages.forEach((m) => console.log(m));
   if (format) {
     const prettier = spawnSync("npx", ["--no-install", "prettier", "--write", ...files.keys()], {
+      cwd: config.root,
       stdio: ["ignore", "ignore", "inherit"]
     });
     if (prettier.status !== 0) {

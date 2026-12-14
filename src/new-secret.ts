@@ -1,6 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
-import { ProjectConfig } from "./config";
+import { ProjectConfig, projectPath } from "./config";
 import { hasObjectKey, importDirectory, modulePath, newAppNames, writeChanges } from "./new-app";
 import { errorMessage } from "./util";
 
@@ -79,11 +79,12 @@ ${t.namespace ? "" : "\n    // default: the namespace of the app instead"}
 // without the file). A file that cannot be read, or without NAMESPACES, fails: else the Secret
 // would be in the namespace "default", silently
 function namespaceKey(config: ProjectConfig, name: string): string | undefined {
-  if (!fs.existsSync(config.namespacesFile)) {
+  const namespacesFile = projectPath(config, config.namespacesFile);
+  if (!fs.existsSync(namespacesFile)) {
     return undefined;
   }
   const key = newAppNames(name).namespaceKey;
-  const source = fs.readFileSync(config.namespacesFile, "utf8");
+  const source = fs.readFileSync(namespacesFile, "utf8");
   try {
     return hasObjectKey(source, "NAMESPACES", key) ? key : undefined;
   } catch (err) {
@@ -109,21 +110,23 @@ export function newSecretChanges(
   const encryptedFile = path.join(config.encryptedSecretsDir, `${name}.ts.sops`);
   const exampleDir = `${config.secretsDir}.example`;
   const exampleFile = path.join(exampleDir, `${name}.ts`);
-  if (fs.existsSync(plainFile)) {
+  // the paths of the changes relative to the project, the files read from `at` of them
+  const at = (file: string) => projectPath(config, file);
+  if (fs.existsSync(at(plainFile))) {
     throw new Error(`${plainFile} already exists`);
   }
   // encrypting the new file would replace the secrets of the others
-  if (fs.existsSync(encryptedFile)) {
+  if (fs.existsSync(at(encryptedFile))) {
     throw new Error(`${encryptedFile} exists: decrypt it ('cdk8s-gitops secrets decrypt')`);
   }
 
   const files = new Map<string, string>();
   const messages: string[] = [];
-  if (fs.existsSync(exampleFile)) {
+  if (fs.existsSync(at(exampleFile))) {
     if (type !== undefined) {
       throw new Error(`${exampleFile} exists: its copy, without a type`);
     }
-    files.set(plainFile, fs.readFileSync(exampleFile, "utf8"));
+    files.set(plainFile, fs.readFileSync(at(exampleFile), "utf8"));
     messages.push(`Created ${plainFile}, from ${exampleFile}`);
   } else {
     const key = namespaceKey(config, name);
@@ -155,5 +158,5 @@ export function newSecret(
   type?: SecretType,
   format = true
 ): void {
-  writeChanges(newSecretChanges(config, name, type), format);
+  writeChanges(config, newSecretChanges(config, name, type), format);
 }

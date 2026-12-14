@@ -2,8 +2,9 @@ import * as path from "path";
 import * as fs from "fs";
 import { stringify } from "yaml";
 import { kubeMinorVersion, loadChartsYaml } from "./charts-yaml";
-import { loadConfig, ProjectConfig } from "./config";
+import { loadConfig, projectPath } from "./config";
 import { ImageLock, ImagePinResolver, readImageLock } from "./image-lock";
+import { projectContext, setProjectContext } from "./project";
 import { Construct } from "constructs";
 import {
   App,
@@ -40,36 +41,12 @@ export const HELM_API_VERSIONS = [
   "batch/v1/CronJob"
 ];
 
-// -------------------------
-// Project
-// -------------------------
-// What the constructs of an app read of its cdk8s project: its configuration (package.json) and
-// the target Kubernetes version (charts.yaml), read once per app. A CustomApp reads them from
-// its `projectDir`; another App (Testing.app()...), from the working directory.
-interface ProjectContext {
-  readonly dir: string;
-  readonly config: ProjectConfig;
-  // the minor of k8sApiVersion, read at the first Helm chart
-  kubeVersion?: string;
-}
-
-const PROJECTS = new WeakMap<Construct, ProjectContext>();
-
-function projectOf(scope: Construct): ProjectContext {
-  const root = scope.node.root;
-  let project = PROJECTS.get(root);
-  if (project === undefined) {
-    project = { dir: ".", config: loadConfig() };
-    PROJECTS.set(root, project);
-  }
-  return project;
-}
-
-// The Kubernetes version of the project of `scope` (k8sApiVersion), as `helm --kube-version`
+// The Kubernetes version of the project of `scope` (k8sApiVersion), as `helm --kube-version`,
+// read once per app (project.ts)
 function kubeVersionOf(scope: Construct): string {
-  const project = projectOf(scope);
+  const project = projectContext(scope);
   project.kubeVersion ??= kubeMinorVersion(
-    loadChartsYaml(path.join(project.dir, project.config.chartsFile)).k8sApiVersion
+    loadChartsYaml(projectPath(project.config, project.config.chartsFile)).k8sApiVersion
   );
   return project.kubeVersion;
 }
@@ -164,12 +141,11 @@ export class CustomApp extends App {
   public readonly imageLock?: ImageLock;
 
   constructor(props?: CustomAppProps) {
-    const dir = props?.projectDir ?? ".";
-    const config = loadConfig(dir);
+    const config = loadConfig(props?.projectDir ?? ".");
     const imageLock =
       props?.imageLock === null
         ? undefined
-        : (props?.imageLock ?? readImageLock(path.join(dir, config.imagesLockFile)));
+        : (props?.imageLock ?? readImageLock(projectPath(config, config.imagesLockFile)));
     super({
       ...props,
       yamlOutputType: props?.yamlOutputType ?? YamlOutputType.FILE_PER_RESOURCE,
@@ -179,7 +155,7 @@ export class CustomApp extends App {
       ]
     });
     this.imageLock = imageLock;
-    PROJECTS.set(this, { dir, config });
+    setProjectContext(this, { config, imageLock });
   }
 
   public override synth(): void {

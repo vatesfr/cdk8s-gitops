@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { parseAllDocuments } from "yaml";
-import { crdSourceDirs, ProjectConfig } from "./config";
+import { crdSourceDirs, ProjectConfig, projectPath } from "./config";
 import { walkFiles } from "./files";
 
 // JSON schemas of the custom resources for kubeconform, from the CRDs of the project itself:
@@ -84,10 +84,11 @@ const yamlFiles = (dir: string, enter: (name: string) => boolean = () => false):
 
 // The files holding the CRDs of the project
 export function crdFiles(config: ProjectConfig): string[] {
+  const at = (file: string) => projectPath(config, file);
   return [
-    ...crdSourceDirs(config).flatMap((dir) => yamlFiles(dir, (name) => name.endsWith("-crds"))),
-    ...yamlFiles(path.join(config.vendorDir, "capi")),
-    ...yamlFiles(path.join(config.vendorDir, "crds"))
+    ...crdSourceDirs(config).flatMap((dir) => yamlFiles(at(dir), (name) => name.endsWith("-crds"))),
+    ...yamlFiles(at(path.join(config.vendorDir, "capi"))),
+    ...yamlFiles(at(path.join(config.vendorDir, "crds")))
   ].sort();
 }
 

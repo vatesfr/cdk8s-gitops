@@ -214,7 +214,7 @@ async function main(argv: string[]): Promise<number> {
       }
       if (changed) {
         // the manifests with the new digests
-        execSync(config.synthCommand, { stdio: "inherit" });
+        execSync(config.synthCommand, { cwd: config.root, stdio: "inherit" });
       }
       return 0;
     }

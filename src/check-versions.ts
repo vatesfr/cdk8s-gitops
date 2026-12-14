@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { kubeMinorVersion, loadChartsYaml } from "./charts-yaml";
-import { ProjectConfig } from "./config";
+import { ProjectConfig, projectPath } from "./config";
 import { readJson } from "./files";
 import {
   packageVersion,
@@ -86,10 +86,11 @@ export function miseKubectlVersion(content: string): string | undefined {
 //   the single source of the Kubernetes version of the cluster (types, Helm, kubeconform).
 export function checkVersions(config: ProjectConfig): string[] {
   const errors: string[] = [];
+  const at = (file: string) => projectPath(config, file);
 
   let renovate: unknown = undefined;
-  if (fs.existsSync(config.renovateFile)) {
-    renovate = readJson(config.renovateFile);
+  if (fs.existsSync(at(config.renovateFile))) {
+    renovate = readJson(at(config.renovateFile));
     const preset = presetReference(renovate);
     if (preset !== undefined) {
       const installed = packageVersion();
@@ -103,27 +104,27 @@ export function checkVersions(config: ProjectConfig): string[] {
     }
   }
 
-  if (fs.existsSync(config.versionsFile)) {
+  if (fs.existsSync(at(config.versionsFile))) {
     if (renovate === undefined) {
       errors.push(`${config.versionsFile}: ${config.renovateFile} not found`);
     } else {
       // the path Renovate sees: relative to the repository, where renovate.json is
       const file = path
         .relative(
-          path.dirname(path.resolve(config.renovateFile)),
-          path.resolve(config.versionsFile)
+          path.dirname(path.resolve(at(config.renovateFile))),
+          path.resolve(at(config.versionsFile))
         )
         .split(path.sep)
         .join("/");
-      const content = fs.readFileSync(config.versionsFile, "utf8");
+      const content = fs.readFileSync(at(config.versionsFile), "utf8");
       errors.push(...untrackedVersions(content, renovate, file).map((e) => `${file}: ${e}`));
     }
   }
 
-  if (fs.existsSync(config.miseFile)) {
-    const kubectl = miseKubectlVersion(fs.readFileSync(config.miseFile, "utf8"));
+  if (fs.existsSync(at(config.miseFile))) {
+    const kubectl = miseKubectlVersion(fs.readFileSync(at(config.miseFile), "utf8"));
     if (kubectl !== undefined) {
-      const cluster = kubeMinorVersion(loadChartsYaml(config.chartsFile).k8sApiVersion);
+      const cluster = kubeMinorVersion(loadChartsYaml(at(config.chartsFile)).k8sApiVersion);
       const minor = /^v?(\d+\.\d+)/.exec(kubectl)?.[1];
       if (minor !== cluster) {
         errors.push(

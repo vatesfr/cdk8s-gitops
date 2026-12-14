@@ -3,6 +3,7 @@ import { IResolver, ResolutionContext } from "cdk8s";
 import { Construct } from "constructs";
 import { stringify } from "yaml";
 import { readYaml } from "./files";
+import { projectContext } from "./project";
 
 // The images of the manifests pinned by digest: what a node pulls is the image the review of
 // its version saw, not what its tag points to when the pod starts (a tag can be pushed again:
@@ -92,7 +93,7 @@ export class ImagePinResolver implements IResolver {
 
 // The lock of the app of `scope` (CustomApp), undefined if it pins nothing
 export function imageLockOf(scope: Construct): ImageLock | undefined {
-  return (scope.node.root as { imageLock?: ImageLock }).imageLock;
+  return projectContext(scope).imageLock;
 }
 
 // `text` with its `image: <image>` lines pinned (the components of a Cluster API provider, a

@@ -1,8 +1,8 @@
 import * as fs from "fs";
 import * as path from "path";
 
-// Where things are in a cdk8s project, relative to its directory (where cdk8s.yaml is, the
-// working directory of every command). The defaults are the layout of a repo with the cdk8s
+// Where things are in a cdk8s project, relative to its directory, `root` (where cdk8s.yaml is,
+// the working directory of the commands). The defaults are the layout of a repo with the cdk8s
 // project in cdk8s/ and the generated manifests next to it:
 //
 //   cdk8s/charts.yaml           what is vendored (Helm charts, manifests, CRDs, ...)
@@ -15,8 +15,11 @@ import * as path from "path";
 //   cdk8s/secrets/              the same code, sops-encrypted, committed
 //   cdk8s-secrets/<env>/<app>/  the Secrets it synthesizes, sops-encrypted, deployed by Flux
 //
-// A project changes them in the `cdk8s-gitops` field of its package.json.
+// A project changes them in the `cdk8s-gitops` field of its package.json (`root` aside).
 export interface ProjectConfig {
+  // The directory of the project, the other paths are relative to it (unless absolute): "."
+  // (the working directory) for the commands, the directory of loadConfig
+  readonly root: string;
   // The sources to vendor and k8sApiVersion, the target Kubernetes version
   readonly chartsFile: string;
   readonly vendorDir: string;
@@ -75,6 +78,7 @@ export interface AppRegistration {
 }
 
 export const DEFAULT_CONFIG: ProjectConfig = {
+  root: ".",
   chartsFile: "charts.yaml",
   vendorDir: "vendor",
   vendorConfigFile: "src/config-vendor.ts",
@@ -120,18 +124,24 @@ export function crdSourceDirs(config: ProjectConfig): readonly string[] {
   return typeof config.crdSourceDir === "string" ? [config.crdSourceDir] : config.crdSourceDir;
 }
 
-// The configuration of the project in `dir`: the defaults, overridden by the `cdk8s-gitops`
-// field of its package.json. Unknown keys fail, so that a typo is not silently ignored.
+// A path of the project (a path of its configuration), from the working directory
+export function projectPath(config: ProjectConfig, file: string): string {
+  return path.isAbsolute(file) ? file : path.join(config.root, file);
+}
+
+// The configuration of the project in `dir` (its root): the defaults, overridden by the
+// `cdk8s-gitops` field of its package.json. Unknown keys fail, so that a typo is not silently
+// ignored.
 export function loadConfig(dir = "."): ProjectConfig {
   const packageFile = path.join(dir, "package.json");
   if (!fs.existsSync(packageFile)) {
-    return DEFAULT_CONFIG;
+    return { ...DEFAULT_CONFIG, root: dir };
   }
   const overrides = JSON.parse(fs.readFileSync(packageFile, "utf8"))["cdk8s-gitops"] ?? {};
   for (const key of Object.keys(overrides)) {
-    if (!(key in DEFAULT_CONFIG)) {
+    if (key === "root" || !(key in DEFAULT_CONFIG)) {
       throw new Error(`${packageFile}: unknown key "cdk8s-gitops.${key}"`);
     }
   }
-  return { ...DEFAULT_CONFIG, ...overrides };
+  return { ...DEFAULT_CONFIG, ...overrides, root: dir };
 }
