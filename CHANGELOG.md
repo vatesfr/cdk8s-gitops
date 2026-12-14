@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.27.1
 
 - Renovate preset: a dashboard pinned to a commit (`dashboards:` of `charts.yaml`) follows the default branch of its repository (`HEAD`), not `master`: on a repository whose default branch is `main` (`fluxcd/flux2-monitoring-example`, `adinhodovic/blackbox-exporter-mixin`), Renovate failed with "Could not determine new digest for update" and never bumped it
 
