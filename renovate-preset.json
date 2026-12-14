@@ -87,7 +87,7 @@
       "depTypeTemplate": "dashboards"
     },
     {
-      "description": "Grafana dashboards pinned to a commit (repositories without tags) (dashboards: of cdk8s/charts.yaml): the last commit of master",
+      "description": "Grafana dashboards pinned to a commit (repositories without tags) (dashboards: of cdk8s/charts.yaml): the last commit of the default branch (HEAD: master, main...)",
       "customType": "regex",
       "managerFilePatterns": ["cdk8s/charts.yaml"],
       "matchStringsStrategy": "recursive",
@@ -95,7 +95,6 @@
         "\\ndashboards:\\n(?:  .*\\n?)+",
         "url: https://raw\\.githubusercontent\\.com/(?<depName>[^/]+/[^/]+)/(?<currentDigest>[0-9a-f]{40})/"
       ],
-      "currentValueTemplate": "master",
       "packageNameTemplate": "https://github.com/{{{depName}}}",
       "datasourceTemplate": "git-refs",
       "depTypeTemplate": "dashboards"

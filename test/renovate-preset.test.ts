@@ -87,6 +87,17 @@ test("each source of charts.yaml is read by one manager of its section", () => {
   );
 });
 
+// a currentValue (the branch to follow) fails the lookup on a repository without this branch:
+// without it, git-refs follows HEAD, the default branch (master, main...)
+test("a dashboard pinned to a commit follows the default branch", () => {
+  const manager = managers.find(
+    (m) =>
+      m.depTypeTemplate === "dashboards" && m.matchStrings.some((s) => s.includes("currentDigest"))
+  ) as Manager & Record<string, unknown>;
+  expect(manager).toMatchObject({ datasourceTemplate: "git-refs" });
+  expect(manager).not.toHaveProperty("currentValueTemplate");
+});
+
 test("the versions of versions.ts", () => {
   const manager = managers.find((m) => m.managerFilePatterns.includes("cdk8s/src/versions.ts"))!;
   const content = `// renovate: datasource=github-releases depName=siderolabs/talos versioning=semver
