@@ -481,7 +481,7 @@ describe("automerge on GitHub", () => {
 // The command runs with a token that can merge, in the job of a PR whose packages are not
 // reviewed: it must load no package (automerge-cli.ts)
 test("cdk8s-gitops-automerge imports only node and its own modules", () => {
-  const allowed = new Set(["child_process", "path", "fs", "./automerge", "./config"]);
+  const allowed = new Set(["child_process", "path", "fs", "util", "./automerge", "./config"]);
   for (const file of ["automerge-cli.ts", "automerge.ts", "config.ts"]) {
     const source = fs.readFileSync(path.join(__dirname, "..", "src", file), "utf8");
     const imports = [...source.matchAll(/from "([^"]+)"/g)].map((m) => m[1]);
