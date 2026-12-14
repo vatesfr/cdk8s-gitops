@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `applyChartNamespace` sets no namespace on a cluster-scoped object: it knew 8 kinds, and set one on the others (`ValidatingWebhookConfiguration`, `MutatingWebhookConfiguration`, `APIService`, `IngressClass`, `CSIDriver`, `RuntimeClass`, `ValidatingAdmissionPolicy`...), and on the cluster-scoped custom resources (`ClusterIssuer`, `GatewayClass`...). It knows the cluster-scoped kinds of the APIs of Kubernetes, the scope of the custom resources whose CRD the app renders, and `clusterScoped` (`ChartNamespaceOptions`) for a CRD installed by another project. It sets the namespace at the synth (cdk8s validates the constructs first), when every CRD of the app is there: a `toJson()` of an object before the synth has no namespace yet
+
+Upgrading: synthesize and check the diff: the namespace leaves the cluster-scoped objects of the charts. A custom resource whose CRD is not in the app: `applyChartNamespace(helm, "<namespace>", { clusterScoped: ["<Kind>"] })`.
+
 ## 0.27.1
 
 - Renovate preset: a dashboard pinned to a commit (`dashboards:` of `charts.yaml`) follows the default branch of its repository (`HEAD`), not `master`: on a repository whose default branch is `main` (`fluxcd/flux2-monitoring-example`, `adinhodovic/blackbox-exporter-mixin`), Renovate failed with "Could not determine new digest for update" and never bumped it

@@ -174,6 +174,60 @@ describe("Helm", () => {
     expect(Testing.synth(chart).every((o) => o.metadata.namespace === "demo")).toBe(true);
   });
 
+  describe("applyChartNamespace: the scope of each kind", () => {
+    const crd = (kind: string, scope: string) => ({
+      apiVersion: "apiextensions.k8s.io/v1",
+      kind: "CustomResourceDefinition",
+      metadata: { name: `${kind.toLowerCase()}s.example.com` },
+      spec: { group: "example.com", names: { kind, plural: `${kind.toLowerCase()}s` }, scope }
+    });
+    const namespaces = (options = {}) => {
+      const app = Testing.app();
+      const chart = new Chart(app, "chart");
+      const helm = new Helm(chart, "s", {
+        chart: path.resolve(__dirname, "fixtures/scoped-chart"),
+        namespace: "demo"
+      });
+      applyChartNamespace(helm, "demo", options);
+      // the CRDs in another chart, added after: read at the synth
+      const crds = new Chart(app, "crds");
+      new ApiObject(crds, "widget", crd("Widget", "Cluster"));
+      new ApiObject(crds, "gadget", crd("Gadget", "Namespaced"));
+      return Object.fromEntries(Testing.synth(chart).map((o) => [o.kind, o.metadata.namespace]));
+    };
+
+    test("the namespaced objects only, the CRDs of the app read at the synth", () => {
+      expect(namespaces()).toEqual({
+        ConfigMap: "demo",
+        ValidatingWebhookConfiguration: undefined,
+        IngressClass: undefined,
+        Widget: undefined,
+        Gadget: "demo",
+        // its CRD is not in the app
+        ClusterIssuer: "demo"
+      });
+    });
+
+    test("clusterScoped: the kinds whose CRD is elsewhere", () => {
+      expect(namespaces({ clusterScoped: ["ClusterIssuer"] }).ClusterIssuer).toBeUndefined();
+    });
+
+    test("once, whatever the number of synths", () => {
+      const app = Testing.app();
+      const chart = new Chart(app, "chart");
+      const helm = new Helm(chart, "s", {
+        chart: path.resolve(__dirname, "fixtures/scoped-chart"),
+        namespace: "demo"
+      });
+      applyChartNamespace(helm, "demo");
+      Testing.synth(chart);
+      Testing.synth(chart);
+      const configMap = helm.apiObjects.find((o) => o.kind === "ConfigMap")!;
+      expect(configMap.toJson().metadata.namespace).toBe("demo");
+      expect((configMap as unknown as { patches: unknown[] }).patches.length).toBe(1);
+    });
+  });
+
   test("helmObject patches an object rendered by the chart", () => {
     const { chart, helm } = render();
     helmObject(helm, "Deployment", "demo-web").addJsonPatch(JsonPatch.add("/spec/replicas", 2));

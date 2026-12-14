@@ -10,6 +10,7 @@
 export {
   applyChartNamespace,
   Chart,
+  ChartNamespaceOptions,
   CustomApp,
   CustomAppProps,
   DeepPartial,
