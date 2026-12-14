@@ -4,6 +4,7 @@ import {
   automerge,
   AutomergeRules,
   automergeRefusals,
+  chartLabelsOnly,
   forgeApi,
   GiteaApi,
   GitHubApi,
@@ -116,6 +117,69 @@ describe("automergeRefusals", () => {
   });
 });
 
+// A Deployment as the synth writes it, at a version of its chart: `chart` in the labels of the
+// object, `pod` in those of its pods
+const deployment = (chart: string, pod = "grafana-14.8.0", replicas = 1) => `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/name: grafana
+    helm.sh/chart: ${chart}
+  name: grafana
+  namespace: grafana
+spec:
+  replicas: ${replicas}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: grafana
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: grafana
+        helm.sh/chart: ${pod}
+    spec:
+      containers:
+        - image: grafana/grafana:13.4.0
+          name: grafana
+`;
+
+describe("chartLabelsOnly", () => {
+  const before = deployment("grafana-14.8.0");
+
+  test("the chart label of the object only: deploys nothing", () => {
+    expect(chartLabelsOnly(before, deployment("grafana-15.0.0"))).toBe(true);
+  });
+
+  test("the label of the pods (restarts them), another change, nothing changed: not only", () => {
+    expect(chartLabelsOnly(before, deployment("grafana-15.0.0", "grafana-15.0.0"))).toBe(false);
+    expect(chartLabelsOnly(before, deployment("grafana-15.0.0", "grafana-14.8.0", 2))).toBe(false);
+    expect(chartLabelsOnly(before, before)).toBe(false);
+  });
+
+  test("another label, a selector, a block scalar, a line more: not only", () => {
+    const configMap = (chart: string) =>
+      `apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\ndata:\n  labels: |\n    helm.sh/chart: ${chart}\n`;
+    expect(chartLabelsOnly(configMap("a-1"), configMap("a-2"))).toBe(false);
+    const service = (chart: string) =>
+      `apiVersion: v1\nkind: Service\nmetadata:\n  name: a\nspec:\n  labels:\n    helm.sh/chart: ${chart}\n`;
+    expect(chartLabelsOnly(service("a-1"), service("a-2"))).toBe(false);
+    expect(
+      chartLabelsOnly(before, before.replace("name: grafana\n    helm", "name: other\n    helm"))
+    ).toBe(false);
+    expect(chartLabelsOnly(before, deployment("grafana-15.0.0") + "---\n")).toBe(false);
+  });
+
+  test("a value that is not a label value: not only", () => {
+    expect(chartLabelsOnly(before, deployment("grafana-15.0.0 # x"))).toBe(false);
+    expect(chartLabelsOnly(before, deployment('"grafana-15.0.0"'))).toBe(false);
+  });
+
+  test("every document of the file", () => {
+    const two = (chart: string) => `${deployment(chart)}---\n${deployment(chart)}`;
+    expect(chartLabelsOnly(two("grafana-14.8.0"), two("grafana-15.0.0"))).toBe(true);
+  });
+});
+
 // A fake Gitea API: the routes it answers, the requests it got
 function fakeGitea(routes: Record<string, unknown>) {
   const requests: {
@@ -139,7 +203,11 @@ function fakeGitea(routes: Record<string, unknown>) {
     if (!(key in routes)) {
       return new Response("not found", { status: 404 });
     }
-    return new Response(JSON.stringify(routes[key] ?? null), { status: 200 });
+    const answer = routes[key];
+    // a string: the content of a file
+    return new Response(typeof answer === "string" ? answer : JSON.stringify(answer ?? null), {
+      status: 200
+    });
   }) as unknown as typeof fetch;
   return { api: new GiteaApi("https://git.example.com/api/v1/", "o/r", "t0k", fetchFn), requests };
 }
@@ -231,6 +299,56 @@ describe("automerge", () => {
     expect(requests.some((r) => r.method === "POST")).toBe(false);
   });
 
+  // a bump of a chart rendering the same objects: only their chart label changes
+  const MANIFEST = "cdk8s-dist/prod/grafana/Deployment.grafana.k8s.yaml";
+  const BASE = "b".repeat(40);
+  const chartRoutes = (after: string) => ({
+    ...routes([...RULES_BUMP, { filename: MANIFEST }]),
+    "GET /pulls/7": { ...PR, merge_base: BASE },
+    [`GET /raw/${MANIFEST}?ref=${BASE}`]: deployment("grafana-14.8.0"),
+    [`GET /raw/${MANIFEST}?ref=${SHA}`]: after
+  });
+  const MANIFEST_DIRS = { manifestDirs: ["cdk8s-dist"] };
+
+  test("a manifest whose chart label only changes: merged", async () => {
+    const { api } = fakeGitea(chartRoutes(deployment("grafana-15.0.0")));
+    expect(await automerge(api, PATHS, { ...OPTIONS, ...MANIFEST_DIRS })).toEqual({
+      merged: true,
+      refusals: [],
+      chartLabels: [MANIFEST]
+    });
+  });
+
+  test("a manifest with another change, or new: not merged", async () => {
+    const changed = fakeGitea(chartRoutes(deployment("grafana-15.0.0", "grafana-15.0.0")));
+    expect(await automerge(changed.api, PATHS, { ...OPTIONS, ...MANIFEST_DIRS })).toEqual({
+      merged: false,
+      refusals: ["it changes cdk8s-dist (1 file)"]
+    });
+    const added = chartRoutes(deployment("grafana-15.0.0"));
+    delete added[`GET /raw/${MANIFEST}?ref=${BASE}`];
+    const { api, requests } = fakeGitea(added);
+    expect((await automerge(api, PATHS, { ...OPTIONS, ...MANIFEST_DIRS })).merged).toBe(false);
+    expect(requests.some((r) => r.method === "POST")).toBe(false);
+  });
+
+  test("the manifests read only when they are all that is refused, and in manifestDirs", async () => {
+    const other = fakeGitea({
+      ...chartRoutes(deployment("grafana-15.0.0")),
+      "GET /pulls/7": { ...PR, merge_base: BASE, user: { login: "someone" } }
+    });
+    expect((await automerge(other.api, PATHS, { ...OPTIONS, ...MANIFEST_DIRS })).merged).toBe(
+      false
+    );
+    expect(other.requests.some((r) => r.url.includes("/raw/"))).toBe(false);
+    const without = fakeGitea(chartRoutes(deployment("grafana-15.0.0")));
+    expect(await automerge(without.api, PATHS, OPTIONS)).toEqual({
+      merged: false,
+      refusals: ["it changes cdk8s-dist (1 file)"]
+    });
+    expect(without.requests.some((r) => r.url.includes("/raw/"))).toBe(false);
+  });
+
   test("a merge refused by Gitea fails with its message", async () => {
     const answered = routes(RULES_BUMP);
     delete answered["POST /pulls/7/merge"];
@@ -263,6 +381,9 @@ function fakeGitHub(routes: Record<string, unknown>) {
     }
     if (typeof answer === "number") {
       return new Response("error", { status: answer });
+    }
+    if (typeof answer === "string") {
+      return new Response(answer, { status: 200 });
     }
     return new Response(JSON.stringify(answer), { status: 200 });
   }) as unknown as typeof fetch;
@@ -331,6 +452,24 @@ describe("automerge on GitHub", () => {
     );
     const failing = fakeGitHub({ ...githubRoutes(RULES_BUMP), [`DELETE ${BRANCH}`]: 500 });
     await expect(automerge(failing.api, PATHS, OPTIONS)).rejects.toThrow("HTTP 500");
+  });
+
+  test("a manifest whose chart label only changes: the merge base, the raw files", async () => {
+    const manifest = "cdk8s-dist/prod/grafana/Deployment.grafana.k8s.yaml";
+    const { api, requests } = fakeGitHub({
+      ...githubRoutes([...RULES_BUMP, { filename: manifest }]),
+      [`GET /compare/main...${SHA}?per_page=1`]: { merge_base_commit: { sha: "c".repeat(40) } },
+      [`GET /contents/${manifest}?ref=${"c".repeat(40)}`]: deployment("grafana-14.8.0"),
+      [`GET /contents/${manifest}?ref=${SHA}`]: deployment("grafana-15.0.0")
+    });
+    expect(await automerge(api, PATHS, { ...OPTIONS, manifestDirs: ["cdk8s-dist"] })).toMatchObject(
+      { merged: true, chartLabels: [manifest] }
+    );
+    const raw = requests.filter((r) => r.route.startsWith("/contents/"));
+    expect(raw.map((r) => r.headers.Accept)).toEqual([
+      "application/vnd.github.raw+json",
+      "application/vnd.github.raw+json"
+    ]);
   });
 
   test("forgeApi: the API of the platform", () => {

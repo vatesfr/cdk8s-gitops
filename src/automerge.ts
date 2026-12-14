@@ -7,10 +7,12 @@ import { ProjectConfig } from "./config";
 // no protected path is merged through the API of the forge (Gitea or GitHub). Nothing of the manifests or Secrets that
 // Flux deploys changes, so nothing changes in the cluster: e.g. a source of alerting rules
 // whose new tag has the same file, or the TypeScript tooling. The CI (check-vendor,
-// check-synth) guarantees that the committed output is what the code generates.
+// check-synth) guarantees that the committed output is what the code generates. A manifest
+// whose only change is the version of its chart in a label (CHART_LABELS) changes nothing that
+// runs either: a bump of a Helm chart rendering the same objects.
 //
 // It runs with a token that can merge: it imports nothing but node and ./config (fs, path),
-// no package of the PR (see automerge-cli.ts).
+// no package (see automerge-cli.ts).
 
 // The paths of the repository a PR merged automatically never changes, besides the deployed
 // output of the project (protectedPaths): the CI and its workflows (the PR runs its own
@@ -45,6 +47,8 @@ export interface PullRequest {
   readonly user: { readonly login: string };
   readonly head: { readonly ref: string; readonly sha: string };
   readonly base: { readonly ref: string };
+  // the commit of the base branch the PR starts from (Gitea; GitHub: ForgeApi.mergeBase)
+  readonly merge_base?: string;
 }
 
 // A file of the PR (Gitea API, ChangedFile): a renamed file has its old path too
@@ -65,12 +69,14 @@ export interface AutomergeRules {
   readonly protectedPaths: readonly string[];
 }
 
-// Why the PR is not merged automatically, none if it is
+// Why the PR is not merged automatically, none if it is. `deployNothing`: files of a protected
+// path whose change deploys nothing (chartLabelsOnly)
 export function automergeRefusals(
   pr: PullRequest,
   commitEmails: readonly string[],
   files: readonly ChangedFile[],
-  rules: AutomergeRules
+  rules: AutomergeRules,
+  deployNothing: ReadonlySet<string> = new Set()
 ): string[] {
   const refusals: string[] = [];
   if (pr.state !== "open" || pr.merged) {
@@ -95,10 +101,9 @@ export function automergeRefusals(
   if (files.length === 0) {
     refusals.push("it changes no file");
   }
-  const paths = files.flatMap((f) => [
-    f.filename,
-    ...(f.previous_filename ? [f.previous_filename] : [])
-  ]);
+  const paths = files
+    .filter((f) => !deployNothing.has(f.filename) || f.previous_filename)
+    .flatMap((f) => [f.filename, ...(f.previous_filename ? [f.previous_filename] : [])]);
   for (const p of rules.protectedPaths) {
     const changed = paths.filter((f) => isUnder(f, p));
     if (changed.length > 0) {
@@ -106,6 +111,66 @@ export function automergeRefusals(
     }
   }
   return refusals;
+}
+
+// The labels of an object whose value is the version of its chart (helm.sh/chart:
+// grafana-15.0.0): Kubernetes and Flux only set them, nothing that runs changes
+export const CHART_LABELS = ["helm.sh/chart"];
+
+// A line of CHART_LABELS in the labels of an object, as the synth writes it (cdk8s: block
+// style, indented by 2): its value a valid label value
+const CHART_LABEL_LINE = new RegExp(
+  `^    (${CHART_LABELS.map((l) => l.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("|")}): ` +
+    "[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$"
+);
+
+// Whether line `i` of `lines` is in the labels of an object (metadata.labels at the top of a
+// document): the line above it indented by less than 4 is `  labels:`, and the one above that
+// indented by less than 2 is `metadata:`
+function inObjectLabels(lines: readonly string[], i: number): boolean {
+  const above = (from: number, indent: number) => {
+    let j = from - 1;
+    while (
+      j >= 0 &&
+      (lines[j].trim() === "" || lines[j].length - lines[j].trimStart().length >= indent)
+    ) {
+      j--;
+    }
+    return j;
+  };
+  const labels = above(i, 4);
+  return labels >= 0 && lines[labels] === "  labels:" && lines[above(labels, 2)] === "metadata:";
+}
+
+// Whether the manifest `after` is `before` but for the values of CHART_LABELS in the labels of
+// its objects: those of an object itself (metadata.labels), not those of a template of pods,
+// whose change restarts them, nor a selector. On the text, without a YAML parser (no package:
+// see above): the same lines but those, as the synth writes them, else false. A line indented
+// by 4 under `  labels:` under `metadata:` is a key of the labels: a block scalar holds lines
+// more indented than its key, and `metadata:`, `  labels:` hold none.
+export function chartLabelsOnly(before: string, after: string): boolean {
+  const a = before.split("\n");
+  const b = after.split("\n");
+  if (a.length !== b.length) {
+    return false;
+  }
+  let changed = false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === b[i]) {
+      continue;
+    }
+    const label = CHART_LABEL_LINE.exec(a[i]);
+    if (
+      !label ||
+      CHART_LABEL_LINE.exec(b[i])?.[1] !== label[1] ||
+      !inObjectLabels(a, i) ||
+      !inObjectLabels(b, i)
+    ) {
+      return false;
+    }
+    changed = true;
+  }
+  return changed;
 }
 
 // The forges whose API automerge talks to
@@ -123,6 +188,10 @@ export interface ForgeApi {
   merge(pr: PullRequest, sha: string, style: string): Promise<void>;
   // runs the workflow `workflow` (its file name) on the branch `ref`
   dispatch(workflow: string, ref: string): Promise<void>;
+  // the commit of the base branch the PR starts from: its files are its changes since
+  mergeBase(pr: PullRequest): Promise<string>;
+  // the content of `file` (a path of the repository) at the commit `sha`, undefined if none
+  fileAt(file: string, sha: string): Promise<string | undefined>;
 }
 
 // The time a request to the API of the forge (its answer and its body) may take: a forge that
@@ -156,14 +225,22 @@ abstract class RepositoryApi implements ForgeApi {
   abstract commitEmails(pr: number): Promise<string[]>;
   abstract files(pr: number): Promise<ChangedFile[]>;
   abstract merge(pr: PullRequest, sha: string, style: string): Promise<void>;
+  abstract mergeBase(pr: PullRequest): Promise<string>;
+  abstract fileAt(file: string, sha: string): Promise<string | undefined>;
 
-  protected async request(method: string, route: string, body?: unknown): Promise<Response> {
+  protected async request(
+    method: string,
+    route: string,
+    body?: unknown,
+    headers: Record<string, string> = {}
+  ): Promise<Response> {
     const url = `${this.apiUrl.replace(/\/+$/, "")}/repos/${this.repository}${route}`;
     const res = await this.fetchFn(url, {
       method,
       headers: {
         ...this.headers(),
-        ...(body === undefined ? {} : { "Content-Type": "application/json" })
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...headers
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(API_TIMEOUT_MS)
@@ -199,7 +276,22 @@ abstract class RepositoryApi implements ForgeApi {
       ref
     });
   }
+
+  // the text of the file at `route`, undefined on a 404 (no such file at this commit)
+  protected async text(route: string, headers: Record<string, string> = {}) {
+    try {
+      return await (await this.request("GET", route, undefined, headers)).text();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        return undefined;
+      }
+      throw err;
+    }
+  }
 }
+
+// A path of the repository in a route, each of its segments encoded
+const encodePath = (file: string) => file.split("/").map(encodeURIComponent).join("/");
 
 type Commit = { commit: { author: { email: string } } };
 
@@ -244,6 +336,17 @@ export class GiteaApi extends RepositoryApi {
       head_commit_id: sha,
       delete_branch_after_merge: true
     });
+  }
+
+  async mergeBase(pr: PullRequest): Promise<string> {
+    if (!pr.merge_base) {
+      throw new Error(`PR #${pr.number}: Gitea gave no merge_base`);
+    }
+    return pr.merge_base;
+  }
+
+  fileAt(file: string, sha: string): Promise<string | undefined> {
+    return this.text(`/raw/${encodePath(file)}?ref=${sha}`);
   }
 }
 
@@ -299,6 +402,19 @@ export class GitHubApi extends RepositoryApi {
       }
     }
   }
+
+  async mergeBase(pr: PullRequest): Promise<string> {
+    const compare = await this.get<{ merge_base_commit: { sha: string } }>(
+      `/compare/${encodeURIComponent(pr.base.ref)}...${pr.head.sha}?per_page=1`
+    );
+    return compare.merge_base_commit.sha;
+  }
+
+  fileAt(file: string, sha: string): Promise<string | undefined> {
+    return this.text(`/contents/${encodePath(file)}?ref=${sha}`, {
+      Accept: "application/vnd.github.raw+json"
+    });
+  }
 }
 
 // The API of `platform`
@@ -323,11 +439,19 @@ export interface AutomergeOptions extends Omit<AutomergeRules, "protectedPaths">
   // the workflow of Renovate (its file, e.g. renovate.yaml) run on the base branch once the PR
   // merged: see automerge
   readonly dispatch?: string;
+  // the directories of the manifests Flux deploys (distDir, relative to the root of the
+  // repository), protected: a change of a manifest there is merged if it is of CHART_LABELS only
+  readonly manifestDirs?: readonly string[];
 }
+
+// Above this number of manifests changed, the PR is not merged: they are not read
+export const MAX_MANIFESTS_READ = 100;
 
 export interface AutomergeResult {
   readonly merged: boolean;
   readonly refusals: readonly string[];
+  // the manifests changed, of CHART_LABELS only
+  readonly chartLabels?: readonly string[];
   // the workflow run once the PR merged
   readonly dispatched?: string;
 }
@@ -346,18 +470,42 @@ export async function automerge(
   options: AutomergeOptions
 ): Promise<AutomergeResult> {
   const pr = await api.pullRequest(options.pr);
-  const refusals = automergeRefusals(
-    pr,
-    await api.commitEmails(options.pr),
-    await api.files(options.pr),
-    { ...options, protectedPaths: protectedPathList }
-  );
+  const emails = await api.commitEmails(options.pr);
+  const files = await api.files(options.pr);
+  const rules = { ...options, protectedPaths: protectedPathList };
+  let refusals = automergeRefusals(pr, emails, files, rules);
+  // the manifests changed (not renamed), read only when they are all that is refused
+  const manifests = files
+    .filter((f) => !f.previous_filename)
+    .map((f) => f.filename)
+    .filter((f) => (options.manifestDirs ?? []).some((d) => isUnder(f, d)));
+  let chartLabels: string[] = [];
+  if (
+    refusals.length > 0 &&
+    manifests.length > 0 &&
+    manifests.length <= MAX_MANIFESTS_READ &&
+    automergeRefusals(pr, emails, files, rules, new Set(manifests)).length === 0
+  ) {
+    const base = await api.mergeBase(pr);
+    for (const file of manifests) {
+      const before = await api.fileAt(file, base);
+      const after = await api.fileAt(file, options.sha);
+      if (before !== undefined && after !== undefined && chartLabelsOnly(before, after)) {
+        chartLabels.push(file);
+      }
+    }
+    refusals = automergeRefusals(pr, emails, files, rules, new Set(chartLabels));
+    if (refusals.length > 0) {
+      chartLabels = [];
+    }
+  }
+  const labels = chartLabels.length > 0 ? { chartLabels } : {};
   if (refusals.length > 0 || options.dryRun) {
-    return { merged: false, refusals };
+    return { merged: false, refusals, ...labels };
   }
   await api.merge(pr, options.sha, options.style);
   if (options.dispatch === undefined) {
-    return { merged: true, refusals };
+    return { merged: true, refusals, ...labels };
   }
   try {
     await api.dispatch(options.dispatch, pr.base.ref);
@@ -370,7 +518,7 @@ export async function automerge(
       }
     );
   }
-  return { merged: true, refusals, dispatched: options.dispatch };
+  return { merged: true, refusals, ...labels, dispatched: options.dispatch };
 }
 
 // The directory of the project (the working directory) relative to the root of its git
