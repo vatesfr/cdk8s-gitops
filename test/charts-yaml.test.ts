@@ -196,6 +196,11 @@ describe("loadChartsYaml", () => {
     expect(loadChartsYaml(file(""))).toEqual({});
   });
 
+  test("a file not found: named as given", () => {
+    const charts = path.join(tmpDir("charts-yaml-test-"), "sources.yaml");
+    expect(() => loadChartsYaml(charts)).toThrow(`${charts} not found`);
+  });
+
   test("fails with every error of the file", () => {
     const charts = file("k8sApiVersion: 1.30\nhelmChart: []\n");
     expect(() => loadChartsYaml(charts)).toThrow(
