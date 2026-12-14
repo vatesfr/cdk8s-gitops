@@ -45,6 +45,11 @@ export interface ChartsConfig {
   rules?: UrlSource[];
 }
 
+// The sections of files downloaded from a URL: the kinds of URL_SOURCE_KINDS
+export type UrlSourceSection = {
+  [K in keyof ChartsConfig]-?: NonNullable<ChartsConfig[K]> extends UrlSource[] ? K : never;
+}[keyof ChartsConfig];
+
 // The keys of an entry of each list of charts.yaml: required, then optional
 const ENTRY_KEYS: Record<string, { required: string[]; optional?: string[] }> = {
   helmCharts: { required: ["repo", "name", "revision"] },

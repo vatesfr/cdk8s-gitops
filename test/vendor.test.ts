@@ -1,15 +1,14 @@
 import * as fs from "fs";
 import * as path from "path";
 import { DEFAULT_CONFIG } from "../src/config";
+import { needsDownload, vendor } from "../src/vendor";
 import {
   capiMetadataUrl,
-  needsDownload,
   toKey,
   undeclaredVendorPaths,
-  vendor,
   vendorConfigModule,
   vendoredSources
-} from "../src/vendor";
+} from "../src/vendor-layout";
 import { gitIn, tmpDir, writeFile } from "./helpers";
 
 // json-schema-to-typescript (the types of the Helm values) does not load in Jest
@@ -44,7 +43,18 @@ describe("vendoredSources", () => {
       helmCharts: [
         { repo: "oci://quay.io/jetstack/charts", name: "cert-manager", revision: "1.21.2" }
       ],
+      gitRepositories: [
+        {
+          url: "https://github.com/org/repo",
+          revision: "v1",
+          paths: ["deploy/crds"],
+          charts: { "charts/app": "app" }
+        }
+      ],
+      httpURLs: ["https://example.com/files/crds.yaml"],
       manifests: [{ name: "gateway-api", url: "https://example.com/standard-install.yaml" }],
+      // imported only: no constant
+      crdImports: [{ name: "flux", url: "https://example.com/install.yaml" }],
       capiComponents: [
         { name: "vatesinfra", url: "https://example.com/v1.0.0/infrastructure-components.yaml" }
       ],
@@ -60,6 +70,9 @@ describe("vendoredSources", () => {
   test("one constant per source, its path in the vendor directory", () => {
     expect(vendorConfigModule(sources).split("\n").slice(1, -1)).toEqual([
       'export const CERT_MANAGER_CHART_DIR = "vendor/quay.io/jetstack/charts/cert-manager@1.21.2";',
+      'export const DEPLOY_CRDS = "vendor/github.com/org/repo@v1/crds";',
+      'export const APP_CHART_DIR = "vendor/github.com/org/repo@v1/app";',
+      'export const FILES_CRDS = "vendor/example.com/files/crds.yaml";',
       'export const VATESINFRA_COMPONENTS = "vendor/capi/vatesinfra.yaml";',
       'export const VATESINFRA_METADATA = "vendor/capi/vatesinfra.metadata.yaml";',
       'export const GATEWAY_API_MANIFEST = "vendor/manifests/gateway-api.yaml";',
@@ -98,6 +111,35 @@ test("undeclaredVendorPaths: the metadata of the Cluster API providers are decla
       v
     )
   ).toEqual([path.join(v, "capi", "old.yaml")]);
+});
+
+// each URL section in its directory, the URL of each file recorded next to it
+test("undeclaredVendorPaths: the files of the URL sections", () => {
+  const v = tmpDir("vendor-test-");
+  const source = (name: string) => [{ name, url: `https://example.com/${name}` }];
+  const declared = [
+    "capi/capi.yaml",
+    "capi/capi.metadata.yaml",
+    "manifests/gateway-api.yaml",
+    "crds/flux.yaml",
+    "dashboards/nodes.json",
+    "rules/vmagent.yaml"
+  ];
+  for (const f of [...declared, ...declared.map((d) => `${d}.source`), "rules/nodes.json"]) {
+    writeFile(path.join(v, f), "x");
+  }
+  expect(
+    undeclaredVendorPaths(
+      {
+        capiComponents: source("capi"),
+        manifests: source("gateway-api"),
+        crdImports: source("flux"),
+        dashboards: source("nodes"),
+        rules: source("vmagent")
+      },
+      v
+    )
+  ).toEqual([path.join(v, "rules", "nodes.json")]);
 });
 
 test("undeclaredVendorPaths: a chart, an old revision, a repository or one of its paths removed", () => {
