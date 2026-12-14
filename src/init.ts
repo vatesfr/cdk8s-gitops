@@ -27,7 +27,7 @@ export const DEFAULT_CLUSTER = "prod";
 // renovate: datasource=npm depName=cdk8s-cli
 const CDK8S_CLI_VERSION = "^2.207.67";
 // renovate: datasource=npm depName=renovate
-const RENOVATE_VERSION = "44.148.3";
+const RENOVATE_VERSION = "44.264.1";
 const MISE_TOOLS: Readonly<Record<string, string>> = {
   // the major version: a new one is a choice (an LTS), not a bump
   node: "24",
