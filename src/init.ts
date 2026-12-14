@@ -21,15 +21,26 @@ export const DEFAULT_K8S_VERSION = "1.37";
 export const DEFAULT_CLUSTER = "prod";
 
 // The versions of the files of a new project that the package does not depend on itself;
-// the rest are its own (package.json). Renovate bumps them all in the project afterwards.
+// the rest are its own (package.json). Renovate bumps them all in the project afterwards, and
+// here (renovate.json of this repository: the `// renovate:` comments).
+// renovate: datasource=npm depName=cdk8s-cli
 const CDK8S_CLI_VERSION = "^2.207.67";
+// renovate: datasource=npm depName=renovate
 const RENOVATE_VERSION = "44.148.3";
 const MISE_TOOLS: Readonly<Record<string, string>> = {
+  // the major version: a new one is a choice (an LTS), not a bump
   node: "24",
+  // renovate: datasource=github-releases depName=helm/helm versioning=loose extractVersion=^v(?<version>\d+\.\d+)
   helm: "4.3",
+  // renovate: datasource=github-releases depName=yannh/kubeconform extractVersion=^v(?<version>.*)$
   kubeconform: "0.8.0"
 };
-const SOPS_TOOLS: Readonly<Record<string, string>> = { sops: "3.13.3", age: "1.3.2" };
+const SOPS_TOOLS: Readonly<Record<string, string>> = {
+  // renovate: datasource=github-releases depName=getsops/sops extractVersion=^v(?<version>.*)$
+  sops: "3.13.3",
+  // renovate: datasource=github-releases depName=FiloSottile/age extractVersion=^v(?<version>.*)$
+  age: "1.3.2"
+};
 
 // The Secret of the credentials of the repository, and the one of the age private key of the
 // cluster (namespace flux-system): created by hand, never committed

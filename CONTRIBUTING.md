@@ -32,6 +32,17 @@ directory when it fails.
 - Code, comments and docs in English. A comment says why, the README what a project gets.
 - `mise run ci` passes.
 
+## Dependencies
+
+Renovate (`renovate.json`, run every Monday by `.github/workflows/renovate.yaml` with the token
+of a bot) opens a pull request per update, 3 days after its release, never merged
+automatically. It bumps the packages, the tools of `mise.toml`, the actions (pinned by digest),
+and the versions a project gets from `init` or a cluster runs (the image of the exporter): a
+constant with a `// renovate: datasource=... depName=...` comment right above it, in
+`src/init.ts` or `src/pinned-images-exporter.ts`. What reaches a project (`fix(deps)`,
+`fix(init)`, `fix(images)`) gets its entry in `CHANGELOG.md` before the merge: push it on the
+branch of the pull request.
+
 ## Releasing
 
 For the maintainers:
