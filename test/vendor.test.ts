@@ -1,3 +1,4 @@
+import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -212,5 +213,82 @@ describe("a source removed from charts.yaml", () => {
       process.chdir(cwd);
     }
     expect(fs.existsSync(path.join(dir, "vendor", "manifests", "old.yaml"))).toBe(true);
+  });
+});
+
+// A repository of gitRepositories, without the network: a local one, which git clones in place
+// of its https URL (url.<base>.insteadOf, from the environment of the git commands of vendor)
+describe("gitRepositories", () => {
+  const URL = "https://git.example.com/org/manifests";
+  const env = { ...process.env };
+
+  function project(paths: string[]) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-test-"));
+    const repo = path.join(dir, "upstream");
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", repo, ...args], { stdio: "pipe" });
+    fs.mkdirSync(path.join(repo, "deploy", "crds"), { recursive: true });
+    fs.writeFileSync(
+      path.join(repo, "deploy", "crds", "a.yaml"),
+      "kind: CustomResourceDefinition\n"
+    );
+    fs.writeFileSync(path.join(repo, "README.md"), "upstream\n");
+    git("init", "-q", "-b", "main");
+    git("add", ".");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "v1");
+    git("tag", "v1");
+    process.env.GIT_CONFIG_COUNT = "2";
+    process.env.GIT_CONFIG_KEY_0 = `url.file://${repo}.insteadOf`;
+    process.env.GIT_CONFIG_VALUE_0 = URL;
+    // the --filter of the clone, on a local repository
+    process.env.GIT_CONFIG_KEY_1 = "uploadpack.allowFilter";
+    process.env.GIT_CONFIG_VALUE_1 = "true";
+    fs.writeFileSync(
+      path.join(dir, "charts.yaml"),
+      `gitRepositories:\n  - url: ${URL}\n    revision: v1\n    paths:\n${paths.map((p) => `      - ${p}\n`).join("")}`
+    );
+    return {
+      dir,
+      dest: path.join(dir, "vendor", "git.example.com", "org", "manifests@v1"),
+      config: {
+        ...DEFAULT_CONFIG,
+        chartsFile: path.join(dir, "charts.yaml"),
+        vendorDir: path.join(dir, "vendor"),
+        vendorConfigFile: path.join(dir, "src", "config-vendor.ts"),
+        helmValuesTypesDir: path.join(dir, "src", "imports", "helm-values")
+      }
+    };
+  }
+
+  beforeEach(() => jest.spyOn(console, "log").mockImplementation(() => {}));
+  afterEach(() => {
+    process.env = { ...env };
+  });
+
+  test("the paths of the repository at its revision", async () => {
+    const { dest, config } = project(["deploy/crds"]);
+    await vendor(config);
+    expect(fs.readdirSync(dest)).toEqual(["crds"]);
+    expect(fs.readdirSync(path.join(dest, "crds"))).toEqual(["a.yaml"]);
+  });
+
+  test("a path not in the repository: vendor fails, nothing vendored", async () => {
+    const { dest, config } = project(["deploy/crds", "deploy/typo"]);
+    await expect(vendor(config)).rejects.toThrow(
+      `vendor failed:\n  ${URL}@v1: not in the repository: deploy/typo`
+    );
+    expect(fs.existsSync(dest)).toBe(false);
+    expect(fs.existsSync(config.vendorConfigFile)).toBe(false);
+  });
+
+  test("a path added to a repository already vendored: vendored, without --force", async () => {
+    const first = project(["deploy/crds"]);
+    await vendor(first.config);
+    fs.writeFileSync(
+      first.config.chartsFile,
+      fs.readFileSync(first.config.chartsFile, "utf8") + "      - README.md\n"
+    );
+    await vendor(first.config);
+    expect(fs.readdirSync(first.dest).sort()).toEqual(["README.md", "crds"]);
   });
 });
