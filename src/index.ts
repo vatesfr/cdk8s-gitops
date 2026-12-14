@@ -7,19 +7,9 @@
 // loads none of it.
 
 // Charts and apps
-export {
-  applyChartNamespace,
-  Chart,
-  ChartNamespaceOptions,
-  CustomApp,
-  CustomAppProps,
-  DeepPartial,
-  Helm,
-  HELM_API_VERSIONS,
-  helmObject,
-  toYamlString,
-  TypedHelmProps
-} from "./wrapper";
+export { Chart, CustomApp, CustomAppProps, toYamlString } from "./app";
+export { DeepPartial, Helm, HELM_API_VERSIONS, helmObject, TypedHelmProps } from "./helm";
+export { applyChartNamespace, ChartNamespaceOptions } from "./chart-namespace";
 export {
   dockerConfigJson,
   RegistryCredentials,

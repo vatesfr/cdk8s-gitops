@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { ApiObject } from "cdk8s";
 import { Construct, IConstruct } from "constructs";
-import { Chart } from "./wrapper";
+import { Chart } from "./app";
 
 // The Flux of a cluster deploying the synthesized manifests of an environment: a
 // GitRepository and one Kustomization per app directory, layered so that what a directory

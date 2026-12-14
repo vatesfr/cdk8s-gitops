@@ -10,7 +10,7 @@ import {
 } from "../src/pinned-images-exporter-main";
 import { manifestDigest } from "../src/registry";
 import { PINNED_IMAGES_EXPORTER_IMAGE, PinnedImagesExporter } from "../src/pinned-images-exporter";
-import { CustomApp } from "../src/wrapper";
+import { CustomApp } from "../src/app";
 import { tmpDir } from "./helpers";
 
 const digest = (c: string) => `sha256:${c.repeat(64)}`;

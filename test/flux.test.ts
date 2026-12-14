@@ -12,7 +12,7 @@ import {
   fluxApps,
   forceJobs
 } from "../src/flux";
-import { Chart } from "../src/wrapper";
+import { Chart } from "../src/app";
 import { tmpDir } from "./helpers";
 
 const app = (dir: string, extra: Partial<FluxApp> = {}): FluxApp => ({ dir, ...extra });
