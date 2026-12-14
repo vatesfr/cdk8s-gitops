@@ -50,10 +50,8 @@ export {
   removeSecrets
 } from "./secrets";
 export { checkFile, SecretsLayout, secretsLayout } from "./secrets-check";
+export { automerge, AutomergeOptions, AutomergeResult, protectedPaths } from "./automerge";
 export {
-  automerge,
-  AutomergeOptions,
-  AutomergeResult,
   ChangedFile,
   ForgeApi,
   forgeApi,
@@ -61,6 +59,5 @@ export {
   GitHubApi,
   Platform,
   PLATFORMS,
-  protectedPaths,
   PullRequest
-} from "./automerge";
+} from "./forge";

@@ -1,4 +1,4 @@
-import { Platform } from "../automerge";
+import { Platform } from "../forge";
 import { fillTemplate, readTemplate } from "../templates";
 import { InitOptions, PROJECT_DIR } from "./options";
 import { RENOVATE_VERSION } from "./versions";

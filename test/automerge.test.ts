@@ -5,14 +5,11 @@ import {
   AutomergeRules,
   automergeRefusals,
   chartLabelsOnly,
-  forgeApi,
-  GiteaApi,
-  GitHubApi,
   isUnder,
-  PullRequest,
   protectedPaths
 } from "../src/automerge";
 import { DEFAULT_CONFIG } from "../src/config";
+import { GiteaApi, GitHubApi, PullRequest } from "../src/forge";
 
 const SHA = "a".repeat(40);
 const PATHS = protectedPaths(DEFAULT_CONFIG, "cdk8s");
@@ -471,18 +468,21 @@ describe("automerge on GitHub", () => {
       "application/vnd.github.raw+json"
     ]);
   });
-
-  test("forgeApi: the API of the platform", () => {
-    expect(forgeApi("github", "u", "o/r", "t")).toBeInstanceOf(GitHubApi);
-    expect(forgeApi("gitea", "u", "o/r", "t")).toBeInstanceOf(GiteaApi);
-  });
 });
 
 // The command runs with a token that can merge, in the job of a PR whose packages are not
 // reviewed: it must load no package (automerge-cli.ts)
 test("cdk8s-gitops-automerge imports only node and its own modules", () => {
-  const allowed = new Set(["child_process", "path", "fs", "util", "./automerge", "./config"]);
-  for (const file of ["automerge-cli.ts", "automerge.ts", "config.ts"]) {
+  const allowed = new Set([
+    "child_process",
+    "path",
+    "fs",
+    "util",
+    "./automerge",
+    "./config",
+    "./forge"
+  ]);
+  for (const file of ["automerge-cli.ts", "automerge.ts", "config.ts", "forge.ts"]) {
     const source = fs.readFileSync(path.join(__dirname, "..", "src", file), "utf8");
     const imports = [...source.matchAll(/from "([^"]+)"/g)].map((m) => m[1]);
     expect(imports.filter((i) => !allowed.has(i))).toEqual([]);

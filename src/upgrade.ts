@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { Document, isMap, isScalar, isSeq, Pair, parseDocument, Scalar, YAMLMap } from "yaml";
-import { PLATFORMS } from "./automerge";
+import { PLATFORMS } from "./forge";
 import { repositoryRoot } from "./git";
 import { MiseTask, miseTasks } from "./init/mise";
 import { HOOKS_DIR, SOPS_FILE } from "./init/repository";
