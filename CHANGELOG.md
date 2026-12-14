@@ -5,6 +5,11 @@
 - A YAML or JSON file that a command cannot parse (`cdk8s.yaml`, `renovate.json`, `images.lock.yaml`, the `Chart.yaml`, `values.yaml` and `values.schema.json` of a vendored chart, the Docker config) is named in the error: only the error of the parser was printed
 - `readManifests` fails on a directory that does not exist with `<dir>: no such directory`
 - `secrets check` and the other commands read up to 256 MiB from git (`git ls-files` of a large repository): 1 MiB before, for some of them
+- `secrets new`: a namespaces file (`namespacesFile`) that cannot be read, or without its `NAMESPACES` object, fails. The Secret was written in the namespace `default`, silently
+- `new`, `secrets new`: an app whose key is a key of an object nested in `NAMESPACES` (`monitoring: { grafana: ... }`) is not taken for an app of `NAMESPACES`: `new grafana` did not add `grafana` to it (its chart, using `NAMESPACES.grafana`, did not compile), `secrets new grafana` referenced `NAMESPACES.grafana` too
+- `vendor` and `update-imports` keep the comments of `charts.yaml`: they rewrote it without them. Its form is the same (the one the Renovate preset reads: block style, unquoted values, no blank line inside a section), the blank lines before a section kept
+- `upgrade` finds the checkout of the automerge job with a YAML parser, no longer by the indentation of the lines; the rest of the workflow is still left as it was. An empty `with:` gets the `ref`, a `with:` in flow style (`{ ... }`) is to fix by hand
+- `PinnedImagesExporter`: `intervalSeconds` that is not a whole number of seconds fails at the synth, and the program fails at its start on an `INTERVAL_SECONDS`, `PORT` or `START_DELAY_SECONDS` that is not a number: it checked the images every millisecond. Its ConfigMap changes (its program): the exporter restarts once
 
 Upgrading: nothing to change.
 

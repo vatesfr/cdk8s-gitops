@@ -1,5 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
+import { Document, isMap, isScalar, isSeq, Pair, parseDocument, Scalar, YAMLMap } from "yaml";
 import { repositoryRoot } from "./git";
 import { MiseTask, miseTasks } from "./init";
 import { packageVersion, presetReference } from "./renovate-preset";
@@ -80,74 +81,97 @@ const CI_WORKFLOWS = [".gitea/workflows/ci.yaml", ".github/workflows/ci.yaml"];
 // The checkout of the base branch, for the automerge job
 const BASE_REF = "ref: ${{ github.base_ref }}";
 
-const indentOf = (line: string) => line.length - line.trimStart().length;
-// a line that ends no block: blank, or a comment
-const blankOrComment = (line: string) => /^\s*(#.*)?$/.test(line);
-
-// The end of the block starting at `start`: the next line indented `indent` or less (blank
-// lines and comments aside)
-function blockEnd(lines: readonly string[], start: number, indent: number): number {
-  let end = start + 1;
-  while (end < lines.length && (blankOrComment(lines[end]) || indentOf(lines[end]) > indent)) {
-    end++;
+// The step of actions/checkout of the automerge job of a CI workflow (the job running
+// cdk8s-gitops-automerge), if it has one
+function automergeCheckout(doc: Document): YAMLMap | undefined {
+  const jobs = doc.get("jobs");
+  if (!isMap(jobs)) {
+    return undefined;
   }
-  return end;
+  for (const { value: job } of jobs.items) {
+    const steps = isMap(job) ? job.get("steps") : undefined;
+    if (!isSeq(steps)) {
+      continue;
+    }
+    const maps = steps.items.filter((s): s is YAMLMap => isMap(s));
+    if (maps.some((s) => String(s.get("run") ?? "").includes("cdk8s-gitops-automerge"))) {
+      return maps.find((s) => /^actions\/checkout@/.test(String(s.get("uses") ?? "")));
+    }
+  }
+  return undefined;
+}
+
+// The pair `key` of `map`
+const pairOf = (map: YAMLMap, key: string): Pair | undefined =>
+  map.items.find((p) => isScalar(p.key) && p.key.value === key);
+
+// The column of the offset `at` of `text`, and the start of its line
+const columnOf = (text: string, at: number): number => at - (text.lastIndexOf("\n", at - 1) + 1);
+const lineStart = (text: string, at: number): number => text.lastIndexOf("\n", at - 1) + 1;
+// The start of the line after the one of the offset `at`
+function nextLine(text: string, at: number): number {
+  const end = text.indexOf("\n", at);
+  return end < 0 ? text.length : end + 1;
+}
+
+// `lines` inserted in `text` at the start of a line (`at`)
+function insertLines(text: string, at: number, lines: readonly string[]): string {
+  const before = at === text.length && !text.endsWith("\n") ? `${text}\n` : text.slice(0, at);
+  return `${before}${lines.join("\n")}\n${text.slice(at)}`;
 }
 
 // `content` (a CI workflow) with its automerge job (the job running cdk8s-gitops-automerge)
 // checking out the base branch: `ref: ${{ github.base_ref }}` added under `with:` of its
 // actions/checkout step (0.26.0: before, the token that can merge ran the code of the pull
-// request), the rest of the text unchanged. Undefined when it does already, or has no automerge
-// job. Throws on a `ref` of another value: the project changed it, to fix by hand.
+// request), the rest of the text unchanged: the YAML parsed to find where, the line inserted
+// there. Undefined when it does already, or has no automerge job. Throws on a `ref` of another
+// value (the project changed it) or a `with:` that is not a block: to fix by hand.
 export function upgradeAutomergeCheckout(content: string): string | undefined {
-  const lines = content.split("\n");
-  const run = lines.findIndex((l) => !blankOrComment(l) && l.includes("cdk8s-gitops-automerge"));
-  const jobs = lines.findIndex((l) => /^jobs:\s*(#.*)?$/.test(l));
-  if (run < 0 || jobs < 0 || run < jobs) {
+  const doc = parseDocument(content);
+  if (doc.errors.length > 0) {
+    throw new Error(`not valid YAML: ${doc.errors[0].message}`);
+  }
+  const step = automergeCheckout(doc);
+  if (step === undefined) {
     return undefined;
   }
-  // the job: the last header at the indentation of the jobs before the command
-  const jobIndent = indentOf(lines.slice(jobs + 1).find((l) => !blankOrComment(l)) ?? "");
-  let job = run;
-  while (job > jobs && (blankOrComment(lines[job]) || indentOf(lines[job]) !== jobIndent)) {
-    job--;
-  }
-  const jobEnd = blockEnd(lines, job, jobIndent);
-  const uses = lines
-    .slice(job, jobEnd)
-    .findIndex((l) => /^\s*(- )?uses:\s*["']?actions\/checkout@/.test(l));
-  if (uses < 0) {
-    return undefined;
-  }
-  const usesLine = job + uses;
-  // the keys of the step: at the indentation of `uses`, after the "- " of the list item
-  const keyIndent =
-    indentOf(lines[usesLine]) + (lines[usesLine].trimStart().startsWith("- ") ? 2 : 0);
-  let stepStart = usesLine;
-  while (!lines[stepStart].trimStart().startsWith("- ")) stepStart--;
-  const stepEnd = blockEnd(lines, stepStart, keyIndent - 2);
-  const withLine = lines
-    .slice(stepStart, stepEnd)
-    .findIndex((l) => indentOf(l) === keyIndent && /^\s*(- )?with:\s*(#.*)?$/.test(l));
   const pad = (n: number) => " ".repeat(n);
-  if (withLine < 0) {
-    lines.splice(usesLine + 1, 0, `${pad(keyIndent)}with:`, `${pad(keyIndent + 2)}${BASE_REF}`);
-    return lines.join("\n");
+  const withPair = pairOf(step, "with");
+  if (withPair === undefined) {
+    // after the line of `uses:`, at its indentation
+    const uses = pairOf(step, "uses")!;
+    const keyStart = (uses.key as Scalar).range![0];
+    const column = columnOf(content, keyStart);
+    const valueEnd = (uses.value as Scalar).range![1];
+    return insertLines(content, nextLine(content, valueEnd), [
+      `${pad(column)}with:`,
+      `${pad(column + 2)}${BASE_REF}`
+    ]);
   }
-  const withStart = stepStart + withLine;
-  const withEnd = blockEnd(lines, withStart, keyIndent);
-  const ref = lines.slice(withStart + 1, withEnd).find((l) => /^\s*ref:/.test(l));
+  const options = withPair.value;
+  const withStart = (withPair.key as Scalar).range![0];
+  if (isScalar(options) && options.value === null) {
+    // an empty `with:`: the ref under it
+    const column = columnOf(content, withStart) + 2;
+    return insertLines(content, nextLine(content, withStart), [`${pad(column)}${BASE_REF}`]);
+  }
+  if (!isMap(options) || options.flow) {
+    throw new Error(`the with: of the checkout of its automerge job: ${BASE_REF} to add`);
+  }
+  const ref = options.get("ref");
   if (ref !== undefined) {
-    if (ref.trim().replace(/\s+#.*$/, "") === BASE_REF) {
+    if (`ref: ${ref}` === BASE_REF) {
       return undefined;
     }
     throw new Error(
-      `its automerge job checks out ${ref.trim()}: it must check out the base branch (${BASE_REF})`
+      `its automerge job checks out ref: ${ref}: it must check out the base branch (${BASE_REF})`
     );
   }
-  const child = lines.slice(withStart + 1, withEnd).find((l) => !blankOrComment(l));
-  lines.splice(withStart + 1, 0, `${pad(child ? indentOf(child) : keyIndent + 2)}${BASE_REF}`);
-  return lines.join("\n");
+  // first under `with:`, at the indentation of its keys
+  const first = (options.items[0].key as Scalar).range![0];
+  return insertLines(content, lineStart(content, first), [
+    `${pad(columnOf(content, first))}${BASE_REF}`
+  ]);
 }
 
 // Brings mise.toml, the preset of renovate.json and the automerge job of the CI workflow up to

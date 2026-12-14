@@ -227,6 +227,28 @@ ${step}
     );
   });
 
+  test("an empty with:, comments: the line inserted, the rest of the text as it was", () => {
+    const workflow = (checkout: string) => `jobs:
+  # merges the PRs of Renovate
+  automerge:
+    steps:
+      - name: "checkout"   # the base branch
+        uses: 'actions/checkout@v7'
+${checkout}
+      - run: |
+          npx --no-install cdk8s-gitops-automerge --pr 1
+`;
+    expect(upgradeAutomergeCheckout(workflow("        with:"))).toBe(
+      workflow("        with:\n          ref: ${{ github.base_ref }}")
+    );
+    expect(upgradeAutomergeCheckout(workflow("        with:\n            fetch-depth: 1"))).toBe(
+      workflow("        with:\n            ref: ${{ github.base_ref }}\n            fetch-depth: 1")
+    );
+    expect(() => upgradeAutomergeCheckout(workflow("        with: { fetch-depth: 1 }"))).toThrow(
+      "the with: of the checkout of its automerge job: ref: ${{ github.base_ref }} to add"
+    );
+  });
+
   test("no automerge job: nothing to change", () => {
     expect(
       upgradeAutomergeCheckout(

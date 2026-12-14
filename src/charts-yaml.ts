@@ -1,6 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
-import { parse, stringify } from "yaml";
+import { isCollection, isScalar, parse, parseDocument, visit } from "yaml";
 
 // A Helm chart, from an HTTP repository or an OCI registry (oci://...)
 export interface HelmChart {
@@ -242,9 +242,27 @@ export function loadChartsYaml(file = "charts.yaml"): ChartsConfig {
   return (raw ?? {}) as ChartsConfig;
 }
 
-// Rewrites charts.yaml in the canonical YAML format (stable diffs)
+// Rewrites charts.yaml in the form the regexes of the Renovate preset read, line by line: block
+// style, plain scalars where YAML allows them (`revision: v1.2.3`, not "v1.2.3"), no blank line
+// inside a section (it ends the section for them). The comments are kept, and the blank lines
+// before a section.
 export function formatChartsYaml(file = "charts.yaml"): void {
-  fs.writeFileSync(path.resolve(file), stringify(loadChartsYaml(file)));
+  loadChartsYaml(file); // checked first
+  const doc = parseDocument(fs.readFileSync(path.resolve(file), "utf8"));
+  visit(doc, {
+    Node(key, node, ancestors) {
+      if (isCollection(node)) {
+        node.flow = false;
+      } else if (isScalar(node)) {
+        node.type = undefined; // the style the stringifier chooses: plain, unless ambiguous
+      }
+      // the key of a section: [document, the map of charts.yaml, its pair]
+      if (!(key === "key" && ancestors.length === 3)) {
+        node.spaceBefore = false;
+      }
+    }
+  });
+  fs.writeFileSync(path.resolve(file), doc.toString());
 }
 
 // "1.37.0" -> "1.37". `k8sApiVersion` in charts.yaml is the single source of the target

@@ -161,10 +161,30 @@ async function listPods(fetchFn: typeof fetch = fetch): Promise<any[]> {
   return pods;
 }
 
+// The number of the environment variable `name`, `fallback` when not set. Not a number, or less
+// than `min`, fails: setInterval runs its function every millisecond with NaN
+export function envNumber(
+  name: string,
+  fallback: number,
+  min = 1,
+  env: NodeJS.ProcessEnv = process.env
+): number {
+  const raw = env[name];
+  if (raw === undefined || raw.trim() === "") {
+    return fallback;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < min) {
+    throw new Error(`${name}=${raw}: a number, at least ${min}`);
+  }
+  return value;
+}
+
 async function main(): Promise<void> {
-  const interval = Number(process.env.INTERVAL_SECONDS ?? 21600) * 1000;
+  const interval = envNumber("INTERVAL_SECONDS", 21600) * 1000;
   const exclude = (process.env.EXCLUDE ?? "").split(",").filter((p) => p);
-  const port = Number(process.env.PORT ?? 8080);
+  const port = envNumber("PORT", 8080);
+  const startDelay = envNumber("START_DELAY_SECONDS", 10, 0) * 1000;
 
   let statuses = new Map<string, PinnedImageStatus>();
   let lastCheck: number | undefined;
@@ -212,7 +232,7 @@ async function main(): Promise<void> {
     .listen(port);
 
   // the network of a new pod may not be ready yet (its first requests failed)
-  await new Promise((r) => setTimeout(r, Number(process.env.START_DELAY_SECONDS ?? 10) * 1000));
+  await new Promise((r) => setTimeout(r, startDelay));
   await check();
   setInterval(check, interval);
 }

@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { parse } from "yaml";
-import { chartsConfigErrors, loadChartsYaml } from "../src/charts-yaml";
+import { chartsConfigErrors, formatChartsYaml, loadChartsYaml } from "../src/charts-yaml";
 import { tmpDir } from "./helpers";
 
 // every section, as a project writes them
@@ -131,6 +131,41 @@ describe("chartsConfigErrors", () => {
       'gitRepositories[1]: "paths" or "charts": what to vendor from the repository'
     ]);
   });
+});
+
+// The form the regexes of the Renovate preset read, the comments kept
+test("formatChartsYaml: block style, plain scalars, no blank line in a section, the comments", () => {
+  const file = path.join(tmpDir("charts-yaml-test-"), "charts.yaml");
+  fs.writeFileSync(
+    file,
+    `# the sources of the project
+k8sApiVersion: "1.37.0"
+
+helmCharts:
+  # pinned: the CRDs need a migration first
+  - repo: "oci://quay.io/jetstack/charts"
+    name: cert-manager
+
+    revision: 'v1.21.2' # see the upgrade notes
+  - {repo: https://grafana.github.io/helm-charts, name: grafana, revision: "10.1"}
+`
+  );
+  formatChartsYaml(file);
+  const formatted = `# the sources of the project
+k8sApiVersion: 1.37.0
+
+helmCharts:
+  # pinned: the CRDs need a migration first
+  - repo: oci://quay.io/jetstack/charts
+    name: cert-manager
+    revision: v1.21.2 # see the upgrade notes
+  - repo: https://grafana.github.io/helm-charts
+    name: grafana
+    revision: "10.1"
+`;
+  expect(fs.readFileSync(file, "utf8")).toBe(formatted);
+  formatChartsYaml(file);
+  expect(fs.readFileSync(file, "utf8")).toBe(formatted);
 });
 
 describe("loadChartsYaml", () => {
