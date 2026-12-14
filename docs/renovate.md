@@ -34,9 +34,9 @@ which the hosted Renovate app cannot run. `init` writes a workflow for GitHub or
 
 - **Every section of `charts.yaml`** has a custom manager: `helmCharts` (HTTP repository or OCI
   registry), `gitRepositories`, `capiComponents`, `manifests` of GitHub releases, `dashboards`
-  (by tag or by commit), `rules`. Each source is read in its own section only, with its
-  `depType` for the labels and the commit message. The versions of `src/versions.ts` are updated
-  too, through their `// renovate:` comments (see
+  (by tag, or by commit: the last one of the default branch), `rules`. Each source is read in
+  its own section only, with its `depType` for the labels and the commit message. The versions
+  of `src/versions.ts` are updated too, through their `// renovate:` comments (see
   [check-versions](commands.md#check-versions)).
 - **The output is regenerated in the pull request.** A bump in `cdk8s/` runs `mise run install`
   and `mise run regenerate` (vendor, synth, imports), and commits the result. If it did not,

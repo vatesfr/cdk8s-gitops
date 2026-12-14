@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Renovate preset: a dashboard pinned to a commit (`dashboards:` of `charts.yaml`) follows the default branch of its repository (`HEAD`), not `master`: on a repository whose default branch is `main` (`fluxcd/flux2-monitoring-example`, `adinhodovic/blackbox-exporter-mixin`), Renovate failed with "Could not determine new digest for update" and never bumped it
+
+Upgrading: nothing to change.
+
 ## 0.27.0
 
 - `upgrade` makes the `automerge` job of the CI workflow (`.gitea/workflows/ci.yaml`, `.github/workflows/ci.yaml`) check out the base branch: it adds `ref: ${{ github.base_ref }}` under `with:` of its `actions/checkout` step, the fix of 0.26.0 that was only in the CHANGELOG. `upgrade --check` fails without it; a `ref` of another value fails `upgrade`, to fix by hand
