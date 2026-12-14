@@ -351,7 +351,7 @@ export function writeChartsSchema(): void {
 export function loadChartsYaml(file = "charts.yaml"): ChartsConfig {
   const chartsFile = path.resolve(file);
   if (!fs.existsSync(chartsFile)) {
-    throw new Error(`charts.yaml not found at ${chartsFile}`);
+    throw new Error(`${file} not found`);
   }
   const raw: unknown = parse(fs.readFileSync(chartsFile, "utf8"));
   const errors = chartsConfigErrors(raw);
