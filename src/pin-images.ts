@@ -1,3 +1,4 @@
+import { execSync } from "child_process";
 import * as fs from "fs";
 import { parseAllDocuments } from "yaml";
 import { loadChartsYaml } from "./charts-yaml";
@@ -132,6 +133,20 @@ export async function pinImages(
       ...lines
     ]
   };
+}
+
+// `pin-images`: pinImages, its lines printed, then the synth (synthCommand) if the lock changed:
+// the manifests with the new digests. Whether it succeeded
+export async function pinProjectImages(
+  config: ProjectConfig,
+  options: PinImagesOptions = {}
+): Promise<boolean> {
+  const { ok, changed, lines } = await pinImages(config, options);
+  lines.forEach((line) => (ok ? console.log : console.error)(line));
+  if (changed) {
+    execSync(config.synthCommand, { cwd: config.root, stdio: "inherit" });
+  }
+  return ok;
 }
 
 // The errors of the pinning of the project, offline: an image not pinned (`pin-images` not run

@@ -14,7 +14,13 @@ import {
   pinImagesInText,
   readImageLock
 } from "../src/image-lock";
-import { checkPinned, checkProjectImages, pinImages, yamlTextImages } from "../src/pin-images";
+import {
+  checkPinned,
+  checkProjectImages,
+  pinImages,
+  pinProjectImages,
+  yamlTextImages
+} from "../src/pin-images";
 import { CustomApp } from "../src/wrapper";
 import { tmpDir } from "./helpers";
 
@@ -310,6 +316,25 @@ describe("pinImages", () => {
     expect(result.ok).toBe(false);
     expect(result.lines[0]).toMatch(/^ERROR: r\.io\/missing:1: not found/);
     expect(readImageLock(config.imagesLockFile)).toEqual({});
+  });
+});
+
+describe("pinProjectImages", () => {
+  test("the synth when the lock changed, in the project", async () => {
+    const log = jest.spyOn(console, "log").mockImplementation(() => {});
+    // an image pinned by its chart: no registry asked
+    const config = project([`quay.io/cilium:1@${B}`]);
+    const root = path.dirname(config.distDir);
+    const synthesized = path.join(root, "synthesized");
+    const synth = { ...config, root, synthCommand: "touch synthesized" };
+    expect(await pinProjectImages(synth, { init: true })).toBe(true);
+    expect(fs.existsSync(synthesized)).toBe(true);
+
+    fs.rmSync(synthesized);
+    expect(await pinProjectImages(synth)).toBe(true);
+    expect(fs.existsSync(synthesized)).toBe(false);
+    expect(log).toHaveBeenLastCalledWith(`${config.imagesLockFile} is up to date (0 images)`);
+    log.mockRestore();
   });
 });
 
