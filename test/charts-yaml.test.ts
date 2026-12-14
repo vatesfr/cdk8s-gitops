@@ -1,7 +1,13 @@
 import * as fs from "fs";
 import * as path from "path";
 import { parse } from "yaml";
-import { chartsConfigErrors, formatChartsYaml, loadChartsYaml } from "../src/charts-yaml";
+import {
+  CHARTS_SCHEMA_FILE,
+  chartsConfigErrors,
+  chartsSchema,
+  formatChartsYaml,
+  loadChartsYaml
+} from "../src/charts-yaml";
 import { tmpDir } from "./helpers";
 
 // every section, as a project writes them
@@ -131,6 +137,11 @@ describe("chartsConfigErrors", () => {
       'gitRepositories[1]: "paths" or "charts": what to vendor from the repository'
     ]);
   });
+});
+
+// shipped for the editors: `mise run charts-schema` writes it again after a change of the spec
+test("charts.schema.json is the schema of the spec of chartsConfigErrors", () => {
+  expect(JSON.parse(fs.readFileSync(CHARTS_SCHEMA_FILE, "utf8"))).toEqual(chartsSchema());
 });
 
 // The form the regexes of the Renovate preset read, the comments kept

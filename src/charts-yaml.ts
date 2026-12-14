@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { isCollection, isScalar, parse, parseDocument, visit } from "yaml";
+import { URL_SOURCE_KINDS } from "./vendor-layout";
 
 // A Helm chart, from an HTTP repository or an OCI registry (oci://...)
 export interface HelmChart {
@@ -50,23 +51,35 @@ export type UrlSourceSection = {
   [K in keyof ChartsConfig]-?: NonNullable<ChartsConfig[K]> extends UrlSource[] ? K : never;
 }[keyof ChartsConfig];
 
-// The keys of an entry of each list of charts.yaml: required, then optional
-const ENTRY_KEYS: Record<string, { required: string[]; optional?: string[] }> = {
-  helmCharts: { required: ["repo", "name", "revision"] },
-  gitRepositories: { required: ["url", "revision"], optional: ["paths", "charts"] },
-  capiComponents: { required: ["name", "url"] },
-  manifests: { required: ["name", "url"] },
-  crdImports: { required: ["name", "url"] },
-  dashboards: { required: ["name", "url"] },
-  rules: { required: ["name", "url"] }
+// A JSON Schema (draft-07)
+export type JsonSchema = Record<string, unknown>;
+
+// A value of charts.yaml, declared once for its errors (chartsConfigErrors) and its JSON Schema
+// (charts.schema.json, with which an editor completes and checks charts.yaml). The schema is
+// close to the errors, not all of them: a URL is a pattern there, a name used twice not seen.
+interface Field<T> {
+  readonly schema: JsonSchema;
+  // What is wrong with `value`, named `label` in the messages (a missing value: the mapping's)
+  readonly errors: (value: unknown, label: string) => string[];
+  // Never set: the type of the value, which Fields checks against ChartsConfig
+  readonly type?: T;
+}
+type Optional<T> = Field<T> & { readonly optional: true };
+
+// The fields of a mapping of type T: one per key, of its type, optional when the key is. A
+// field missing, unknown or of another type than in ChartsConfig does not compile.
+type Fields<T> = {
+  readonly [K in keyof T]-?: undefined extends T[K]
+    ? Optional<NonNullable<T[K]>>
+    : Field<T[K]> & { readonly optional?: never };
 };
-const CHARTS_KEYS = ["k8sApiVersion", "httpURLs", ...Object.keys(ENTRY_KEYS)];
-// The sections whose entries are vendored as <dir>/<name>.<ext>: a name once per section
-const URL_SOURCE_SECTIONS = ["capiComponents", "manifests", "crdImports", "dashboards", "rules"];
 
 const K8S_VERSION = /^v?(\d+)\.(\d+)(\.\d+)?$/;
 // A name is a file or directory name of the vendor directory (no "/", nor "..")
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+// A path inside a repository: relative, without a ".." segment
+const REPOSITORY_PATH = /^(?!\/)(?!(.*\/)?\.\.(\/|$)).+$/;
+const HTTP = ["https:", "http:"];
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -110,65 +123,202 @@ function urlError(value: string, protocols: readonly string[]): string | undefin
     : `not a ${protocols.map((p) => `${p}//`).join(" or ")} URL: ${value}`;
 }
 
-// A path inside the repository: relative, without ".."
-function isRepositoryPath(value: unknown): boolean {
-  return (
-    typeof value === "string" &&
-    value !== "" &&
-    !path.isAbsolute(value) &&
-    !value.split("/").includes("..")
+// A string, and what `check` finds wrong with it
+function string(
+  schema: JsonSchema = {},
+  check: (value: string, label: string) => string | undefined = () => undefined
+): Field<string> {
+  return {
+    schema: { type: "string", minLength: 1, ...schema },
+    errors: (value, label) => {
+      const error =
+        typeof value === "string" ? check(value, label) : `${label} ${notString(value)}`;
+      return error === undefined ? [] : [error];
+    }
+  };
+}
+
+function matching(pattern: RegExp, what: string): Field<string> {
+  return string({ pattern: pattern.source }, (value, label) =>
+    pattern.test(value) ? undefined : `${label} must be ${what}: ${value}`
   );
 }
 
-function entryErrors(section: string, entry: Record<string, unknown>): string[] {
-  const { required, optional = [] } = ENTRY_KEYS[section];
-  const errors: string[] = [];
-  for (const key of Object.keys(entry)) {
-    if (!required.includes(key) && !optional.includes(key)) {
-      errors.push(unknownKey(key, [...required, ...optional]));
-    }
-  }
-  for (const key of required) {
-    const value = entry[key];
-    if (value === undefined || value === null || value === "") {
-      errors.push(`missing "${key}"`);
-    } else if (typeof value !== "string") {
-      errors.push(`"${key}" ${notString(value)}`);
-    } else if (key === "name" && !NAME.test(value)) {
-      errors.push(`"name" must be a file name (letters, digits, ".", "_", "-"): ${value}`);
-    } else if (key === "repo" || key === "url") {
-      // a Helm repository over HTTP or an OCI registry; the others, files over HTTP
-      const protocols = key === "repo" ? ["https:", "http:", "oci:"] : ["https:", "http:"];
-      const error = urlError(value, protocols);
-      if (error) {
-        errors.push(`"${key}": ${error}`);
-      }
-    }
-  }
-  if (section === "gitRepositories") {
-    const { paths, charts } = entry;
-    if (paths === undefined && charts === undefined) {
-      errors.push(`"paths" or "charts": what to vendor from the repository`);
-    }
-    if (paths !== undefined && (!Array.isArray(paths) || !paths.every(isRepositoryPath))) {
-      errors.push(`"paths" must be a list of paths in the repository`);
-    }
-    if (
-      charts !== undefined &&
-      (!isObject(charts) ||
-        !Object.entries(charts).every(
-          ([p, name]) => isRepositoryPath(p) && typeof name === "string" && NAME.test(name)
-        ))
-    ) {
-      errors.push(`"charts" must map a path in the repository to a chart name`);
-    }
-  }
-  return errors;
+function url(protocols: readonly string[]): Field<string> {
+  const schemes = protocols.map((p) => p.slice(0, -1)).join("|");
+  return string({ format: "uri", pattern: `^(${schemes})://[^/]` }, (value, label) => {
+    const error = urlError(value, protocols);
+    return error && `${label}: ${error}`;
+  });
 }
 
-// What is wrong in charts.yaml (its parsed content): an unknown key (a typo, silently ignored
-// otherwise), a missing or mistyped value, a name that is not a file name, a URL that is not
-// one, a source named twice in its section (the second would overwrite the first)
+const text = string();
+const fileName = matching(NAME, 'a file name (letters, digits, ".", "_", "-")');
+
+const repositoryPaths: Field<string[]> = {
+  schema: { type: "array", items: { type: "string", pattern: REPOSITORY_PATH.source } },
+  errors: (value, label) =>
+    Array.isArray(value) && value.every((p) => typeof p === "string" && REPOSITORY_PATH.test(p))
+      ? []
+      : [`${label} must be a list of paths in the repository`]
+};
+
+const chartNames: Field<Record<string, string>> = {
+  schema: {
+    type: "object",
+    propertyNames: { pattern: REPOSITORY_PATH.source },
+    additionalProperties: { type: "string", pattern: NAME.source }
+  },
+  errors: (value, label) =>
+    isObject(value) &&
+    Object.entries(value).every(
+      ([p, name]) => REPOSITORY_PATH.test(p) && typeof name === "string" && NAME.test(name)
+    )
+      ? []
+      : [`${label} must map a path in the repository to a chart name`]
+};
+
+function optional<T>(field: Field<T>): Optional<T> {
+  return { ...field, optional: true };
+}
+
+function described<F extends Field<unknown>>(description: string, field: F): F {
+  return { ...field, schema: { description, ...field.schema } };
+}
+
+// A section: a list (`manifests:` with nothing under it, an empty one), each entry named by its
+// name in the messages. `uniqueNames`: a name once, it names the vendored file.
+function list<T>(item: Field<T>, options: { of?: string; uniqueNames?: boolean } = {}): Field<T[]> {
+  return {
+    schema: { type: ["array", "null"], items: item.schema },
+    errors: (value, label) => {
+      if (value === null) {
+        return [];
+      }
+      if (!Array.isArray(value)) {
+        return [`${label} must be a list${options.of ? ` of ${options.of}` : ""}`];
+      }
+      const names = new Set<string>();
+      return value.flatMap((entry, i) => {
+        const name = isObject(entry) && typeof entry.name === "string" ? entry.name : undefined;
+        const where = `${label}[${i}]${name === undefined ? "" : ` (${name})`}`;
+        const errors = item.errors(entry, where);
+        if (options.uniqueNames && name !== undefined) {
+          if (names.has(name)) {
+            errors.push(`${where}: "name" used twice in ${label}, it names the vendored file`);
+          }
+          names.add(name);
+        }
+        return errors;
+      });
+    }
+  };
+}
+
+// A mapping of `fields`, an unknown key reported (a typo, silently ignored otherwise) with the
+// key it is close to. `anyOf`: at least one of these keys, and why. Its keys are named as they
+// are at the top of charts.yaml (no label), quoted after the label of an entry.
+function mapping<T>(
+  fields: Fields<T>,
+  anyOf?: { keys: (keyof T & string)[]; why: string }
+): Field<T> {
+  const entries = Object.entries(fields) as [string, Field<unknown> & { optional?: true }][];
+  const keys = entries.map(([key]) => key);
+  const required = entries.filter(([, field]) => !field.optional).map(([key]) => key);
+  return {
+    schema: {
+      type: "object",
+      properties: Object.fromEntries(entries.map(([key, field]) => [key, field.schema])),
+      ...(required.length > 0 && { required }),
+      ...(anyOf && { anyOf: anyOf.keys.map((key) => ({ required: [key] })) }),
+      additionalProperties: false
+    },
+    errors: (value, label) => {
+      if (!isObject(value)) {
+        return [`${label} must be a mapping (${required.join(", ")})`];
+      }
+      const named = (key: string) => (label ? `"${key}"` : key);
+      const errors = Object.keys(value)
+        .filter((key) => !keys.includes(key))
+        .map((key) => unknownKey(key, keys));
+      for (const [key, field] of entries) {
+        const v = value[key];
+        if (!field.optional && (v === undefined || v === null || v === "")) {
+          errors.push(`missing ${named(key)}`);
+        } else if (v !== undefined) {
+          errors.push(...field.errors(v, named(key)));
+        }
+      }
+      if (anyOf && anyOf.keys.every((key) => value[key] === undefined)) {
+        errors.push(`${anyOf.keys.map(named).join(" or ")}: ${anyOf.why}`);
+      }
+      return label ? errors.map((e) => `${label}: ${e}`) : errors;
+    }
+  };
+}
+
+const URL_SOURCE = mapping<UrlSource>({ name: fileName, url: url(HTTP) });
+
+// The URL sections, from the table of their kinds
+const URL_SECTIONS = Object.fromEntries(
+  Object.entries(URL_SOURCE_KINDS).map(([section, { description, dir, files }]) => [
+    section,
+    optional(
+      described(
+        `${description}: vendor/${dir}/<name>${files[0].ext}`,
+        list(URL_SOURCE, { uniqueNames: true })
+      )
+    )
+  ])
+) as { [S in UrlSourceSection]: Optional<UrlSource[]> };
+
+const CHARTS = mapping<ChartsConfig>({
+  k8sApiVersion: optional(
+    described(
+      "The Kubernetes version of the clusters: the types of `cdk8s import`, the --kube-version " +
+        "of Helm, the schemas of kubeconform",
+      matching(K8S_VERSION, "a Kubernetes version (1.37.0)")
+    )
+  ),
+  helmCharts: optional(
+    described(
+      "Helm charts: vendor/<host>/<path>/<name>@<revision>",
+      list(
+        mapping<HelmChart>({
+          repo: described("An HTTP repository or an OCI registry (oci://)", url([...HTTP, "oci:"])),
+          name: fileName,
+          revision: text
+        })
+      )
+    )
+  ),
+  gitRepositories: optional(
+    described(
+      "Paths of Git repositories at a revision: vendor/<host>/<path>@<revision>/",
+      list(
+        mapping<GitRepository>(
+          {
+            url: url(HTTP),
+            revision: text,
+            paths: optional(described("Plain files, vendored by their base name", repositoryPaths)),
+            charts: optional(
+              described("Helm charts: path in the repository -> name of the chart", chartNames)
+            )
+          },
+          { keys: ["paths", "charts"], why: "what to vendor from the repository" }
+        )
+      )
+    )
+  ),
+  httpURLs: optional(
+    described("URLs of plain files: vendor/<host>/<path>", list(url(HTTP), { of: "URLs" }))
+  ),
+  ...URL_SECTIONS
+});
+
+// What is wrong in charts.yaml (its parsed content): an unknown key, a missing or mistyped
+// value, a name that is not a file name, a URL that is not one, a source named twice in its
+// section (the second would overwrite the first)
 export function chartsConfigErrors(raw: unknown): string[] {
   if (raw === null || raw === undefined) {
     return [];
@@ -176,61 +326,25 @@ export function chartsConfigErrors(raw: unknown): string[] {
   if (!isObject(raw)) {
     return ["must be a mapping (k8sApiVersion, helmCharts, ...)"];
   }
-  const errors: string[] = [];
-  for (const key of Object.keys(raw)) {
-    if (!CHARTS_KEYS.includes(key)) {
-      errors.push(unknownKey(key, CHARTS_KEYS));
-    }
-  }
-  const version = raw.k8sApiVersion;
-  if (version !== undefined) {
-    if (typeof version !== "string") {
-      errors.push(`k8sApiVersion ${notString(version)}`);
-    } else if (!K8S_VERSION.test(version)) {
-      errors.push(`k8sApiVersion must be a Kubernetes version (1.37.0): ${version}`);
-    }
-  }
-  const httpURLs = raw.httpURLs;
-  if (httpURLs !== undefined && httpURLs !== null) {
-    if (!Array.isArray(httpURLs)) {
-      errors.push("httpURLs must be a list of URLs");
-    } else {
-      httpURLs.forEach((url, i) => {
-        const error = typeof url === "string" ? urlError(url, ["https:", "http:"]) : notString(url);
-        if (error) {
-          errors.push(`httpURLs[${i}]: ${error}`);
-        }
-      });
-    }
-  }
-  for (const section of Object.keys(ENTRY_KEYS)) {
-    const entries = raw[section];
-    // `manifests:` with nothing under it: an empty list
-    if (entries === undefined || entries === null) {
-      continue;
-    }
-    if (!Array.isArray(entries)) {
-      errors.push(`${section} must be a list`);
-      continue;
-    }
-    const names = new Set<string>();
-    entries.forEach((entry, i) => {
-      if (!isObject(entry)) {
-        const keys = ENTRY_KEYS[section].required.join(", ");
-        errors.push(`${section}[${i}] must be a mapping (${keys})`);
-        return;
-      }
-      const where = `${section}[${i}]${typeof entry.name === "string" ? ` (${entry.name})` : ""}`;
-      errors.push(...entryErrors(section, entry).map((e) => `${where}: ${e}`));
-      if (URL_SOURCE_SECTIONS.includes(section) && typeof entry.name === "string") {
-        if (names.has(entry.name)) {
-          errors.push(`${where}: "name" used twice in ${section}, it names the vendored file`);
-        }
-        names.add(entry.name);
-      }
-    });
-  }
-  return errors;
+  return CHARTS.errors(raw, "");
+}
+
+// The JSON Schema of charts.yaml, shipped as charts.schema.json (`mise run charts-schema`)
+export const CHARTS_SCHEMA_FILE = path.join(__dirname, "..", "charts.schema.json");
+
+export function chartsSchema(): JsonSchema {
+  return {
+    $schema: "http://json-schema.org/draft-07/schema#",
+    title: "charts.yaml of @vates/cdk8s-gitops",
+    description:
+      "What the apps deploy from outside, vendored into vendor/, and the Kubernetes version " +
+      "of the clusters",
+    ...CHARTS.schema
+  };
+}
+
+export function writeChartsSchema(): void {
+  fs.writeFileSync(CHARTS_SCHEMA_FILE, JSON.stringify(chartsSchema(), null, 2) + "\n");
 }
 
 // The content of charts.yaml, checked (chartsConfigErrors)

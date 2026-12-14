@@ -13,6 +13,10 @@ mise run install   # npm ci
 mise run ci        # format, lint, build, test: what the CI runs
 ```
 
+`charts.schema.json`, the JSON Schema of `charts.yaml`, comes from its spec in
+`src/charts-yaml.ts`: after a change of it, `mise run charts-schema` writes it again (a test
+compares them).
+
 The tests need no network nor cluster: they render a local chart, encrypt with a throwaway age
 key and fake the APIs (registries, Gitea).
 

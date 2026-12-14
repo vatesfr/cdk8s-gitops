@@ -70,7 +70,8 @@ with the APIs it uses (`forgeApi`, `GiteaApi`, `GitHubApi`). Also `generateHelmV
 `loadConfig(dir)` reads the [configuration](configuration.md) of the project in `dir`, its
 `root`: the commands work on it from any working directory (`projectPath(config, file)`, a
 path of the configuration from the working directory). `loadChartsYaml` reads its `charts.yaml`,
-checked by `chartsConfigErrors` (from both entry points).
+checked by `chartsConfigErrors` (from both entry points). Its JSON Schema, for the editors, is
+`@vates/cdk8s-gitops/charts.schema.json` ([Project setup](project.md#chartsyaml)).
 
 | Command | |
 | --- | --- |

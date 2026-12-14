@@ -24,6 +24,7 @@ cdk8s-dist/<env>/<app>/  the synthesized manifests: committed, deployed
 Kubernetes version of the cluster. `vendor` downloads each source into `vendor/`:
 
 ```yaml
+# yaml-language-server: $schema=node_modules/@vates/cdk8s-gitops/charts.schema.json
 k8sApiVersion: 1.37.0
 helmCharts:
   - repo: oci://quay.io/jetstack/charts
@@ -53,6 +54,12 @@ Every command that reads `charts.yaml` checks it first and lists what is wrong: 
 (with the one it is close to), a missing value, a number where a string is expected (quote the
 versions: unquoted, `1.30` is the number `1.3`), a `name` that is not a file name, a URL that is
 not one, and a name used twice in a section.
+
+The JSON Schema of `charts.yaml` is shipped with the package (`charts.schema.json`): with the
+`# yaml-language-server` comment above (`init` writes it), an editor with the YAML language
+server (the YAML extension of VS Code, ...) completes the sections and their keys, and shows
+most of these errors as you type. The path is from the directory of `charts.yaml` to the
+installed package.
 
 A file fetched from a URL keeps a stable name (`<name>.<ext>`); its URL is recorded next to it
 in `<file>.source`, so a new URL downloads it again without renaming it. Each source gets a

@@ -1,0 +1,260 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "charts.yaml of @vates/cdk8s-gitops",
+  "description": "What the apps deploy from outside, vendored into vendor/, and the Kubernetes version of the clusters",
+  "type": "object",
+  "properties": {
+    "k8sApiVersion": {
+      "description": "The Kubernetes version of the clusters: the types of `cdk8s import`, the --kube-version of Helm, the schemas of kubeconform",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^v?(\\d+)\\.(\\d+)(\\.\\d+)?$"
+    },
+    "helmCharts": {
+      "description": "Helm charts: vendor/<host>/<path>/<name>@<revision>",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "description": "An HTTP repository or an OCI registry (oci://)",
+            "type": "string",
+            "minLength": 1,
+            "format": "uri",
+            "pattern": "^(https|http|oci)://[^/]"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+          },
+          "revision": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "repo",
+          "name",
+          "revision"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "gitRepositories": {
+      "description": "Paths of Git repositories at a revision: vendor/<host>/<path>@<revision>/",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uri",
+            "pattern": "^(https|http)://[^/]"
+          },
+          "revision": {
+            "type": "string",
+            "minLength": 1
+          },
+          "paths": {
+            "description": "Plain files, vendored by their base name",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?!\\/)(?!(.*\\/)?\\.\\.(\\/|$)).+$"
+            }
+          },
+          "charts": {
+            "description": "Helm charts: path in the repository -> name of the chart",
+            "type": "object",
+            "propertyNames": {
+              "pattern": "^(?!\\/)(?!(.*\\/)?\\.\\.(\\/|$)).+$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+            }
+          }
+        },
+        "required": [
+          "url",
+          "revision"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "paths"
+            ]
+          },
+          {
+            "required": [
+              "charts"
+            ]
+          }
+        ],
+        "additionalProperties": false
+      }
+    },
+    "httpURLs": {
+      "description": "URLs of plain files: vendor/<host>/<path>",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "format": "uri",
+        "pattern": "^(https|http)://[^/]"
+      }
+    },
+    "capiComponents": {
+      "description": "Cluster API provider components (the components.yaml of a release): their CRDs for `cdk8s import`, and for cluster-api-operator with the metadata.yaml of the release: vendor/capi/<name>.yaml",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uri",
+            "pattern": "^(https|http)://[^/]"
+          }
+        },
+        "required": [
+          "name",
+          "url"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "manifests": {
+      "description": "Plain YAML to deploy (e.g. the CRDs of a release): vendor/manifests/<name>.yaml",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uri",
+            "pattern": "^(https|http)://[^/]"
+          }
+        },
+        "required": [
+          "name",
+          "url"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "crdImports": {
+      "description": "CRDs an operator creates at runtime, for `cdk8s import` only: vendor/crds/<name>.yaml",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uri",
+            "pattern": "^(https|http)://[^/]"
+          }
+        },
+        "required": [
+          "name",
+          "url"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "dashboards": {
+      "description": "Grafana dashboards (JSON): vendor/dashboards/<name>.json",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uri",
+            "pattern": "^(https|http)://[^/]"
+          }
+        },
+        "required": [
+          "name",
+          "url"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "rules": {
+      "description": "Alerting and recording rules (a Prometheus rule file or a PrometheusRule): vendor/rules/<name>.yaml",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uri",
+            "pattern": "^(https|http)://[^/]"
+          }
+        },
+        "required": [
+          "name",
+          "url"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

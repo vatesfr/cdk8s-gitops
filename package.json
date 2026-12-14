@@ -32,6 +32,7 @@
       "default": "./lib/tooling.js"
     },
     "./renovate-preset.json": "./renovate-preset.json",
+    "./charts.schema.json": "./charts.schema.json",
     "./package.json": "./package.json"
   },
   "typesVersions": {
@@ -48,6 +49,7 @@
   "files": [
     "lib/",
     "renovate-preset.json",
+    "charts.schema.json",
     "LICENSE"
   ],
   "publishConfig": {
