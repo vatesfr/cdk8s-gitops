@@ -222,7 +222,12 @@ export function vendorConfigModule(sources: VendoredSource[]): string {
 
 function execCmd(...args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
-    const proc = spawn(args[0], args.slice(1), { stdio: ["ignore", "pipe", "pipe"] });
+    // the environment of `process` named: in Jest, the one of the test (a copy), which the
+    // default (the environment of node) is not
+    const proc = spawn(args[0], args.slice(1), {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: process.env
+    });
     const chunks: Buffer[] = [];
     proc.stdout?.on("data", (d) => chunks.push(d));
     proc.stderr?.on("data", (d) => chunks.push(d));
