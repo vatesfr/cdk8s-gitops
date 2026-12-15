@@ -76,7 +76,12 @@ describe("initFiles", () => {
       ])
     );
     expect(files.get(".githooks/pre-commit")).toContain("exec mise run --quiet pre-commit");
-    expect(files.get("cdk8s/.gitignore")).toContain("src/secrets/");
+    expect(files.get("cdk8s/.gitignore")!.split("\n")).toEqual([
+      "node_modules/",
+      "/lib/",
+      "src/secrets/",
+      ""
+    ]);
   });
 
   test("the CI merges the Renovate PRs that deploy nothing, without Renovate it does not", () => {
