@@ -33,13 +33,18 @@ helpers of its tests), and `@vates/cdk8s-gitops/tooling`, the commands as functi
 | `applyChartNamespace`, `ChartNamespaceOptions`, `helmObject` | the namespace `helm template` leaves out; an object of a chart, to patch it |
 | `SharedSecret`, `RegistryPullSecret` | the same Secret in several namespaces; an image pull Secret ([Secrets](secrets.md)) |
 
+The constructs expose the objects they create as readonly properties, to patch them
+(`addJsonPatch`): `SharedSecret.secrets`, `FluxKustomizations.gitRepository`, `.rootKustomization`
+and `.kustomizations` (a map by name), `PinnedImagesExporter.deployment` (and its other objects),
+`CapiComponents.configMap`.
+
 ### Flux
 
 | Export | |
 | --- | --- |
 | `FluxKustomizations`, `fluxApps` | the GitRepository and the Kustomizations of an environment ([Flux](flux.md)) |
 | `conditionHealthCheck`, `HealthCheckExpr` | when Flux finds a custom resource ready ([Flux](flux.md#health-checks)) |
-| `disablePrune`, `ObjectKind`, `PRUNE_ANNOTATION` | objects Flux never deletes |
+| `disablePrune`, `ObjectKind`, `FLUX_PRUNE_ANNOTATION` (`PRUNE_ANNOTATION`: deprecated, its old name) | objects Flux never deletes |
 | `forceJobs`, `FLUX_FORCE_ANNOTATION` | Jobs recreated when they change |
 | `fluxStateMetricsValues`, `FluxStateMetricsValues`, `FLUX_RESOURCES`, `fluxResourceProblems` | the Ready condition of Flux as a metric |
 

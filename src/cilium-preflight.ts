@@ -29,7 +29,7 @@ export const CILIUM_PREFLIGHT_VALUES = {
   preflight: { enabled: true },
   agent: false,
   operator: { enabled: false }
-};
+} as const;
 
 const PREFIX = "cilium-pre-flight";
 export const CILIUM_PREFLIGHT_OBJECTS = [

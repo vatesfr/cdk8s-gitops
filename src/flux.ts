@@ -1,6 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
-import { ApiObject } from "cdk8s";
+import { ApiObject, ChartProps } from "cdk8s";
 import { Construct, IConstruct } from "constructs";
 import { Chart } from "./app";
 
@@ -84,19 +84,21 @@ export type FluxSource =
     }
   | { readonly existingSource: string };
 
-export type FluxKustomizationsProps = FluxSource & {
-  readonly namespace?: string;
-  // Paths in the repository: the synthesized manifests of the environment
-  // (cdk8s-dist/prod) and its sops-encrypted Secrets (cdk8s-secrets/prod, optional)
-  readonly distPath: string;
-  readonly secretsPath?: string;
-  readonly apps: readonly FluxApp[];
-  // The app every other one depends on (its Namespaces), if present
-  readonly namespacesDir?: string;
-  // The Secret holding the age private key decrypting secretsPath (in `namespace`, created
-  // by hand: never committed)
-  readonly sopsSecret?: string;
-};
+// ChartProps: `namespace` is the one of the objects of this chart (flux-system by default)
+export type FluxKustomizationsProps = FluxSource &
+  ChartProps & {
+    readonly namespace?: string;
+    // Paths in the repository: the synthesized manifests of the environment
+    // (cdk8s-dist/prod) and its sops-encrypted Secrets (cdk8s-secrets/prod, optional)
+    readonly distPath: string;
+    readonly secretsPath?: string;
+    readonly apps: readonly FluxApp[];
+    // The app every other one depends on (its Namespaces), if present
+    readonly namespacesDir?: string;
+    // The Secret holding the age private key decrypting secretsPath (in `namespace`, created
+    // by hand: never committed)
+    readonly sopsSecret?: string;
+  };
 
 // Kustomization of secretsPath
 export const SECRETS_KUSTOMIZATION = "secrets";
@@ -113,9 +115,27 @@ export function fluxApps(distDir: string, apps: readonly FluxApp[]): FluxApp[] {
   return apps.map((a) => ({ ...a, hasCrds: fs.existsSync(path.join(distDir, `${a.dir}-crds`)) }));
 }
 
+// A Kustomization of an app directory (or of the secrets), the rest of its spec the same for all
+interface ChildKustomization {
+  // in the repository
+  readonly path: string;
+  readonly dependsOn?: readonly string[];
+  readonly prune: boolean;
+  // default DEFAULT_TIMEOUT
+  readonly timeout?: string;
+  // more fields of its spec (healthCheckExprs, decryption)
+  readonly spec?: Record<string, unknown>;
+}
+
 export class FluxKustomizations extends Chart {
+  // the GitRepository and the root Kustomization, undefined with an existingSource
+  public readonly gitRepository?: ApiObject;
+  public readonly rootKustomization?: ApiObject;
+  // the Kustomizations of the apps (<dir>, <dir>-crds) and of the secrets, by name
+  public readonly kustomizations: ReadonlyMap<string, ApiObject>;
+
   constructor(scope: Construct, id: string, props: FluxKustomizationsProps) {
-    super(scope, id);
+    super(scope, id, props);
 
     const namespace = props.namespace ?? "flux-system";
     const namespacesDir = props.namespacesDir ?? "namespaces";
@@ -124,10 +144,14 @@ export class FluxKustomizations extends Chart {
     const repoPath = (p: string): string => `./${path.posix.normalize(p)}`;
 
     if (!("existingSource" in props)) {
-      new ApiObject(this, `${id}-gitrepo`, {
+      this.gitRepository = new ApiObject(this, `${id}-gitrepo`, {
         apiVersion: "source.toolkit.fluxcd.io/v1",
         kind: "GitRepository",
-        metadata: { name: sourceName, namespace, annotations: { [PRUNE_ANNOTATION]: "disabled" } },
+        metadata: {
+          name: sourceName,
+          namespace,
+          annotations: { [FLUX_PRUNE_ANNOTATION]: "disabled" }
+        },
         spec: {
           sparseCheckout: [props.distPath, ...(props.secretsPath ? [props.secretsPath] : [])],
           interval: SOURCE_INTERVAL,
@@ -145,9 +169,13 @@ export class FluxKustomizations extends Chart {
       // inventory and their resources. Deleted by hand (kubectl delete, a mistake), the root
       // orphans its inventory (deletionPolicy Orphan): the apps stay and keep reconciling,
       // applying the root again takes them back. Deleting them is done by hand.
-      new ApiObject(this, `${id}-kustomize`, {
+      this.rootKustomization = new ApiObject(this, `${id}-kustomize`, {
         ...KUSTOMIZATION,
-        metadata: { name: sourceName, namespace, annotations: { [PRUNE_ANNOTATION]: "disabled" } },
+        metadata: {
+          name: sourceName,
+          namespace,
+          annotations: { [FLUX_PRUNE_ANNOTATION]: "disabled" }
+        },
         spec: {
           interval: INTERVAL,
           path: repoPath(`${props.distPath}/${props.fluxDir}`),
@@ -163,66 +191,67 @@ export class FluxKustomizations extends Chart {
       ...(props.secretsPath ? [SECRETS_KUSTOMIZATION] : []),
       ...props.apps.flatMap((a) => (a.hasCrds ? [a.dir, `${a.dir}-crds`] : [a.dir]))
     ]);
-    const child = (
-      childName: string,
-      childPath: string,
-      dependsOn: readonly string[],
-      prune: boolean,
-      extra: Record<string, unknown> = {},
-      timeout = DEFAULT_TIMEOUT
-    ) => {
+    const kustomizations = new Map<string, ApiObject>();
+    const child = (name: string, c: ChildKustomization) => {
+      const dependsOn = c.dependsOn ?? [];
       for (const dep of dependsOn) {
         if (!known.has(dep)) {
-          throw new Error(`Kustomization ${childName}: unknown dependsOn "${dep}"`);
+          throw new Error(`Kustomization ${name}: unknown dependsOn "${dep}"`);
         }
       }
-      new ApiObject(this, `${id}-${childName}`, {
+      const kustomization = new ApiObject(this, `${id}-${name}`, {
         ...KUSTOMIZATION,
-        metadata: { name: childName, namespace },
+        metadata: { name, namespace },
         spec: {
           interval: INTERVAL,
           retryInterval: RETRY_INTERVAL,
-          timeout,
-          path: repoPath(childPath),
-          prune,
+          timeout: c.timeout ?? DEFAULT_TIMEOUT,
+          path: repoPath(c.path),
+          prune: c.prune,
           wait: true,
           dependsOn: dependsOn.length > 0 ? dependsOn.map((n) => ({ name: n })) : undefined,
           sourceRef,
-          ...extra
+          ...c.spec
         }
       });
+      kustomizations.set(name, kustomization);
     };
 
     for (const app of props.apps) {
       const appPath = `${props.distPath}/${app.dir}`;
       if (app.hasCrds) {
         // never pruned: deleting a CRD deletes every resource of its kind
-        child(`${app.dir}-crds`, `${appPath}-crds`, [], false);
+        child(`${app.dir}-crds`, { path: `${appPath}-crds`, prune: false });
       }
-      child(
-        app.dir,
-        appPath,
-        [
+      child(app.dir, {
+        path: appPath,
+        dependsOn: [
           ...(hasNamespaces && app.dir !== namespacesDir ? [namespacesDir] : []),
           ...(app.hasCrds ? [`${app.dir}-crds`] : []),
           ...(app.dependsOn ?? [])
         ],
-        app.prune ?? true,
-        app.healthCheckExprs?.length ? { healthCheckExprs: app.healthCheckExprs } : {},
-        app.timeout
-      );
+        prune: app.prune ?? true,
+        spec: app.healthCheckExprs?.length ? { healthCheckExprs: app.healthCheckExprs } : {},
+        timeout: app.timeout
+      });
     }
 
     // If the sops Secret is missing, only this Kustomization (and the apps depending on it)
     // is blocked.
     if (props.secretsPath) {
-      child(SECRETS_KUSTOMIZATION, props.secretsPath, hasNamespaces ? [namespacesDir] : [], true, {
-        decryption: {
-          provider: "sops",
-          secretRef: { name: props.sopsSecret ?? "sops-age" }
+      child(SECRETS_KUSTOMIZATION, {
+        path: props.secretsPath,
+        dependsOn: hasNamespaces ? [namespacesDir] : [],
+        prune: true,
+        spec: {
+          decryption: {
+            provider: "sops",
+            secretRef: { name: props.sopsSecret ?? "sops-age" }
+          }
         }
       });
     }
+    this.kustomizations = kustomizations;
   }
 }
 
@@ -236,14 +265,16 @@ export interface ObjectKind {
 
 // The annotation by which Flux never deletes an object: neither when it is removed from the
 // code, nor when its Kustomization is deleted (prune of the Kustomization or not)
-export const PRUNE_ANNOTATION = "kustomize.toolkit.fluxcd.io/prune";
+export const FLUX_PRUNE_ANNOTATION = "kustomize.toolkit.fluxcd.io/prune";
+/** @deprecated use FLUX_PRUNE_ANNOTATION */
+export const PRUNE_ANNOTATION = FLUX_PRUNE_ANNOTATION;
 
-// Sets PRUNE_ANNOTATION ("disabled") on every object of `scope` (an app, before its synth) of
+// Sets FLUX_PRUNE_ANNOTATION ("disabled") on every object of `scope` (an app, before its synth) of
 // one of `kinds`: what holds data or whose deletion cascades (a database, a volume, a
 // cluster), so that a mistake in the code or a partial synth does not delete it. Deleting one
 // is then done by hand, after removing it from the code. Returns the annotated objects.
 export function disablePrune(scope: IConstruct, kinds: readonly ObjectKind[]): ApiObject[] {
-  return annotate(scope, kinds, PRUNE_ANNOTATION, "disabled");
+  return annotate(scope, kinds, FLUX_PRUNE_ANNOTATION, "disabled");
 }
 
 // The annotation by which Flux deletes and recreates an object its apply cannot change (an

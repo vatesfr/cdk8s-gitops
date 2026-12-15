@@ -51,6 +51,16 @@ function programFile(name: string): string {
 }
 
 export class PinnedImagesExporter extends Construct {
+  public readonly serviceAccount: ApiObject;
+  public readonly clusterRole: ApiObject;
+  public readonly clusterRoleBinding: ApiObject;
+  // its program
+  public readonly configMap: ApiObject;
+  public readonly deployment: ApiObject;
+  public readonly service: ApiObject;
+  // undefined without vmServiceScrape
+  public readonly vmServiceScrape?: ApiObject;
+
   constructor(scope: Construct, id: string, props: PinnedImagesExporterProps) {
     super(scope, id);
     const interval = props.intervalSeconds ?? 21600;
@@ -62,32 +72,32 @@ export class PinnedImagesExporter extends Construct {
     const labels = { "app.kubernetes.io/name": name };
     const files = Object.fromEntries(FILES.map((f) => [`${f}.js`, programFile(f)]));
 
-    new ApiObject(this, "service-account", {
+    this.serviceAccount = new ApiObject(this, "service-account", {
       apiVersion: "v1",
       kind: "ServiceAccount",
       metadata: { name, namespace, labels }
     });
     // the pods of every namespace (their images), nothing else
-    new ApiObject(this, "cluster-role", {
+    this.clusterRole = new ApiObject(this, "cluster-role", {
       apiVersion: "rbac.authorization.k8s.io/v1",
       kind: "ClusterRole",
       metadata: { name, labels },
       rules: [{ apiGroups: [""], resources: ["pods"], verbs: ["list"] }]
     });
-    new ApiObject(this, "cluster-role-binding", {
+    this.clusterRoleBinding = new ApiObject(this, "cluster-role-binding", {
       apiVersion: "rbac.authorization.k8s.io/v1",
       kind: "ClusterRoleBinding",
       metadata: { name, labels },
       roleRef: { apiGroup: "rbac.authorization.k8s.io", kind: "ClusterRole", name },
       subjects: [{ kind: "ServiceAccount", name, namespace }]
     });
-    new ApiObject(this, "config-map", {
+    this.configMap = new ApiObject(this, "config-map", {
       apiVersion: "v1",
       kind: "ConfigMap",
       metadata: { name, namespace, labels },
       data: files
     });
-    new ApiObject(this, "deployment", {
+    this.deployment = new ApiObject(this, "deployment", {
       apiVersion: "apps/v1",
       kind: "Deployment",
       metadata: { name, namespace, labels },
@@ -149,14 +159,14 @@ export class PinnedImagesExporter extends Construct {
         }
       }
     });
-    new ApiObject(this, "service", {
+    this.service = new ApiObject(this, "service", {
       apiVersion: "v1",
       kind: "Service",
       metadata: { name, namespace, labels },
       spec: { selector: labels, ports: [{ name: "metrics", port: PORT, targetPort: "metrics" }] }
     });
     if (props.vmServiceScrape ?? true) {
-      new ApiObject(this, "vm-service-scrape", {
+      this.vmServiceScrape = new ApiObject(this, "vm-service-scrape", {
         apiVersion: "operator.victoriametrics.com/v1beta1",
         kind: "VMServiceScrape",
         metadata: { name, namespace, labels },

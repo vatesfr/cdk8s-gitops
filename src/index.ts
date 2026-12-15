@@ -46,6 +46,7 @@ export {
   conditionHealthCheck,
   disablePrune,
   FLUX_FORCE_ANNOTATION,
+  FLUX_PRUNE_ANNOTATION,
   FluxApp,
   fluxApps,
   FluxKustomizations,

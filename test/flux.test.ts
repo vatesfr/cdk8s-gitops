@@ -7,6 +7,7 @@ import {
   FluxApp,
   FluxKustomizations,
   FluxKustomizationsProps,
+  FLUX_PRUNE_ANNOTATION,
   PRUNE_ANNOTATION,
   disablePrune,
   fluxApps,
@@ -56,7 +57,7 @@ describe("FluxKustomizations", () => {
       metadata: {
         name: "fluxcd-config",
         namespace: "flux-system",
-        annotations: { [PRUNE_ANNOTATION]: "disabled" }
+        annotations: { [FLUX_PRUNE_ANNOTATION]: "disabled" }
       },
       spec: {
         interval: "1m0s",
@@ -83,7 +84,7 @@ describe("FluxKustomizations", () => {
     const root = synth([app("namespaces")]).find(
       (o) => o.kind === kind && o.metadata.name === "fluxcd-config"
     );
-    expect(root?.metadata.annotations).toEqual({ [PRUNE_ANNOTATION]: "disabled" });
+    expect(root?.metadata.annotations).toEqual({ [FLUX_PRUNE_ANNOTATION]: "disabled" });
   });
 
   // Deleting the root by hand must not delete the apps; deleting an app, its resources
@@ -195,6 +196,20 @@ describe("FluxKustomizations", () => {
     expect(deps(specs.get("a"))).toEqual(["ns"]);
     expect(specs.get("secrets").decryption.secretRef.name).toBe("age-key");
   });
+
+  test("its objects, for a patch (addJsonPatch); the labels of a chart", () => {
+    const flux = new FluxKustomizations(Testing.app(), "flux", {
+      ...PROPS,
+      apps: [app("a", { hasCrds: true })],
+      labels: { team: "infra" }
+    });
+    expect(flux.gitRepository?.kind).toBe("GitRepository");
+    expect(flux.rootKustomization?.name).toBe("fluxcd-config");
+    expect([...flux.kustomizations.keys()]).toEqual(["a-crds", "a", "secrets"]);
+    for (const o of Testing.synth(flux)) {
+      expect(o.metadata.labels).toEqual({ team: "infra" });
+    }
+  });
 });
 
 describe("FluxKustomizations with an existing source (flux bootstrap)", () => {
@@ -258,8 +273,8 @@ describe("disablePrune", () => {
     const { scope, cnpg, pvc, deploy, capi } = app();
     const kinds = [CNPG_CLUSTER, { group: "", kind: "PersistentVolumeClaim" }];
     expect(disablePrune(scope, kinds)).toEqual([cnpg, pvc]);
-    expect(annotations(cnpg)).toEqual({ [PRUNE_ANNOTATION]: "disabled" });
-    expect(annotations(pvc)).toEqual({ [PRUNE_ANNOTATION]: "disabled" });
+    expect(annotations(cnpg)).toEqual({ [FLUX_PRUNE_ANNOTATION]: "disabled" });
+    expect(annotations(pvc)).toEqual({ [FLUX_PRUNE_ANNOTATION]: "disabled" });
     expect(annotations(deploy)).toBeUndefined();
     // the same kind in another group
     expect(annotations(capi)).toBeUndefined();
@@ -269,8 +284,12 @@ describe("disablePrune", () => {
     const { scope, cnpg } = app();
     cnpg.metadata.addAnnotation("a", "b");
     disablePrune(scope, [CNPG_CLUSTER]);
-    expect(annotations(cnpg)).toEqual({ a: "b", [PRUNE_ANNOTATION]: "disabled" });
+    expect(annotations(cnpg)).toEqual({ a: "b", [FLUX_PRUNE_ANNOTATION]: "disabled" });
   });
+});
+
+test("PRUNE_ANNOTATION, the old name of FLUX_PRUNE_ANNOTATION", () => {
+  expect(PRUNE_ANNOTATION).toBe(FLUX_PRUNE_ANNOTATION);
 });
 
 describe("forceJobs", () => {
