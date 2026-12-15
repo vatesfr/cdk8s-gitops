@@ -26,9 +26,10 @@ export function projectFiles(o: InitOptions): Map<string, string> {
     files.set(file, fillTemplate(template(file), values));
 
   files.set("package.json", packageJson(o));
+  // /lib/: the output of tsc only, not a directory src/lib/ of the code
   files.set(
     ".gitignore",
-    ["node_modules/", "lib/", ...(o.sops ? ["src/secrets/"] : [])].join("\n") + "\n"
+    ["node_modules/", "/lib/", ...(o.sops ? ["src/secrets/"] : [])].join("\n") + "\n"
   );
   for (const file of STATIC_FILES) {
     files.set(file, template(file));

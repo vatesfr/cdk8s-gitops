@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `init`: the `.gitignore` of the project ignores `/lib/`, the output of `tsc`, and no longer `lib/`, which ignored a directory `src/lib/` of the code too (its files were not committed, and the CI of a clone failed). In an existing project, change `lib/` to `/lib/` in `cdk8s/.gitignore`, then commit the files of `src/lib/`
+
 ## 0.28.0
 
 - A YAML or JSON file that a command cannot parse (`cdk8s.yaml`, `renovate.json`, `images.lock.yaml`, the `Chart.yaml`, `values.yaml` and `values.schema.json` of a vendored chart, the Docker config) is named in the error: only the error of the parser was printed
