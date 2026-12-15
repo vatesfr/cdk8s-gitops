@@ -17,6 +17,18 @@ export const KEBAB = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 export const SECRET_TYPES = ["generic", "docker-registry", "tls"] as const;
 export type SecretType = (typeof SECRET_TYPES)[number];
 
+export function isSecretType(value: string): value is SecretType {
+  return (SECRET_TYPES as readonly string[]).includes(value);
+}
+
+// `type` (an argument of `secrets new`) as a SecretType, else an error
+export function secretType(type: string): SecretType {
+  if (!isSecretType(type)) {
+    throw new Error(`invalid type "${type}": ${SECRET_TYPES.join(", ")}`);
+  }
+  return type;
+}
+
 export interface SecretTemplate {
   readonly name: string;
   readonly className: string;
@@ -103,8 +115,9 @@ export function newSecretChanges(
   if (!KEBAB.test(name)) {
     throw new Error(`invalid name "${name}": kebab-case, e.g. external-secrets`);
   }
-  if (type !== undefined && !SECRET_TYPES.includes(type)) {
-    throw new Error(`invalid type "${type}": ${SECRET_TYPES.join(", ")}`);
+  // a type given by a script in JavaScript, unchecked
+  if (type !== undefined) {
+    secretType(type);
   }
   const plainFile = path.join(config.secretsDir, `${name}.ts`);
   const encryptedFile = path.join(config.encryptedSecretsDir, `${name}.ts.sops`);

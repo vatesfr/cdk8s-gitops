@@ -70,7 +70,7 @@ The commands are exported as functions, for a script of the project: `vendor`,
 `updateImports`, `checkSynth`, `kubeconform`, `checkImages`, `checkProjectImages`, `pinImages`,
 `checkPinned`, `manifestDigest`, `checkVendor`, `checkVersions`,
 `runCi`, `newApp`, `newSecret`, `init`, `encryptSecrets`, `decryptSecrets`, `removeSecrets`, `checkSecrets`, and `automerge`
-with the APIs it uses (`forgeApi`, `GiteaApi`, `GitHubApi`). Also `generateHelmValuesTypes`
+with the APIs it uses (`forgeApi`, `GiteaApi`, `GitHubApi`, `isPlatform`, `isMergeStyle`). Also `generateHelmValuesTypes`
 (the types of the values of Helm charts), `distImages` (the images of the manifests), and
 `secretsLayout` with `checkFile` (the secrets check of one file).
 `loadConfig(dir)` reads the [configuration](configuration.md) of the project in `dir`, its

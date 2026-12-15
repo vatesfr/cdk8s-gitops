@@ -210,7 +210,7 @@ function fakeGitea(routes: Record<string, unknown>) {
 }
 
 const COMMITS = "/pulls/7/commits?stat=false&files=false&verification=false";
-const OPTIONS = { ...RULES, pr: 7, style: "merge", dryRun: false };
+const OPTIONS = { ...RULES, pr: 7, style: "merge" as const, dryRun: false };
 
 function routes(files: unknown[]): Record<string, unknown> {
   return {

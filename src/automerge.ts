@@ -1,6 +1,6 @@
 import * as path from "path";
 import { ProjectConfig } from "./config";
-import { ChangedFile, ForgeApi, PullRequest } from "./forge";
+import { ChangedFile, ForgeApi, MergeStyle, PullRequest } from "./forge";
 
 // The automerge of the Renovate PRs that deploy nothing: once the CI of the PR passed (its job
 // runs after the checks), a PR of the bot whose commits are all the bot's and which changes
@@ -179,9 +179,8 @@ export function chartLabelsOnly(before: string, after: string): boolean {
 
 export interface AutomergeOptions extends Omit<AutomergeRules, "protectedPaths"> {
   readonly pr: number;
-  // the merge style of the forge (Gitea: merge, rebase, squash...; GitHub: merge, squash,
-  // rebase)
-  readonly style: string;
+  // the merge style (GitHub: merge, squash or rebase)
+  readonly style: MergeStyle;
   readonly dryRun: boolean;
   // the workflow of Renovate (its file, e.g. renovate.yaml) run on the base branch once the PR
   // merged: see automerge

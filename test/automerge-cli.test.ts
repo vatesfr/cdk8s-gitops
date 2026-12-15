@@ -72,3 +72,24 @@ test("no token: exit 1", async () => {
     }
   }
 });
+
+test.each([
+  [["--platform", "gitlab"], "ERROR: --platform gitlab: gitea or github"],
+  [
+    ["--style", "octopus"],
+    "ERROR: --style octopus: merge, squash, rebase, rebase-merge, fast-forward-only"
+  ]
+])("%j: exit 1, before any request", async (option, message) => {
+  const token = process.env.AUTOMERGE_TOKEN;
+  process.env.AUTOMERGE_TOKEN = "token";
+  try {
+    expect(await main([...ARGS, ...option])).toBe(1);
+    expect(error).toHaveBeenCalledWith(message);
+  } finally {
+    if (token === undefined) {
+      delete process.env.AUTOMERGE_TOKEN;
+    } else {
+      process.env.AUTOMERGE_TOKEN = token;
+    }
+  }
+});

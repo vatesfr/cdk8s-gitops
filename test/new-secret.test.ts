@@ -1,7 +1,13 @@
 import * as fs from "fs";
 import * as path from "path";
 import { DEFAULT_CONFIG, ProjectConfig } from "../src/config";
-import { newSecret, newSecretChanges, SecretType } from "../src/new-secret";
+import {
+  isSecretType,
+  newSecret,
+  newSecretChanges,
+  secretType,
+  SecretType
+} from "../src/new-secret";
 import { tmpDir, writeFile } from "./helpers";
 
 describe("secrets new", () => {
@@ -107,4 +113,12 @@ describe("secrets new", () => {
       fs.readFileSync(at("src/secrets.example/grafana.ts"), "utf8")
     );
   });
+});
+
+test("isSecretType, secretType: a type of `kubectl create secret`, else an error", () => {
+  expect(["generic", "tls", "opaque"].map(isSecretType)).toEqual([true, true, false]);
+  expect(secretType("docker-registry")).toBe("docker-registry");
+  expect(() => secretType("opaque")).toThrow(
+    'invalid type "opaque": generic, docker-registry, tls'
+  );
 });

@@ -4,7 +4,7 @@ import * as path from "path";
 import { parseArgs } from "util";
 import { automerge, protectedPaths } from "./automerge";
 import { loadConfig } from "./config";
-import { forgeApi, Platform, PLATFORMS } from "./forge";
+import { forgeApi, isMergeStyle, isPlatform, MERGE_STYLES, PLATFORMS } from "./forge";
 
 // cdk8s-gitops-automerge: a command of its own, not of cdk8s-gitops, whose CLI loads every
 // module and their packages (yaml, json-schema-to-typescript...). It runs with a token that
@@ -133,19 +133,23 @@ async function run(args: AutomergeArgs): Promise<number> {
   const config = loadConfig();
   const projectDir = projectDirInRepository();
   const paths = protectedPaths(config, projectDir);
-  if (!(PLATFORMS as readonly string[]).includes(args.platform)) {
-    printError(`--platform ${args.platform}: ${PLATFORMS.join(" or ")}`);
+  const { platform, style, pr } = args;
+  if (!isPlatform(platform)) {
+    printError(`--platform ${platform}: ${PLATFORMS.join(" or ")}`);
     return 1;
   }
-  const api = forgeApi(args.platform as Platform, args.apiUrl, args.repository, token);
-  const { pr } = args;
+  if (!isMergeStyle(style)) {
+    printError(`--style ${style}: ${MERGE_STYLES.join(", ")}`);
+    return 1;
+  }
+  const api = forgeApi(platform, args.apiUrl, args.repository, token);
   const { merged, refusals, chartLabels, dispatched } = await automerge(api, paths, {
     pr,
     sha: args.sha,
     author: args.author,
     authorEmail: args.authorEmail,
     branchPrefix: args.branchPrefix,
-    style: args.style,
+    style,
     dryRun: args.dryRun,
     dispatch: args.dispatch,
     manifestDirs: [path.posix.normalize(path.posix.join(projectDir, config.distDir))]

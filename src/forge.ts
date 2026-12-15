@@ -5,10 +5,29 @@
 export const PLATFORMS = ["gitea", "github"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
+export function isPlatform(value: string): value is Platform {
+  return (PLATFORMS as readonly string[]).includes(value);
+}
+
+// The merge styles of the forges: merge, squash and rebase on both, rebase-merge (a rebase
+// then a merge commit) and fast-forward-only on Gitea only (GitHub refuses them)
+export const MERGE_STYLES = [
+  "merge",
+  "squash",
+  "rebase",
+  "rebase-merge",
+  "fast-forward-only"
+] as const;
+export type MergeStyle = (typeof MERGE_STYLES)[number];
+
+export function isMergeStyle(value: string): value is MergeStyle {
+  return (MERGE_STYLES as readonly string[]).includes(value);
+}
+
 // A PR, whatever the forge: the fields automerge reads (as both APIs name them)
 export interface PullRequest {
   readonly number: number;
-  readonly state: string;
+  readonly state: "open" | "closed";
   readonly draft?: boolean;
   readonly merged?: boolean;
   readonly user: { readonly login: string };
@@ -28,9 +47,8 @@ export interface ForgeApi {
   // the git email of the author of each commit of the PR
   commitEmails(pr: number): Promise<string[]>;
   files(pr: number): Promise<ChangedFile[]>;
-  // merges the PR at `sha` (refused if its head moved since), `style` a merge style of the
-  // forge (merge, squash, rebase...), and deletes its branch
-  merge(pr: PullRequest, sha: string, style: string): Promise<void>;
+  // merges the PR at `sha` (refused if its head moved since), and deletes its branch
+  merge(pr: PullRequest, sha: string, style: MergeStyle): Promise<void>;
   // runs the workflow `workflow` (its file name) on the branch `ref`
   dispatch(workflow: string, ref: string): Promise<void>;
   // the commit of the base branch the PR starts from: its files are its changes since
@@ -73,7 +91,7 @@ abstract class RepositoryApi implements ForgeApi {
   protected abstract page(page: number): string;
   // the query of the commits of a PR, without what is not read
   protected abstract readonly commitsQuery: string;
-  abstract merge(pr: PullRequest, sha: string, style: string): Promise<void>;
+  abstract merge(pr: PullRequest, sha: string, style: MergeStyle): Promise<void>;
   abstract mergeBase(pr: PullRequest): Promise<string>;
   abstract fileAt(file: string, sha: string): Promise<string | undefined>;
 
@@ -189,7 +207,7 @@ export class GiteaApi extends RepositoryApi {
     return `page=${page}&limit=50`;
   }
 
-  async merge(pr: PullRequest, sha: string, style: string): Promise<void> {
+  async merge(pr: PullRequest, sha: string, style: MergeStyle): Promise<void> {
     await this.request("POST", `/pulls/${pr.number}/merge`, {
       Do: style,
       head_commit_id: sha,
@@ -242,7 +260,7 @@ export class GitHubApi extends RepositoryApi {
   // `sha`: GitHub refuses the merge (409) if the head moved since. The branch is deleted apart
   // (no option of the merge): already gone (the "automatically delete head branches" setting of
   // the repository), fine
-  async merge(pr: PullRequest, sha: string, style: string): Promise<void> {
+  async merge(pr: PullRequest, sha: string, style: MergeStyle): Promise<void> {
     await this.request("PUT", `/pulls/${pr.number}/merge`, { sha, merge_method: style });
     try {
       await this.request("DELETE", `/git/refs/heads/${encodeURIComponent(pr.head.ref)}`);
