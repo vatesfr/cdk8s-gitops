@@ -4,7 +4,7 @@ import { miseToml } from "./init/mise";
 import { InitOptions, k8sApiVersion, PROJECT_DIR, validateInitOptions } from "./init/options";
 import { projectFiles } from "./init/project";
 import {
-  HOOKS,
+  HOOK_NAMES,
   HOOKS_DIR,
   hook,
   readme,
@@ -42,7 +42,7 @@ export function initFiles(options: InitOptions): Map<string, string> {
     }
   }
   if (options.hooks) {
-    for (const name of Object.keys(HOOKS)) {
+    for (const name of HOOK_NAMES) {
       files.set(`${HOOKS_DIR}/${name}`, hook(options, name));
     }
   }

@@ -19,8 +19,8 @@ import { errorMessage } from "./util";
 // What upgradeMiseToml changed: the tasks rewritten and the tasks added
 export interface MiseTomlUpgrade {
   readonly content: string;
-  readonly updated: string[];
-  readonly added: string[];
+  readonly updated: readonly string[];
+  readonly added: readonly string[];
 }
 
 const HEADER = /^\s*\[/;

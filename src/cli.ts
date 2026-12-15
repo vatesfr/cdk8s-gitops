@@ -10,7 +10,7 @@ import { checkProjectImages, pinProjectImages } from "./pin-images";
 import { init } from "./init";
 import { INIT_ARGS, initOptions } from "./init/options";
 import { newApp } from "./new-app";
-import { newSecret, SecretType } from "./new-secret";
+import { newSecret, secretType } from "./new-secret";
 import {
   checkSecrets,
   checkStagedSecrets,
@@ -215,7 +215,7 @@ export const COMMANDS: readonly Command[] = [
     positionals: [1, 2],
     run: ({ positionals }) => {
       const [type, name] = positionals.length === 2 ? positionals : [undefined, positionals[0]];
-      newSecret(loadConfig(), name, type as SecretType | undefined);
+      newSecret(loadConfig(), name, type === undefined ? undefined : secretType(type));
       return 0;
     }
   },

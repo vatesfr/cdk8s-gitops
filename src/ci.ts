@@ -16,12 +16,10 @@ export const CI_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   "check-secrets": ["secrets", "check"]
 };
 
-export interface ResolvedCiStep {
-  readonly name: string;
-  // a command of cdk8s-gitops (its arguments), else a shell command
-  readonly cdk8sGitops?: readonly string[];
-  readonly run?: string;
-}
+// A step of ciSteps, checked: a command of cdk8s-gitops (its arguments), or a shell command
+export type ResolvedCiStep =
+  | { readonly name: string; readonly cdk8sGitops: readonly string[]; readonly run?: undefined }
+  | { readonly name: string; readonly run: string; readonly cdk8sGitops?: undefined };
 
 // The steps of ciSteps, checked: a known command, a name used once
 export function resolveCiSteps(steps: readonly CiStep[]): ResolvedCiStep[] {
@@ -53,14 +51,14 @@ function runStep(step: ResolvedCiStep, cwd: string): number {
         cwd,
         stdio: "inherit"
       })
-    : spawnSync(step.run!, { cwd, shell: true, stdio: "inherit" });
+    : spawnSync(step.run, { cwd, shell: true, stdio: "inherit" });
   return result.status ?? 1;
 }
 
 export interface CiResult {
-  readonly passed: string[];
-  readonly failed: string[];
-  readonly skipped: string[];
+  readonly passed: readonly string[];
+  readonly failed: readonly string[];
+  readonly skipped: readonly string[];
 }
 
 // Runs the steps of ciSteps but `skip`; in GitHub or Gitea Actions, each in a group of the log
@@ -77,21 +75,23 @@ export function runCi(
     );
   }
   const actions = process.env.GITHUB_ACTIONS === "true";
-  const result: CiResult = { passed: [], failed: [], skipped: [] };
+  const passed: string[] = [];
+  const failed: string[] = [];
+  const skipped: string[] = [];
   for (const step of steps) {
     if (skip.includes(step.name)) {
-      result.skipped.push(step.name);
+      skipped.push(step.name);
       continue;
     }
-    const command = step.run ?? `cdk8s-gitops ${step.cdk8sGitops!.join(" ")}`;
+    const command = step.cdk8sGitops ? `cdk8s-gitops ${step.cdk8sGitops.join(" ")}` : step.run;
     console.log(actions ? `::group::${step.name}` : `\n=== ${step.name}: ${command}`);
     const status = run(step);
     if (actions) {
       console.log("::endgroup::");
     }
-    (status === 0 ? result.passed : result.failed).push(step.name);
+    (status === 0 ? passed : failed).push(step.name);
   }
-  return result;
+  return { passed, failed, skipped };
 }
 
 // The summary of a run, and whether it passed

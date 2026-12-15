@@ -39,7 +39,7 @@ export { checkVendor } from "./check-vendor";
 export { checkVersions } from "./check-versions";
 export { CI_COMMANDS, CiResult, ciSummary, runCi } from "./ci";
 export { newApp, NewAppOptions } from "./new-app";
-export { newSecret, SECRET_TYPES, SecretType } from "./new-secret";
+export { isSecretType, newSecret, SECRET_TYPES, SecretType } from "./new-secret";
 export { init } from "./init";
 export { InitOptions } from "./init/options";
 export {
@@ -57,6 +57,10 @@ export {
   forgeApi,
   GiteaApi,
   GitHubApi,
+  isMergeStyle,
+  isPlatform,
+  MERGE_STYLES,
+  MergeStyle,
   Platform,
   PLATFORMS,
   PullRequest

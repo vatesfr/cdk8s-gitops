@@ -1,4 +1,4 @@
-import { forgeApi, GiteaApi, GitHubApi } from "../src/forge";
+import { forgeApi, GiteaApi, GitHubApi, isMergeStyle, isPlatform } from "../src/forge";
 
 const GITEA = "https://git.example.com/api/v1";
 const GITHUB = "https://api.github.com";
@@ -55,6 +55,11 @@ test("Gitea: the merge base, a field of its PR", async () => {
   await expect(api.mergeBase({ ...pr, number: 8 })).rejects.toThrow(
     "PR #8: Gitea gave no merge_base"
   );
+});
+
+test("isPlatform, isMergeStyle: the values the forges take", () => {
+  expect(["gitea", "github", "gitlab"].map(isPlatform)).toEqual([true, true, false]);
+  expect(["squash", "rebase-merge", "octopus"].map(isMergeStyle)).toEqual([true, true, false]);
 });
 
 test("forgeApi: the API of the platform", () => {

@@ -10,7 +10,9 @@ export const SOPS_FILE = ".sops.yaml";
 export const HOOKS_DIR = ".githooks";
 
 // The git hooks and what they are for: the secrets checked before a commit
-export const HOOKS: Readonly<Record<string, string>> = {
+export const HOOK_NAMES = ["pre-commit", "pre-merge-commit"] as const;
+export type HookName = (typeof HOOK_NAMES)[number];
+export const HOOKS: Readonly<Record<HookName, string>> = {
   "pre-commit": "No secret in clear in a commit",
   "pre-merge-commit":
     "Same as pre-commit, for merge commits (a merge does not run the pre-commit hook)"
@@ -73,7 +75,7 @@ export function sopsYaml(o: InitOptions): string {
 }
 
 // The git hook `name` (HOOKS): with mise, its task pre-commit
-export function hook(o: InitOptions, name: string): string {
+export function hook(o: InitOptions, name: HookName): string {
   return fillTemplate(readTemplate(o.mise ? "init/hooks/mise.sh" : "init/hooks/npm.sh"), {
     purpose: HOOKS[name],
     name,

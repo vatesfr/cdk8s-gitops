@@ -1,6 +1,6 @@
 import * as path from "path";
 import { ParseArgsOptionsConfig } from "util";
-import { Platform, PLATFORMS } from "../forge";
+import { isPlatform, Platform, PLATFORMS } from "../forge";
 import { gitLine } from "../git";
 import { CommandArgs, parseCommandArgs } from "../util";
 
@@ -86,7 +86,10 @@ export function initOptions(args: CommandArgs["values"], root: string): InitOpti
   const gitUrl = values["git-url"] ?? originUrl(root);
   const ci = !disabled("ci") && !disabled("gitea");
   const renovate = !disabled("renovate");
-  const platform = (values.platform ?? platformOf(gitUrl)) as Platform;
+  const platform = values.platform ?? platformOf(gitUrl);
+  if (!isPlatform(platform)) {
+    throw new Error(`invalid platform "${platform}": gitea or github (--platform)`);
+  }
   // the Gitea instance, the bot: only for the workflow of Renovate and the automerge
   const bots = ci && renovate;
   const gitea = bots && platform === "gitea";
