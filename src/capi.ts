@@ -35,7 +35,9 @@ export interface CapiComponentsProps {
 
 export class CapiComponents extends Construct {
   // the fetchConfig of the provider: this ConfigMap, nothing downloaded
-  public readonly fetchConfig: { selector: { matchLabels: Record<string, string> } };
+  public readonly fetchConfig: {
+    readonly selector: { readonly matchLabels: Readonly<Record<string, string>> };
+  };
   public readonly configMap: ApiObject;
 
   constructor(scope: Construct, id: string, props: CapiComponentsProps) {

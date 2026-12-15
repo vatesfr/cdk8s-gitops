@@ -181,6 +181,28 @@ describe("PinnedImagesExporter", () => {
     return Testing.synth(chart);
   }
 
+  test("its objects as properties, for a patch", () => {
+    const chart = new Chart(Testing.app(), "test");
+    const exporter = new PinnedImagesExporter(chart, "exporter", { namespace: "monitoring" });
+    expect(
+      [
+        exporter.serviceAccount,
+        exporter.clusterRole,
+        exporter.clusterRoleBinding,
+        exporter.configMap,
+        exporter.deployment,
+        exporter.service,
+        exporter.vmServiceScrape
+      ].map((o) => o?.kind)
+    ).toEqual(synth().map((o) => o.kind));
+    const without = new PinnedImagesExporter(chart, "other", {
+      namespace: "monitoring",
+      name: "other",
+      vmServiceScrape: false
+    });
+    expect(without.vmServiceScrape).toBeUndefined();
+  });
+
   test("its objects: a ServiceAccount listing the pods only, the program, its scrape", () => {
     const objects = synth({ exclude: ["git.example.com/"] });
     expect(objects.map((o) => o.kind)).toEqual([

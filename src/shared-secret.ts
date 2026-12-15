@@ -12,18 +12,22 @@ export interface SharedSecretProps {
 }
 
 export class SharedSecret extends Construct {
+  // the Secret of each namespace, in the order of `namespaces`
+  public readonly secrets: readonly ApiObject[];
+
   constructor(scope: Construct, id: string, props: SharedSecretProps) {
     super(scope, id);
 
-    for (const namespace of new Set(props.namespaces)) {
-      new ApiObject(this, namespace, {
-        apiVersion: "v1",
-        kind: "Secret",
-        metadata: { name: props.name, namespace },
-        type: props.type,
-        stringData: props.stringData
-      });
-    }
+    this.secrets = [...new Set(props.namespaces)].map(
+      (namespace) =>
+        new ApiObject(this, namespace, {
+          apiVersion: "v1",
+          kind: "Secret",
+          metadata: { name: props.name, namespace },
+          type: props.type,
+          stringData: props.stringData
+        })
+    );
   }
 }
 

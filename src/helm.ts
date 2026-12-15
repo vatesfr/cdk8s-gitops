@@ -10,7 +10,7 @@ import { projectContext } from "./project";
 // API versions given to every `helm template` (--api-versions): `helm template` has no cluster
 // to ask, so the templates gated on `.Capabilities.APIVersions.Has` would otherwise drop
 // these objects (PodDisruptionBudget, HorizontalPodAutoscaler, ServiceMonitor, ...).
-export const HELM_API_VERSIONS = [
+export const HELM_API_VERSIONS: readonly string[] = [
   "autoscaling.k8s.io/v1",
   "autoscaling/v2",
   "autoscaling/v2/HorizontalPodAutoscaler",

@@ -5,7 +5,7 @@ import { dockerConfigJson, RegistryPullSecret, SharedSecret } from "../src/share
 describe("SharedSecret", () => {
   test("one identical Secret per namespace, duplicates ignored", () => {
     const chart = new Chart(Testing.app(), "chart");
-    new SharedSecret(chart, "token", {
+    const shared = new SharedSecret(chart, "token", {
       name: "token",
       namespaces: ["a", "b", "a"],
       stringData: { token: "x" }
@@ -13,6 +13,8 @@ describe("SharedSecret", () => {
 
     const secrets = Testing.synth(chart);
     expect(secrets.map((s) => s.metadata.namespace)).toEqual(["a", "b"]);
+    // its objects, for a patch
+    expect(shared.secrets.map((s) => s.metadata.namespace)).toEqual(["a", "b"]);
     for (const s of secrets) {
       expect(s).toMatchObject({
         apiVersion: "v1",
