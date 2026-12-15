@@ -2,8 +2,8 @@ import { spawnSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { ProjectConfig, projectPath } from "./config";
-import { readYaml } from "./files";
 import { toPascal, valuesTypeName } from "./helm-values-types";
+import { importDirectory } from "./imports";
 import { fillTemplate } from "./templates";
 import { errorMessage, escapeRegExp } from "./util";
 import { toKey } from "./vendor-layout";
@@ -185,13 +185,6 @@ export function modulePath(fromDir: string, file: string): string {
     .split(path.sep)
     .join("/");
   return rel.startsWith(".") ? rel : `./${rel}`;
-}
-
-// The directory of the imports of `cdk8s import` (importDirectory of cdk8s.yaml)
-export function importDirectory(config: ProjectConfig): string {
-  const cdk8sFile = projectPath(config, config.cdk8sFile);
-  const cdk8s = fs.existsSync(cdk8sFile) ? readYaml(cdk8sFile) : undefined;
-  return path.join(path.dirname(config.cdk8sFile), cdk8s?.importDirectory ?? "imports");
 }
 
 interface ChartTemplate {
