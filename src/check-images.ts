@@ -2,16 +2,9 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { KubeObject, readJson, readYamlObjects, walkFiles } from "./files";
+import { isImageObject } from "./image-lock";
 import { manifestDigest, RegistryAuths } from "./registry";
 import { mapInBatches } from "./util";
-
-export {
-  bearerChallenge,
-  ImageRef,
-  manifestDigest,
-  parseImageRef,
-  RegistryAuths
-} from "./registry";
 
 // Checks that every container image of the generated manifests exists in its registry, so
 // that a version that does not exist (typo, tag not published for one of two images of a
@@ -32,14 +25,8 @@ export function findImages(obj: unknown, found = new Set<string>()): Set<string>
     for (const [key, value] of Object.entries(obj)) {
       if (key === "image" && typeof value === "string" && value) {
         found.add(value);
-      } else if (
-        key === "image" &&
-        value &&
-        typeof value === "object" &&
-        typeof (value as any).repository === "string" &&
-        typeof (value as any).tag === "string"
-      ) {
-        found.add(`${(value as any).repository}:${(value as any).tag}`);
+      } else if (key === "image" && isImageObject(value) && value.repository !== undefined) {
+        found.add(`${value.repository}:${value.tag}`);
       } else {
         findImages(value, found);
       }
@@ -73,14 +60,8 @@ export function tagOnlyImages(distDir: string): string[] {
       value.forEach((v) => visit(where, v));
     } else if (value && typeof value === "object") {
       for (const [key, v] of Object.entries(value)) {
-        if (
-          key === "image" &&
-          v &&
-          typeof v === "object" &&
-          typeof (v as any).tag === "string" &&
-          (v as any).repository === undefined
-        ) {
-          found.add(`${where}: ${(v as any).tag}`);
+        if (key === "image" && isImageObject(v) && v.repository === undefined) {
+          found.add(`${where}: ${v.tag}`);
         } else {
           visit(where, v);
         }
@@ -127,6 +108,7 @@ export function dockerAuths(
 }
 
 // Returns why `image` cannot be pulled, or undefined when it exists.
+/** @deprecated use checkProjectImages (pin-images.ts): the images of the project, its lock */
 export async function checkImage(
   image: string,
   fetchFn: typeof fetch = fetch,
@@ -137,7 +119,9 @@ export async function checkImage(
 }
 
 // Checks the images of distDir, 8 at a time (a few registries, a few dozen images): the
-// errors, empty when every image exists.
+// errors, empty when every image exists. Superseded by checkProjectImages (the command
+// check-images): the vendored images of Cluster API too, and the lock of the images.
+/** @deprecated use checkProjectImages */
 export async function checkImages(
   distDir: string,
   fetchFn: typeof fetch = fetch,

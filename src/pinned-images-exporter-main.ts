@@ -21,8 +21,20 @@ import { manifestDigest, REQUEST_TIMEOUT_MS } from "./registry";
 
 export type PinnedImageStatus = "ok" | "moved" | "missing" | "error";
 
+// What is read of a pod of the API server: the images of its containers
+interface Container {
+  readonly image?: unknown;
+}
+export interface Pod {
+  readonly spec?: {
+    readonly containers?: readonly Container[];
+    readonly initContainers?: readonly Container[];
+    readonly ephemeralContainers?: readonly Container[];
+  };
+}
+
 // The pinned images of `pods` (the items of a PodList), not excluded, sorted
-export function pinnedImages(pods: readonly any[], exclude: readonly string[] = []): string[] {
+export function pinnedImages(pods: readonly Pod[], exclude: readonly string[] = []): string[] {
   const images = new Set<string>();
   for (const pod of pods) {
     const spec = pod?.spec ?? {};
@@ -139,11 +151,11 @@ export function metricsText(
 
 // The pods of every namespace, from the API server, with the token of the ServiceAccount (read
 // at each call: it is rotated). Its CA: NODE_EXTRA_CA_CERTS.
-async function listPods(fetchFn: typeof fetch = fetch): Promise<any[]> {
+async function listPods(fetchFn: typeof fetch = fetch): Promise<Pod[]> {
   const dir = "/var/run/secrets/kubernetes.io/serviceaccount";
   const token = fs.readFileSync(`${dir}/token`, "utf8").trim();
   const server = `https://${process.env.KUBERNETES_SERVICE_HOST}:${process.env.KUBERNETES_SERVICE_PORT}`;
-  const pods: any[] = [];
+  const pods: Pod[] = [];
   let next: string | undefined = "";
   while (next !== undefined) {
     const url = `${server}/api/v1/pods?limit=500${next ? `&continue=${encodeURIComponent(next)}` : ""}`;
@@ -154,7 +166,7 @@ async function listPods(fetchFn: typeof fetch = fetch): Promise<any[]> {
     if (!res.ok) {
       throw new Error(`list pods: HTTP ${res.status}`);
     }
-    const body = (await res.json()) as { items?: any[]; metadata?: { continue?: string } };
+    const body = (await res.json()) as { items?: Pod[]; metadata?: { continue?: string } };
     pods.push(...(body.items ?? []));
     next = body.metadata?.continue || undefined;
   }

@@ -56,6 +56,22 @@ export function pinImage(image: string, lock: ImageLock): string {
   return isPinned(image) || digest === undefined ? image : `${image}@${digest}`;
 }
 
+// The `image` of a custom resource as an object (VictoriaMetrics): { repository, tag }, or
+// { tag } alone (the operator adds its default repository)
+export interface ImageObject {
+  readonly repository?: string;
+  readonly tag: string;
+  readonly [key: string]: unknown;
+}
+
+export function isImageObject(value: unknown): value is ImageObject {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const { repository, tag } = value as Record<string, unknown>;
+  return typeof tag === "string" && (repository === undefined || typeof repository === "string");
+}
+
 // A cdk8s resolver pinning the images of every object of the app (CustomApp, with the lock of
 // the project): every `image` key, a string or the { repository, tag } of custom resources
 // (VictoriaMetrics: the tag gets the digest). CRDs excepted (their schemas have `image`
@@ -76,12 +92,7 @@ export class ImagePinResolver implements IResolver {
       if (pinned !== value) {
         context.replaceValue(pinned);
       }
-    } else if (
-      value &&
-      typeof value === "object" &&
-      typeof value.repository === "string" &&
-      typeof value.tag === "string"
-    ) {
+    } else if (isImageObject(value) && value.repository !== undefined) {
       const image = `${value.repository}:${value.tag}`;
       const pinned = pinImage(image, this.lock);
       if (pinned !== image) {

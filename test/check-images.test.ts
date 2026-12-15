@@ -1,13 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
-import {
-  bearerChallenge,
-  checkImage,
-  distImages,
-  dockerAuths,
-  findImages,
-  parseImageRef
-} from "../src/check-images";
+import { checkImage, distImages, dockerAuths, findImages } from "../src/check-images";
+import { bearerChallenge, parseImageRef } from "../src/registry";
 import { tmpDir } from "./helpers";
 
 describe("parseImageRef", () => {

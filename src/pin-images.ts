@@ -2,16 +2,10 @@ import { execSync } from "child_process";
 import * as fs from "fs";
 import { parseAllDocuments } from "yaml";
 import { loadChartsYaml } from "./charts-yaml";
-import {
-  distImages,
-  dockerAuths,
-  findImages,
-  manifestDigest,
-  RegistryAuths,
-  tagOnlyImages
-} from "./check-images";
+import { distImages, dockerAuths, findImages, tagOnlyImages } from "./check-images";
 import { ProjectConfig, projectPath } from "./config";
 import { ImageLock, imageLockText, isPinned, pinImage, readImageLock } from "./image-lock";
+import { manifestDigest, RegistryAuths } from "./registry";
 import { mapInBatches } from "./util";
 import { urlSourcePath } from "./vendor-layout";
 
@@ -99,13 +93,18 @@ export async function pinImages(
   const images = imagesToLock(projectImages(config), old);
   const toResolve = images.filter((i) => options.refresh || old[i] === undefined);
   const results = await mapInBatches(toResolve, 8, (i) => manifestDigest(i, fetchFn, auths));
-  const errors = results.flatMap((r) => ("error" in r ? [r.error] : []));
+  const errors: string[] = [];
+  const resolved = new Map<string, string>();
+  results.forEach((r, i) => {
+    if ("error" in r) {
+      errors.push(r.error);
+    } else {
+      resolved.set(toResolve[i], r.digest);
+    }
+  });
   if (errors.length > 0) {
     return { ok: false, changed: false, lines: errors.map((e) => `ERROR: ${e}`) };
   }
-  const resolved = new Map(
-    toResolve.map((image, i) => [image, (results[i] as { digest: string }).digest])
-  );
   const lock = Object.fromEntries(images.map((i) => [i, resolved.get(i) ?? old[i]]));
 
   const lines = [
