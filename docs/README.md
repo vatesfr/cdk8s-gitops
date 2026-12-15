@@ -67,12 +67,14 @@ import { checkVendor, loadConfig } from "@vates/cdk8s-gitops/tooling";
 ```
 
 The commands are exported as functions, for a script of the project: `vendor`,
-`updateImports`, `checkSynth`, `kubeconform`, `checkImages`, `checkProjectImages`, `pinImages`,
+`updateImports`, `checkSynth`, `kubeconform`, `checkProjectImages`, `pinImages`,
 `checkPinned`, `manifestDigest`, `checkVendor`, `checkVersions`,
 `runCi`, `newApp`, `newSecret`, `init`, `encryptSecrets`, `decryptSecrets`, `removeSecrets`, `checkSecrets`, and `automerge`
 with the APIs it uses (`forgeApi`, `GiteaApi`, `GitHubApi`, `isPlatform`, `isMergeStyle`). Also `generateHelmValuesTypes`
 (the types of the values of Helm charts), `distImages` (the images of the manifests), and
-`secretsLayout` with `checkFile` (the secrets check of one file).
+`secretsLayout` with `checkFile` (the secrets check of one file). `checkImages` is deprecated:
+`checkProjectImages` is what `check-images` runs (the vendored images of Cluster API too, and
+the lock of the images).
 `loadConfig(dir)` reads the [configuration](configuration.md) of the project in `dir`, its
 `root`: the commands work on it from any working directory (`projectPath(config, file)`, a
 path of the configuration from the working directory). `loadChartsYaml` reads its `charts.yaml`,

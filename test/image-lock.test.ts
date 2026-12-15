@@ -4,7 +4,7 @@ import * as path from "path";
 import { gunzipSync } from "zlib";
 import { ApiObject, Chart, Testing } from "cdk8s";
 import { CAPI_COMPRESS_ABOVE, CapiComponents } from "../src/capi";
-import { manifestDigest } from "../src/check-images";
+import { manifestDigest } from "../src/registry";
 import { DEFAULT_CONFIG, ProjectConfig } from "../src/config";
 import {
   ImageLock,
