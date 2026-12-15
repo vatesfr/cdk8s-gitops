@@ -32,6 +32,37 @@ describe("loadConfig", () => {
     expect(() => loadConfig(project({ "cdk8s-gitops": { distdir: "../dist" } }))).toThrow(
       /unknown key "cdk8s-gitops.distdir"/
     );
+    expect(() => loadConfig(project({ "cdk8s-gitops": { toString: "x" } }))).toThrow(
+      /unknown key "cdk8s-gitops.toString"/
+    );
+  });
+
+  test.each([
+    [{ crdSourceDir: 3 }, '"cdk8s-gitops.crdSourceDir" is not a string or an array of strings'],
+    [{ crdSourceDir: ["a", 1] }, "crdSourceDir"],
+    [{ distDir: null }, '"cdk8s-gitops.distDir" is not a string'],
+    [{ appRegistrations: [{ file: "a", array: "B" }] }, "an array of { file, array, entry }"],
+    [{ appRegistrations: {} }, "appRegistrations"],
+    [{ ciSteps: ["lint", { name: "x", run: 1 }] }, "is not an array of commands"],
+    [{ ciSteps: [{ name: "x", run: "y", when: "z" }] }, "ciSteps"]
+  ])("%j: a value of another type fails", (overrides, message) => {
+    expect(() => loadConfig(project({ "cdk8s-gitops": overrides }))).toThrow(message);
+  });
+
+  test("the overrides of the right types are taken", () => {
+    const overrides = {
+      crdSourceDir: ["../cdk8s-dist/a", "../cdk8s-dist/b"],
+      appRegistrations: [{ file: "src/main.ts", array: "APPS", entry: "{{name}}" }],
+      ciSteps: ["check-vendor", { name: "test", run: "npm test" }]
+    };
+    const dir = project({ "cdk8s-gitops": overrides });
+    expect(loadConfig(dir)).toEqual({ ...DEFAULT_CONFIG, ...overrides, root: dir });
+  });
+
+  test("a field that is not an object fails", () => {
+    expect(() => loadConfig(project({ "cdk8s-gitops": ["distDir"] }))).toThrow(
+      /"cdk8s-gitops" is not an object/
+    );
   });
 });
 
