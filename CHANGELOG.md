@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.28.0
 
 - A YAML or JSON file that a command cannot parse (`cdk8s.yaml`, `renovate.json`, `images.lock.yaml`, the `Chart.yaml`, `values.yaml` and `values.schema.json` of a vendored chart, the Docker config) is named in the error: only the error of the parser was printed
 - `readManifests` fails on a directory that does not exist with `<dir>: no such directory`
