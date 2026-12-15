@@ -13,6 +13,43 @@ import { readYaml, walkFiles } from "./files";
 // Each CRD is imported under the alias of its plural name (stable across versions: a bump
 // changes the generated code, not cdk8s.yaml).
 
+// What is read of cdk8s.yaml: its imports and where `cdk8s import` writes them (the rest kept
+// as is when it is written again)
+export interface Cdk8sYaml {
+  readonly importDirectory?: string;
+  readonly imports?: readonly string[];
+  readonly [key: string]: unknown;
+}
+
+// The cdk8s.yaml of the project, undefined without it
+export function readCdk8sYaml(config: ProjectConfig): Cdk8sYaml | undefined {
+  const file = projectPath(config, config.cdk8sFile);
+  if (!fs.existsSync(file)) {
+    return undefined;
+  }
+  const cdk8s: unknown = readYaml(file) ?? {};
+  if (typeof cdk8s !== "object" || cdk8s === null || Array.isArray(cdk8s)) {
+    throw new Error(`${file}: not a map`);
+  }
+  const { importDirectory, imports } = cdk8s as Record<string, unknown>;
+  if (importDirectory !== undefined && typeof importDirectory !== "string") {
+    throw new Error(`${file}: importDirectory is not a string`);
+  }
+  if (
+    imports !== undefined &&
+    !(Array.isArray(imports) && imports.every((i) => typeof i === "string"))
+  ) {
+    throw new Error(`${file}: imports is not an array of strings`);
+  }
+  return cdk8s as Cdk8sYaml;
+}
+
+// The directory of the imports of `cdk8s import` (importDirectory of cdk8s.yaml), a path of the
+// project
+export function importDirectory(config: ProjectConfig, cdk8s = readCdk8sYaml(config)): string {
+  return path.join(path.dirname(config.cdk8sFile), cdk8s?.importDirectory ?? "imports");
+}
+
 const CRD_FILE = /^.+-crds\/CustomResourceDefinition\.([^.]*)\..+\.k8s\.yaml$/;
 
 // `<plural>:=<file>` for each CRD of the <app>-crds/ directories of `dists` (the environments),
@@ -79,11 +116,11 @@ function generatedBy(file: string, imports: readonly string[]): boolean {
 // The subdirectories (helm-values/, ...) are not imports.
 export function staleImportFiles(config: ProjectConfig): string[] {
   const at = (file: string) => projectPath(config, file);
-  if (!fs.existsSync(at(config.cdk8sFile))) {
+  const cdk8s = readCdk8sYaml(config);
+  if (cdk8s === undefined) {
     return [];
   }
-  const cdk8s = readYaml(at(config.cdk8sFile)) ?? {};
-  const dir = path.join(path.dirname(config.cdk8sFile), cdk8s.importDirectory ?? "imports");
+  const dir = importDirectory(config, cdk8s);
   if (!fs.existsSync(at(dir))) {
     return [];
   }
@@ -98,12 +135,11 @@ export function staleImportFiles(config: ProjectConfig): string[] {
 export function updateImports(config: ProjectConfig): void {
   formatChartsYaml(projectPath(config, config.chartsFile));
   const cdk8sFile = path.resolve(projectPath(config, config.cdk8sFile));
-  if (!fs.existsSync(cdk8sFile)) {
+  const cdk8s = readCdk8sYaml(config);
+  if (cdk8s === undefined) {
     throw new Error(`${cdk8sFile} not found. Run 'cdk8s init' first.`);
   }
-  const cdk8s = readYaml(cdk8sFile) ?? {};
-  cdk8s.imports = cdk8sImports(config);
-  fs.writeFileSync(cdk8sFile, stringify(cdk8s));
+  fs.writeFileSync(cdk8sFile, stringify({ ...cdk8s, imports: cdk8sImports(config) }));
   for (const file of staleImportFiles(config)) {
     fs.rmSync(projectPath(config, file));
     console.log(`Removed ${file} (no import of ${config.cdk8sFile} generates it)`);

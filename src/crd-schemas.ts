@@ -3,6 +3,7 @@ import * as path from "path";
 import { parseAllDocuments } from "yaml";
 import { crdSourceDirs, ProjectConfig, projectPath } from "./config";
 import { walkFiles } from "./files";
+import { errorMessage } from "./util";
 
 // JSON schemas of the custom resources for kubeconform, from the CRDs of the project itself:
 // the CRDs its charts deploy (<crdSourceDir>/<app>-crds/) and the ones vendored for import
@@ -55,22 +56,42 @@ export function toJsonSchema(openApi: unknown): unknown {
   return out;
 }
 
+// What is read of a CustomResourceDefinition, unchecked but group and kind
+interface CrdDoc {
+  readonly kind?: unknown;
+  readonly metadata?: { readonly name?: string };
+  readonly spec?: {
+    readonly group?: unknown;
+    readonly names?: { readonly kind?: unknown };
+    readonly versions?: readonly {
+      readonly name: string;
+      readonly schema?: { readonly openAPIV3Schema?: object };
+    }[];
+  };
+}
+
 // The schemas of the CustomResourceDefinitions of a YAML file (any other object is skipped)
 export function crdSchemas(yamlText: string): CrdSchema[] {
   const schemas: CrdSchema[] = [];
   for (const doc of parseAllDocuments(yamlText)) {
-    const crd = doc.toJS() as any;
+    const crd: CrdDoc | null = doc.toJS();
     if (crd?.kind !== "CustomResourceDefinition") {
       continue;
     }
-    const { group, names } = crd.spec ?? {};
+    const group = crd.spec?.group;
+    const kind = crd.spec?.names?.kind;
+    if (typeof group !== "string" || typeof kind !== "string") {
+      throw new Error(
+        `CustomResourceDefinition ${crd.metadata?.name}: no spec.group or spec.names.kind`
+      );
+    }
     for (const version of crd.spec?.versions ?? []) {
       const openApi = version.schema?.openAPIV3Schema;
       if (!openApi) {
         continue;
       }
       schemas.push({
-        file: path.join(group, `${String(names.kind).toLowerCase()}_${version.name}.json`),
+        file: path.join(group, `${kind.toLowerCase()}_${version.name}.json`),
         schema: toJsonSchema(openApi) as object
       });
     }
@@ -97,7 +118,13 @@ export function crdFiles(config: ProjectConfig): string[] {
 export function writeCrdSchemas(config: ProjectConfig, dir: string): number {
   const written = new Set<string>();
   for (const file of crdFiles(config)) {
-    for (const { file: schemaFile, schema } of crdSchemas(fs.readFileSync(file, "utf8"))) {
+    let schemas: CrdSchema[];
+    try {
+      schemas = crdSchemas(fs.readFileSync(file, "utf8"));
+    } catch (err) {
+      throw new Error(`${file}: ${errorMessage(err)}`, { cause: err });
+    }
+    for (const { file: schemaFile, schema } of schemas) {
       if (written.has(schemaFile)) {
         continue;
       }

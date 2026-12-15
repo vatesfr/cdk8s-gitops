@@ -6,6 +6,8 @@ import {
   cdk8sImports,
   collectLocalCrds,
   collectVendoredCrds,
+  importDirectory,
+  readCdk8sYaml,
   staleImportFiles,
   updateImports
 } from "../src/imports";
@@ -137,6 +139,41 @@ describe("updateImports", () => {
     expect(
       staleImportFiles({ ...DEFAULT_CONFIG, cdk8sFile: path.join(tmpdir(), "cdk8s.yaml") })
     ).toEqual([]);
+  });
+});
+
+describe("readCdk8sYaml", () => {
+  const configOf = (text?: string) => {
+    const root = tmpdir();
+    if (text !== undefined) {
+      fs.writeFileSync(path.join(root, "cdk8s.yaml"), text);
+    }
+    return { ...DEFAULT_CONFIG, root };
+  };
+
+  test("its imports and their directory; undefined without the file", () => {
+    const config = configOf(
+      "language: typescript\nimportDirectory: src/imports\nimports:\n  - k8s\n"
+    );
+    expect(readCdk8sYaml(config)).toEqual({
+      language: "typescript",
+      importDirectory: "src/imports",
+      imports: ["k8s"]
+    });
+    expect(importDirectory(config)).toBe("src/imports");
+    expect(readCdk8sYaml(configOf())).toBeUndefined();
+    expect(importDirectory(configOf())).toBe("imports");
+  });
+
+  test.each([
+    ["- k8s\n", "not a map"],
+    ["importDirectory: 3\n", "importDirectory is not a string"],
+    ["imports: k8s\n", "imports is not an array of strings"]
+  ])("%j: an error naming the file", (text, message) => {
+    const config = configOf(text);
+    expect(() => readCdk8sYaml(config)).toThrow(
+      `${path.join(config.root, "cdk8s.yaml")}: ${message}`
+    );
   });
 });
 

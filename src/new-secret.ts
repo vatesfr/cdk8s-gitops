@@ -1,7 +1,8 @@
 import * as fs from "fs";
 import * as path from "path";
 import { ProjectConfig, projectPath } from "./config";
-import { hasObjectKey, importDirectory, modulePath, newAppNames, writeChanges } from "./new-app";
+import { importDirectory } from "./imports";
+import { hasObjectKey, modulePath, newAppNames, writeChanges } from "./new-app";
 import { errorMessage } from "./util";
 
 // `cdk8s-gitops secrets new [<type>] <name>`: the file of the secrets of an app in secretsDir,

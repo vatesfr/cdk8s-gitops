@@ -111,3 +111,10 @@ test("kubeconform: the schemas of the CRDs of the project before the CRDs-catalo
   );
   expect(locations[2]).toMatch(/datreeio\/CRDs-catalog/);
 });
+
+test("crdSchemas: a CRD without its group or kind, an error naming it", () => {
+  const broken = { ...crd("example.com", "Pool", {}), spec: { names: { kind: "Pool" } } };
+  expect(() => crdSchemas(stringify(broken))).toThrow(
+    "CustomResourceDefinition pools.example.com: no spec.group or spec.names.kind"
+  );
+});
