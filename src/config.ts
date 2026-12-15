@@ -129,18 +129,73 @@ export function projectPath(config: ProjectConfig, file: string): string {
   return path.isAbsolute(file) ? file : path.join(config.root, file);
 }
 
+const isString = (value: unknown): value is string => typeof value === "string";
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const isArrayOf = (value: unknown, item: (v: unknown) => boolean): boolean =>
+  Array.isArray(value) && value.every(item);
+// an object of exactly these keys, each a string
+const hasStrings = (value: unknown, keys: readonly string[]): boolean =>
+  isObject(value) &&
+  Object.keys(value).length === keys.length &&
+  keys.every((k) => isString(value[k]));
+
+// What each key of the `cdk8s-gitops` field of package.json takes: its check, and what it says
+const KEY_SHAPES: Record<
+  Exclude<keyof ProjectConfig, "root">,
+  readonly [(value: unknown) => boolean, string]
+> = {
+  chartsFile: [isString, "a string"],
+  vendorDir: [isString, "a string"],
+  vendorConfigFile: [isString, "a string"],
+  imagesLockFile: [isString, "a string"],
+  helmValuesTypesDir: [isString, "a string"],
+  distDir: [isString, "a string"],
+  crdSourceDir: [(v) => isString(v) || isArrayOf(v, isString), "a string or an array of strings"],
+  cdk8sFile: [isString, "a string"],
+  synthCommand: [isString, "a string"],
+  secretsDir: [isString, "a string"],
+  encryptedSecretsDir: [isString, "a string"],
+  secretsDistDir: [isString, "a string"],
+  compiledSecretsDir: [isString, "a string"],
+  environmentsModule: [isString, "a string"],
+  versionsFile: [isString, "a string"],
+  renovateFile: [isString, "a string"],
+  miseFile: [isString, "a string"],
+  chartsDir: [isString, "a string"],
+  namespacesFile: [isString, "a string"],
+  appRegistrations: [
+    (v) => isArrayOf(v, (r) => hasStrings(r, ["file", "array", "entry"])),
+    "an array of { file, array, entry } (strings)"
+  ],
+  ciSteps: [
+    (v) => isArrayOf(v, (s) => isString(s) || hasStrings(s, ["name", "run"])),
+    "an array of commands of cdk8s-gitops and { name, run } (strings)"
+  ]
+};
+
+// `root` is not one: the directory of loadConfig
+const isConfigKey = (key: string): key is keyof typeof KEY_SHAPES => Object.hasOwn(KEY_SHAPES, key);
+
 // The configuration of the project in `dir` (its root): the defaults, overridden by the
-// `cdk8s-gitops` field of its package.json. Unknown keys fail, so that a typo is not silently
-// ignored.
+// `cdk8s-gitops` field of its package.json. Unknown keys and values of another type fail, so
+// that a typo is not silently ignored, nor fails later in a command.
 export function loadConfig(dir = "."): ProjectConfig {
   const packageFile = path.join(dir, "package.json");
   if (!fs.existsSync(packageFile)) {
     return { ...DEFAULT_CONFIG, root: dir };
   }
-  const overrides = JSON.parse(fs.readFileSync(packageFile, "utf8"))["cdk8s-gitops"] ?? {};
-  for (const key of Object.keys(overrides)) {
-    if (key === "root" || !(key in DEFAULT_CONFIG)) {
+  const overrides: unknown = JSON.parse(fs.readFileSync(packageFile, "utf8"))["cdk8s-gitops"] ?? {};
+  if (!isObject(overrides)) {
+    throw new Error(`${packageFile}: "cdk8s-gitops" is not an object`);
+  }
+  for (const [key, value] of Object.entries(overrides)) {
+    if (!isConfigKey(key)) {
       throw new Error(`${packageFile}: unknown key "cdk8s-gitops.${key}"`);
+    }
+    const [check, shape] = KEY_SHAPES[key];
+    if (!check(value)) {
+      throw new Error(`${packageFile}: "cdk8s-gitops.${key}" is not ${shape}`);
     }
   }
   return { ...DEFAULT_CONFIG, ...overrides, root: dir };
