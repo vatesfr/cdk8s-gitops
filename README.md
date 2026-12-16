@@ -120,6 +120,7 @@ Around it, `init` and the guides assume an opinionated stack. Each part is optio
 | Guide | |
 | --- | --- |
 | [Getting started](docs/getting-started.md) | from nothing to a cluster deployed by Flux; `init` |
+| [Training](docs/training/README.md) | a 2-hour hands-on training, from an empty repository to a kind cluster |
 | [Project setup](docs/project.md) | the layout, `charts.yaml`, charts with typed Helm values, the scripts |
 | [Commands and checks](docs/commands.md) | `vendor`, `synth`, the checks of the CI, `ci`, `new` |
 | [Secrets](docs/secrets.md) | Secrets written as code, encrypted with sops and age |
