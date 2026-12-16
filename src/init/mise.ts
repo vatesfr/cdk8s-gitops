@@ -79,8 +79,8 @@ outputs = ["node_modules/.package-lock.json"]
       ? [
           task(
             "sops",
-            "Encrypt src/secrets/ into secrets/ and ../cdk8s-secrets/, the secrets not in clear decrypted for the synth (--prune deletes the Secrets the code no longer synthesizes)",
-            "npm run build && npx cdk8s-gitops secrets encrypt"
+            "Build, encrypt src/secrets/ into secrets/ and ../cdk8s-secrets/, the secrets not in clear decrypted for the synth (--clean deletes the code in clear once encrypted, --prune the Secrets the code no longer synthesizes)",
+            "npx cdk8s-gitops secrets encrypt"
           ),
           task(
             "secret-new",
@@ -94,7 +94,7 @@ outputs = ["node_modules/.package-lock.json"]
           ),
           task(
             "unsops",
-            "Decrypt secrets/ into src/secrets/, delete what a commit removed (--force overwrites local changes)",
+            "Decrypt secrets/ into src/secrets/, or [<name>] the secrets of an app only, delete what a commit removed (--force overwrites local changes)",
             "npx cdk8s-gitops secrets decrypt"
           )
         ]

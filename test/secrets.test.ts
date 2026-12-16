@@ -132,8 +132,7 @@ describe("secrets", () => {
     const before = fs.readFileSync(manifest("prod"), "utf8");
     fs.writeFileSync(sopsYaml, rules.replace("cdk8s-secrets/", "elsewhere/"));
     write("src/secrets/db.ts", "// the code of the Db secrets, changed\n");
-    write("lib/secrets/db.js", SECRET_APP.replace('"pw-"', '"new-pw-"'));
-    write("lib/secrets/helper.js", "exports.helper = 1;\n");
+    write(path.join(root, "build/db.js"), SECRET_APP.replace('"pw-"', '"new-pw-"'));
     try {
       expect(() => encryptSecrets(config)).toThrow();
       // the code was encrypted first: not written either
@@ -142,6 +141,7 @@ describe("secrets", () => {
     } finally {
       fs.writeFileSync(sopsYaml, rules);
       write("src/secrets/db.ts", "// the code of the Db secrets\n");
+      write(path.join(root, "build/db.js"), SECRET_APP);
     }
   });
 
@@ -261,11 +261,78 @@ describe("secrets", () => {
     decryptSecrets(config);
   });
 
-  test("encrypt: everything in clear, the project is not built again", () => {
+  test("encrypt: the project built once, whatever is in clear", () => {
     const runs = builds();
-    build();
     encryptSecrets(config);
-    expect(builds()).toBe(runs);
+    expect(builds()).toBe(runs + 1);
+  });
+
+  test("encrypt --clean: nothing left in clear, the editor files kept with a warning", () => {
+    const code = fs.readFileSync(at("secrets/db.ts.sops"), "utf8");
+    write("src/secrets/.db.ts.swp", "swap");
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      encryptSecrets(config, { clean: true });
+      expect(warn.mock.calls.map((c) => c[0])).toEqual([
+        "Kept, not encrypted (editor files, delete them): src/secrets/.db.ts.swp"
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
+    expect(fs.readdirSync(at("src/secrets"))).toEqual([".db.ts.swp"]);
+    expect(fs.existsSync(at("src/secrets/helper.ts"))).toBe(false);
+    expect(fs.readFileSync(at("secrets/db.ts.sops"), "utf8")).toBe(code);
+    fs.rmSync(at("src/secrets/.db.ts.swp"));
+    // and again, db only in clear: the other one decrypted for the synth is not listed
+    decryptSecrets(config, false, "db");
+    const log = jest.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      encryptSecrets(config, { clean: true });
+      expect(log.mock.calls.map((c) => c[0])).toEqual([
+        "Decrypted for the synth, deleted after: src/secrets/helper.ts",
+        "Deleted the code in clear: src/secrets/db.ts"
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+    expect(fs.readFileSync(at("secrets/db.ts.sops"), "utf8")).toBe(code);
+    expect(fs.readdirSync(at("src/secrets"))).toEqual([]);
+  });
+
+  test("decrypt <app>: its code and the files it imports, not the others", () => {
+    // db imports the helper of a subdirectory, which imports another one
+    write("src/secrets/db.ts", 'import { helper } from "./lib/helper";\n');
+    write("src/secrets/lib/helper.ts", 'export { base as helper } from "./base";\n');
+    write("src/secrets/lib/base.ts", "export const base = 1;\n");
+    write("src/secrets/other.ts", "// another app\n");
+    write(path.join(root, "build/other.js"), "exports.other = 1;\n");
+    try {
+      encryptSecrets(config, { clean: true });
+      decryptSecrets(config, false, "db");
+      expect(fs.readdirSync(at("src/secrets"), { recursive: true }).sort()).toEqual([
+        "db.ts",
+        "lib",
+        "lib/base.ts",
+        "lib/helper.ts"
+      ]);
+      expect(() => decryptSecrets(config, false, "nope")).toThrow(
+        "nope: no secrets (secrets/nope.ts.sops)"
+      );
+      expect(() => decryptSecrets(config, false, "../db")).toThrow(/invalid name/);
+    } finally {
+      decryptSecrets(config, true);
+      for (const f of [
+        "src/secrets/lib",
+        "secrets/lib",
+        "src/secrets/other.ts",
+        "secrets/other.ts.sops"
+      ]) {
+        fs.rmSync(at(f), { recursive: true });
+      }
+      fs.rmSync(path.join(root, "build/other.js"));
+      write("src/secrets/db.ts", "// the code of the Db secrets\n");
+      encryptSecrets(config);
+    }
   });
 
   test("encrypt: the build failing, nothing written and the decrypted code deleted", () => {
