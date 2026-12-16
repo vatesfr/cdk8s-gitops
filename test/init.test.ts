@@ -173,6 +173,9 @@ describe("initFiles", () => {
     expect(ciSteps).not.toContain("check-secrets");
     expect(ciSteps).toContain("check-synth");
     expect(files.get("cdk8s/src/main.ts")).not.toContain("secretsPath");
+    expect(files.get("cdk8s/src/main.ts")).toContain(
+      "apps: fluxApps(`${DIST_DIR}/${env.name}`, apps)"
+    );
     expect(initFiles({ ...MINIMAL, hooks: false }).has(".githooks/pre-commit")).toBe(false);
   });
 
@@ -217,6 +220,10 @@ describe("initFiles", () => {
     const main = initFiles(OPTIONS).get("cdk8s/src/main.ts")!;
     expect(main).toContain(`url: "${OPTIONS.gitUrl}"`);
     expect(main).toContain("secretsPath: `cdk8s-secrets/${env.name}`");
+    // the apps using a Secret depend on the secrets Kustomization
+    expect(main).toContain(
+      "apps: fluxApps(`${DIST_DIR}/${env.name}`, apps, `../cdk8s-secrets/${env.name}`)"
+    );
     const sops = parse(
       initFiles({ ...OPTIONS, ageRecipients: [RECIPIENT, RECIPIENT] }).get(".sops.yaml")!
     );

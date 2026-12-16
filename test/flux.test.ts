@@ -11,7 +11,9 @@ import {
   PRUNE_ANNOTATION,
   disablePrune,
   fluxApps,
-  forceJobs
+  forceJobs,
+  secretReferences,
+  secretsOf
 } from "../src/flux";
 import { Chart } from "../src/app";
 import { tmpDir } from "./helpers";
@@ -249,6 +251,154 @@ describe("fluxApps", () => {
       { dir: "a", prune: false, hasCrds: true },
       { dir: "b", hasCrds: false }
     ]);
+  });
+});
+
+describe("FluxKustomizations and the Secrets an app uses", () => {
+  test("an app using a Secret of secretsPath waits for them, declared or not, once", () => {
+    const k = kustomizations([
+      app("a", { usesSecrets: true }),
+      app("b", { usesSecrets: true, dependsOn: ["secrets"] }),
+      app("c", { usesSecrets: false })
+    ]);
+    expect(deps(k.get("a"))).toEqual(["secrets"]);
+    expect(deps(k.get("b"))).toEqual(["secrets"]);
+    expect(deps(k.get("c"))).toEqual([]);
+  });
+
+  test("without secretsPath: no dependency", () => {
+    const k = kustomizations([app("a", { usesSecrets: true })], { secretsPath: undefined });
+    expect(deps(k.get("a"))).toEqual([]);
+  });
+});
+
+describe("fluxApps with the Secrets of the environment", () => {
+  const write = (file: string, objects: object[]) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, objects.map((o) => JSON.stringify(o)).join("\n---\n"));
+  };
+  const deployment = (namespace: string, spec: object) => ({
+    apiVersion: "apps/v1",
+    kind: "Deployment",
+    metadata: { name: "web", namespace },
+    spec: { template: { spec: { containers: [{ name: "web", image: "nginx" }], ...spec } } }
+  });
+
+  test("usesSecrets: an object of the app uses a Secret of the same namespace", () => {
+    const dist = tmpDir("flux-apps-dist-");
+    const secrets = tmpDir("flux-apps-secrets-");
+    // as sops writes them: the data encrypted, the names in clear
+    write(path.join(secrets, "registry/Secret.hello.registry.k8s.yaml"), [
+      {
+        apiVersion: "v1",
+        kind: "Secret",
+        metadata: { name: "registry", namespace: "hello" },
+        data: { ".dockerconfigjson": "ENC[AES256_GCM,data:...]" },
+        sops: { age: [] }
+      }
+    ]);
+    write(path.join(dist, "hello/Deployment.hello.web.k8s.yaml"), [
+      deployment("hello", { imagePullSecrets: [{ name: "registry" }] })
+    ]);
+    // the same name in another namespace: not this Secret
+    write(path.join(dist, "other/Deployment.other.web.k8s.yaml"), [
+      deployment("other", { imagePullSecrets: [{ name: "registry" }] })
+    ]);
+    write(path.join(dist, "plain/Deployment.plain.web.k8s.yaml"), [deployment("plain", {})]);
+
+    expect(
+      fluxApps(dist, [app("hello"), app("other"), app("plain")], secrets).map((a) => [
+        a.dir,
+        a.usesSecrets
+      ])
+    ).toEqual([
+      ["hello", true],
+      ["other", false],
+      ["plain", false]
+    ]);
+  });
+
+  test("an environment without Secrets yet: no app uses one", () => {
+    const dist = tmpDir("flux-apps-dist-");
+    write(path.join(dist, "a/Deployment.a.web.k8s.yaml"), [
+      deployment("a", { imagePullSecrets: [{ name: "registry" }] })
+    ]);
+    expect(fluxApps(dist, [app("a")], path.join(dist, "missing"))).toEqual([
+      { dir: "a", hasCrds: false, usesSecrets: false }
+    ]);
+  });
+});
+
+describe("secretReferences", () => {
+  test("every way a pod uses a Secret, at any depth, in the namespace of the object", () => {
+    const container = {
+      name: "c",
+      env: [
+        { name: "A", valueFrom: { secretKeyRef: { name: "env", key: "a" } } },
+        { name: "B", valueFrom: { configMapKeyRef: { name: "not-a-secret", key: "b" } } },
+        { name: "C", value: "plain" }
+      ],
+      envFrom: [{ secretRef: { name: "env-from" } }, { configMapRef: { name: "not-a-secret" } }]
+    };
+    const cronJob = {
+      apiVersion: "batch/v1",
+      kind: "CronJob",
+      metadata: { name: "backup", namespace: "db" },
+      spec: {
+        jobTemplate: {
+          spec: {
+            template: {
+              spec: {
+                imagePullSecrets: [{ name: "pull" }],
+                initContainers: [{ name: "init", envFrom: [{ secretRef: { name: "init" } }] }],
+                containers: [container],
+                volumes: [
+                  { name: "v", secret: { secretName: "volume" } },
+                  {
+                    name: "p",
+                    projected: {
+                      sources: [{ secret: { name: "projected" } }, { configMap: { name: "x" } }]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    };
+    const serviceAccount = {
+      apiVersion: "v1",
+      kind: "ServiceAccount",
+      metadata: { name: "sa", namespace: "db" },
+      imagePullSecrets: [{ name: "sa-pull" }]
+    };
+    // no namespace: the default one
+    const pod = {
+      apiVersion: "v1",
+      kind: "Pod",
+      metadata: { name: "p" },
+      spec: { containers: [{ name: "c", envFrom: [{ secretRef: { name: "pod" } }] }] }
+    };
+    expect([...secretReferences([cronJob, serviceAccount, pod])].sort()).toEqual([
+      "db/env",
+      "db/env-from",
+      "db/init",
+      "db/projected",
+      "db/pull",
+      "db/sa-pull",
+      "db/volume",
+      "default/pod"
+    ]);
+  });
+
+  test("secretsOf: the Secrets only", () => {
+    expect(
+      secretsOf([
+        { apiVersion: "v1", kind: "Secret", metadata: { name: "s", namespace: "a" } },
+        { apiVersion: "v1", kind: "ConfigMap", metadata: { name: "c", namespace: "a" } }
+      ])
+    ).toEqual(new Set(["a/s"]));
   });
 });
 

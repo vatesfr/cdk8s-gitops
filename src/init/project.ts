@@ -38,7 +38,9 @@ export function projectFiles(o: InitOptions): Map<string, string> {
   filled("cdk8s.yaml", { distDir: DEFAULT_CONFIG.distDir, k8sApiVersion: k8sApiVersion(o) });
   filled("charts.yaml", { k8sApiVersion: k8sApiVersion(o) });
   filled("src/main.ts", {
-    secretsDependsOn: o.sops ? ', or "secrets"' : "",
+    secretsFirst: o.sops ? ",\n  // and the Secrets of cdk8s-secrets/ it uses" : "",
+    secretsFound: o.sops ? ",\n  // the apps using a Secret of cdk8s-secrets/" : "",
+    secretsDir: o.sops ? `, \`${DEFAULT_CONFIG.secretsDistDir}/\${env.name}\`` : "",
     gitSecret: GIT_SECRET,
     gitUrl: JSON.stringify(o.gitUrl),
     secretsPath: o.sops ? "    secretsPath: `cdk8s-secrets/${env.name}`," : ""
