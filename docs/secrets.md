@@ -20,6 +20,20 @@ Secret, see [Flux](flux.md)). The commands below are the mise tasks of a project
 
 Only the encrypted files are committed: a teammate gets the code back with `mise unsops`.
 
+**What there is**: `mise secret-ls`, each app, whether its code is in clear, and its Secrets of
+every environment (their names are not encrypted):
+
+```
+APP       IN CLEAR                               SECRETS
+grafana   no                                     prod: grafana/admin
+podinfo   yes, differs from the encrypted code   prod: podinfo/podinfo
+```
+
+"Differs": a change to encrypt (`mise sops`), or a copy older than the encrypted one, after a
+pull (`mise unsops <app> --force`). Without the key, a file in clear is not compared. With the
+shell completion of mise (`mise completion bash`, zsh, fish), `mise unsops <TAB>` and
+`mise secret-rm <TAB>` complete the names of the apps, `mise sops --<TAB>` its options.
+
 **Add the secrets of an app**
 
 1. `mise secret-new [<type>] <app>`: `src/secrets/<app>.ts`, to fill in (see
@@ -134,6 +148,7 @@ npx cdk8s-gitops secrets new [<type>] <app>         # the file of an app, from i
 npx cdk8s-gitops secrets encrypt                    # builds, encrypts src/secrets/, the rest decrypted for the synth (--clean: delete the code in clear after; --prune: delete the Secrets the code no longer synthesizes)
 npx cdk8s-gitops secrets decrypt [<app>]            # every secret, or the code of an app (--force: discard your local changes), deletes what was removed
 npx cdk8s-gitops secrets remove <app>               # the secrets of an app, encrypted and in clear (no key needed)
+npx cdk8s-gitops secrets list [--names]             # each app, in clear or not, its Secrets (--names: the apps only, no key needed)
 npx cdk8s-gitops secrets check                      # in the CI: nothing in clear (no key needed)
 npx cdk8s-gitops secrets check --staged             # in the pre-commit hook: the same, on the staged files, and none left out
 ```

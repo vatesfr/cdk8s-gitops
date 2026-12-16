@@ -1,3 +1,4 @@
+import { DEFAULT_CONFIG } from "../config";
 import { InitOptions, PROJECT_DIR } from "./options";
 import { HOOKS_DIR } from "./repository";
 import { MISE_TOOLS, SOPS_TOOLS } from "./versions";
@@ -17,12 +18,27 @@ export function miseTasks(o: Pick<InitOptions, "sops" | "hooks">): MiseTask[] {
   // the tasks running the code of the project or its npm dependencies depend on install: after
   // a pull changing the lock file (a bump of this package), they run with the new dependencies,
   // not with those of node_modules
-  const task = (name: string, description: string, run: string, deps = true): MiseTask => ({
+  // `usage`: the arguments of the task (a spec of usage, https://usage.jdx.dev), completed by
+  // the shell completion of mise; `run` then reads them ($usage_<name>), mise no longer appends
+  // them
+  const task = (
+    name: string,
+    description: string,
+    run: string,
+    deps = true,
+    usage?: readonly string[]
+  ): MiseTask => ({
     name,
     text: `[tasks.${name}]\ndescription = ${JSON.stringify(description)}\n${
       deps ? 'depends = ["install"]\n' : ""
-    }run = ${JSON.stringify(run)}\n`
+    }${usage ? `usage = '''\n${usage.join("\n")}\n'''\n` : ""}run = ${JSON.stringify(run)}\n`
   });
+  // the apps with secrets, for the completion: their encrypted code, or in clear only (a new
+  // one), at the top of their directories. ls, not node: instant, and without node_modules. A
+  // string of KDL: no backslash (an escape), no double quote
+  const completeApps =
+    `complete "name" run="cd {{config_root}}/${PROJECT_DIR} && ls ${DEFAULT_CONFIG.encryptedSecretsDir} ` +
+    `${DEFAULT_CONFIG.secretsDir} 2>/dev/null | sed -n 's/[.]ts[.]sops$//p; s/[.]ts$//p' | sort -u"`;
   return [
     // skipped while node_modules is newer than the lock file: npm writes
     // node_modules/.package-lock.json at each install
@@ -80,7 +96,12 @@ outputs = ["node_modules/.package-lock.json"]
           task(
             "sops",
             "Build, encrypt src/secrets/ into secrets/ and ../cdk8s-secrets/, the secrets not in clear decrypted for the synth (--clean deletes the code in clear once encrypted, --prune the Secrets the code no longer synthesizes)",
-            "npx cdk8s-gitops secrets encrypt"
+            "npx cdk8s-gitops secrets encrypt ${usage_clean:+--clean} ${usage_prune:+--prune}",
+            true,
+            [
+              'flag "--clean" help="Delete the code in clear once encrypted"',
+              'flag "--prune" help="Delete the encrypted Secrets the code no longer synthesizes"'
+            ]
           ),
           task(
             "secret-new",
@@ -90,12 +111,25 @@ outputs = ["node_modules/.package-lock.json"]
           task(
             "secret-rm",
             "Delete the secrets of an app <name>: its code in src/secrets/, secrets/ and src/secrets.example/, its Secrets in ../cdk8s-secrets/ (no key needed)",
-            "npx cdk8s-gitops secrets remove"
+            'npx cdk8s-gitops secrets remove "$usage_name"',
+            true,
+            ['arg "<name>" help="The app"', completeApps]
+          ),
+          task(
+            "secret-ls",
+            "The secrets: each app, whether its code is in clear (and the same as encrypted), its Secrets of every environment",
+            "npx cdk8s-gitops secrets list"
           ),
           task(
             "unsops",
             "Decrypt secrets/ into src/secrets/, or [<name>] the secrets of an app only, delete what a commit removed (--force overwrites local changes)",
-            "npx cdk8s-gitops secrets decrypt"
+            'npx cdk8s-gitops secrets decrypt ${usage_name:+"$usage_name"} ${usage_force:+--force}',
+            true,
+            [
+              'arg "[name]" help="An app: its secrets only (and the files they import)"',
+              'flag "--force" help="Overwrite the local changes"',
+              completeApps
+            ]
           )
         ]
       : []),

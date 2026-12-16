@@ -43,7 +43,7 @@ test.each([[[]], [["help"]], [["--help"]]])("%j: the usage on stdout, exit 0", a
 
 test.each([
   [["deploy"], 'unknown command "deploy"'],
-  [["secrets"], "secrets: missing command (new, encrypt, decrypt, remove, check)"],
+  [["secrets"], "secrets: missing command (new, encrypt, decrypt, remove, list, check)"],
   [["secrets", "show"], 'secrets: unknown command "show"'],
   [["vendor", "--frce"], 'unknown argument "--frce"'],
   [["secrets", "check", "--stagd"], 'unknown argument "--stagd"'],

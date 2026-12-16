@@ -16,7 +16,9 @@ import {
   checkStagedSecrets,
   decryptSecrets,
   encryptSecrets,
-  removeSecrets
+  listSecrets,
+  removeSecrets,
+  secretsTable
 } from "./secrets";
 import { upgrade } from "./upgrade";
 import { CommandArgs, errorMessage, parseCommandArgs, UsageError } from "./util";
@@ -257,6 +259,28 @@ export const COMMANDS: readonly Command[] = [
     run: ({ positionals: [name] }) => {
       removeSecrets(loadConfig(), name);
       console.log("Commit the deletions; the others run 'cdk8s-gitops secrets decrypt'");
+      return 0;
+    }
+  },
+  {
+    name: "secrets list",
+    args: "[--names]",
+    help:
+      "the code of the secrets: each app, whether it is in clear (compared with the encrypted " +
+      "code if the key decrypts it), its Secrets of every environment; --names: the names of " +
+      "the apps only (no key needed)",
+    options: { names: flag },
+    run: ({ values }) => {
+      const config = loadConfig();
+      if (values.names === true) {
+        for (const f of listSecrets(config, false)) {
+          if (f.app !== undefined) {
+            console.log(f.app);
+          }
+        }
+        return 0;
+      }
+      console.log(secretsTable(listSecrets(config)));
       return 0;
     }
   },

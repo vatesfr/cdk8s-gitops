@@ -48,7 +48,11 @@ export {
   checkStagedSecrets,
   decryptSecrets,
   encryptSecrets,
-  removeSecrets
+  listSecrets,
+  removeSecrets,
+  SecretClearState,
+  SecretsFile,
+  secretsTable
 } from "./secrets";
 export { checkFile, SecretsLayout, secretsLayout } from "./secrets-check";
 export { automerge, AutomergeOptions, AutomergeResult, protectedPaths } from "./automerge";
