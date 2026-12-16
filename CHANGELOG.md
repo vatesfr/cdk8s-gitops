@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `secrets list` (`mise secret-ls`): the code of the secrets, each app with whether it is in clear (compared with its encrypted code if the key decrypts it: the same, differing, never encrypted) and its Secrets of every environment, read without a key. `--names`: the names of the apps only. `listSecrets`, `secretsTable`
+- `secrets list` (`mise secret-ls`): the code of the secrets, each app with whether it is in clear (compared with its encrypted code if the key decrypts it: the same, differing, never encrypted) and its Secrets of every environment with their keys (of `data` and `stringData`), read without a key. `--names`: the names of the apps only. `listSecrets`, `secretsTable`
 - The tasks `sops`, `unsops` and `secret-rm` of `mise.toml` declare their arguments (a `usage` of mise): the shell completion of mise completes `mise unsops <TAB>` and `mise secret-rm <TAB>` with the apps (their encrypted code and the new ones, listed without node), `mise sops --<TAB>` with `--clean` and `--prune`. Their `run` reads the arguments (`$usage_name`...): mise no longer appends them. `upgrade` brings the tasks up to date, and adds `secret-ls`
 
 ## 0.30.0

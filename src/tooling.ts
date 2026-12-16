@@ -49,6 +49,7 @@ export {
   decryptSecrets,
   encryptSecrets,
   listSecrets,
+  ListedSecret,
   removeSecrets,
   SecretClearState,
   SecretsFile,

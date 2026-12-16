@@ -657,6 +657,14 @@ export function decryptSecrets(project: ProjectConfig, force = false, app?: stri
 // - clear: in clear, not compared with the encrypted one (no key)
 export type SecretClearState = "encrypted" | "same" | "changed" | "new" | "clear";
 
+// A Secret of an app in an environment
+export interface ListedSecret {
+  // "<namespace>/<name>"
+  readonly name: string;
+  // the keys of its data and stringData, sorted
+  readonly keys: readonly string[];
+}
+
 // A file of the code of the secrets
 export interface SecretsFile {
   // its path in secretsDir, e.g. podinfo.ts, lib/helpers.ts
@@ -664,9 +672,9 @@ export interface SecretsFile {
   // the app, for a top-level <app>.ts: its name (secrets decrypt <app>, secrets remove <app>)
   readonly app?: string;
   readonly clear: SecretClearState;
-  // the Secrets of the app, by environment: "<namespace>/<name>", read from secretsDistDir
-  // (their names are not encrypted)
-  readonly secrets: Readonly<Record<string, readonly string[]>>;
+  // the Secrets of the app, by environment, read from secretsDistDir: their names and their
+  // keys are not encrypted, only the values
+  readonly secrets: Readonly<Record<string, readonly ListedSecret[]>>;
 }
 
 // The Secrets of `app` by environment of `envs` (those it has some in), from secretsDistDir
@@ -674,16 +682,21 @@ function appSecrets(
   config: ProjectConfig,
   envs: readonly string[],
   app: string
-): Record<string, string[]> {
-  const secrets: Record<string, string[]> = {};
+): Record<string, ListedSecret[]> {
+  const keysOf = (v: unknown) =>
+    typeof v === "object" && v !== null && !Array.isArray(v) ? Object.keys(v) : [];
+  const secrets: Record<string, ListedSecret[]> = {};
   for (const env of envs) {
-    const names = walkFiles(path.join(config.secretsDistDir, env, app), { ext: ".yaml" })
+    const listed = walkFiles(path.join(config.secretsDistDir, env, app), { ext: ".yaml" })
       .flatMap(readYamlObjects)
       .filter((o) => o.kind === "Secret" && o.metadata?.name !== undefined)
-      .map((o) => `${o.metadata?.namespace ?? "default"}/${o.metadata?.name}`)
-      .sort();
-    if (names.length > 0) {
-      secrets[env] = names;
+      .map((o) => ({
+        name: `${o.metadata?.namespace ?? "default"}/${o.metadata?.name}`,
+        keys: [...new Set([...keysOf(o.data), ...keysOf(o.stringData)])].sort()
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    if (listed.length > 0) {
+      secrets[env] = listed;
     }
   }
   return secrets;
@@ -754,7 +767,10 @@ export function secretsTable(files: readonly SecretsFile[]): string {
       f.app ?? f.file,
       CLEAR_STATES[f.clear],
       Object.entries(f.secrets)
-        .map(([env, names]) => `${env}: ${names.join(", ")}`)
+        .map(
+          ([env, listed]) =>
+            `${env}: ${listed.map((s) => (s.keys.length > 0 ? `${s.name} (${s.keys.join(", ")})` : s.name)).join(", ")}`
+        )
         .join("; ")
     ])
   ];
