@@ -35,18 +35,25 @@ Only the encrypted files are committed: a teammate gets the code back with `mise
 
 **Change a secret**
 
-1. `mise unsops`: the code of every secret in `src/secrets/`, as on `main`. It refuses to
-   overwrite a file changed locally and not encrypted yet (`--force` discards the change).
+1. `mise unsops <app>`: the code of this app in `src/secrets/` (and the files it imports), as
+   on `main`; `mise unsops` alone decrypts every secret. It refuses to overwrite a file changed
+   locally and not encrypted yet (`--force` discards the change).
 2. Change the values (a password rotated, a new key).
-3. `mise sops`: only what changed is encrypted again, so the diff is the Secrets changed.
+3. `mise sops --clean`: only what changed is encrypted again, so the diff is the Secrets
+   changed; then the code in clear is deleted.
 4. Commit. Flux applies them; a pod reading the Secret as environment variables must be
    restarted to see the new values (a mounted Secret is updated by the kubelet, except with `subPath`).
 
 `mise sops` does not need every secret in clear: it decrypts the code missing from
-`src/secrets/` for the synth (then builds the project again), and deletes it after. A file of
-`src/secrets/` deleted by hand is decrypted back this way: it does not delete its secret, only
-`mise secret-rm` does. A copy in clear older than the encrypted one is still encrypted as it
-is: `mise unsops` after a pull.
+`src/secrets/` for the synth, and deletes it after. A file of `src/secrets/` deleted by hand is
+decrypted back this way: it does not delete its secret, only `mise secret-rm` does.
+
+**Nothing in clear**: with `--clean`, the code of the secrets only exists in clear while you
+change it. Nothing for a tool reading the working tree (an editor extension, an agent, a
+backup) to find, and no copy in clear older than the encrypted one after a pull: such a copy is
+encrypted as it is, its values back to the old ones. Without `--clean`, `mise unsops` after a
+pull. The key of age still decrypts everything: `--clean` protects from what reads the files,
+not from who has the key.
 
 **Remove the secrets of an app**: `mise secret-rm <app>` deletes its code (in clear, encrypted,
 its example) and its Secrets of every environment, then commit. No key needed: it runs anywhere,
@@ -124,8 +131,8 @@ chat or a log.
 
 ```bash
 npx cdk8s-gitops secrets new [<type>] <app>         # the file of an app, from its example
-npm run build && npx cdk8s-gitops secrets encrypt   # after a change of src/secrets/, the rest decrypted for the synth (--prune: delete the Secrets the code no longer synthesizes)
-npx cdk8s-gitops secrets decrypt                    # after a pull (--force: discard your local changes), deletes what was removed
+npx cdk8s-gitops secrets encrypt                    # builds, encrypts src/secrets/, the rest decrypted for the synth (--clean: delete the code in clear after; --prune: delete the Secrets the code no longer synthesizes)
+npx cdk8s-gitops secrets decrypt [<app>]            # every secret, or the code of an app (--force: discard your local changes), deletes what was removed
 npx cdk8s-gitops secrets remove <app>               # the secrets of an app, encrypted and in clear (no key needed)
 npx cdk8s-gitops secrets check                      # in the CI: nothing in clear (no key needed)
 npx cdk8s-gitops secrets check --staged             # in the pre-commit hook: the same, on the staged files, and none left out

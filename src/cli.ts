@@ -221,26 +221,29 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     name: "secrets encrypt",
-    args: "[--prune]",
+    args: "[--prune] [--clean]",
     help:
-      "encrypt the code of the secrets and the Secrets it synthesizes, with sops (the project " +
-      "built first), the code not in clear decrypted for the synth and deleted after; --prune " +
-      "deletes the encrypted Secrets the code no longer synthesizes",
-    options: { prune: flag },
+      "build the project, encrypt the code of the secrets and the Secrets it synthesizes, with " +
+      "sops, the code not in clear decrypted for the synth and deleted after; --prune deletes " +
+      "the encrypted Secrets the code no longer synthesizes; --clean deletes the code in clear " +
+      "once encrypted",
+    options: { prune: flag, clean: flag },
     run: ({ values }) => {
-      encryptSecrets(loadConfig(), values.prune === true);
+      encryptSecrets(loadConfig(), { prune: values.prune === true, clean: values.clean === true });
       return 0;
     }
   },
   {
     name: "secrets decrypt",
-    args: "[--force]",
+    args: "[<name>] [--force]",
     help:
-      "decrypt the code of the secrets, delete the plain files whose encrypted file a commit " +
-      "deleted; --force overwrites local changes",
+      "decrypt the code of the secrets, or of the app <name> only (and the files it imports), " +
+      "delete the plain files whose encrypted file a commit deleted; --force overwrites local " +
+      "changes",
+    positionals: [0, 1],
     options: { force: flag },
-    run: ({ values }) => {
-      decryptSecrets(loadConfig(), values.force === true);
+    run: ({ values, positionals: [name] }) => {
+      decryptSecrets(loadConfig(), values.force === true, name);
       return 0;
     }
   },

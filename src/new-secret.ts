@@ -160,7 +160,7 @@ export function newSecretChanges(
     messages.push(`Created ${exampleFile} (commit it) and ${plainFile}: ${type ?? "generic"}`);
   }
   messages.push(
-    `Set the values in ${plainFile}, then encrypt: npm run build && cdk8s-gitops secrets encrypt`
+    `Set the values in ${plainFile}, then encrypt: cdk8s-gitops secrets encrypt`
   );
   return { files, messages };
 }
