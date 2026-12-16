@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.31.0
 
 - `secrets encrypt` (`mise sops`) deletes the code in clear once encrypted by default, as `--clean` did: the code of the secrets only exists in clear while it is changed (`mise unsops <app>`). `--keep` keeps it; `--clean` is still accepted. The message of `secrets new` says so. `encryptSecrets` is unchanged (`clean` false by default). The `sops` task of `mise.toml` takes `--keep` (`upgrade` updates it)
 - `secrets list` (`mise secret-ls`): the code of the secrets, each app with whether it is in clear (compared with its encrypted code if the key decrypts it: the same, differing, never encrypted) and its Secrets of every environment with their keys (of `data` and `stringData`), read without a key. `--names`: the names of the apps only. `listSecrets`, `secretsTable`
