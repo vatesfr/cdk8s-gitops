@@ -39,20 +39,31 @@ new FluxKustomizations(app, "flux", {
       { dir: "grafana", dependsOn: ["cert-manager"] },
       { dir: "cilium", prune: false, timeout: "15m0s" }
     ],
-    "../cdk8s-secrets/prod" // the local directory of secretsPath
+    // the local directory of secretsPath; the Secrets the apps use that nothing here creates
+    { secretsDir: "../cdk8s-secrets/prod", externalSecrets: ["grafana/grafana-db-app"] }
   )
 });
 app.synth();
 ```
 
 An app using a Secret of `secretsPath` depends on `secrets`, without declaring it: `fluxApps`
-reads the Secrets of its third argument (their names are not encrypted, no key needed) and the
+reads the Secrets of `secretsDir` (their names are not encrypted, no key needed) and the
 objects of each app, and sets `usesSecrets`. A pod uses a Secret by its `imagePullSecrets`, a
 `secretKeyRef` or an `envFrom` of its containers, a volume `secret` or `projected`; a
 ServiceAccount by its `imagePullSecrets` and `secrets`. The pod templates of the custom resources
-count too. Only the Secrets of `secretsPath`, in the namespace of the object: a Secret created by
-a chart, by cert-manager or by hand adds no dependency. The other apps do not wait for `secrets`,
-so a Secret that cannot be decrypted blocks only the apps using these Secrets.
+count too, and a Secret is looked for in the namespace of the object. The other apps do not wait
+for `secrets`, so a Secret that cannot be decrypted blocks only the apps using these Secrets.
+
+A Secret used that nothing creates fails the synth: a Secret removed (`secrets remove`) while an
+app still uses it, a name misspelled, a Secret in the wrong namespace. Created means a Secret of
+`secretsDir`, a Secret of any app of the environment (a chart), the `secretName` of a
+`Certificate` of cert-manager, or one of `externalSecrets`: what an operator or a person creates
+(`<namespace>/<name>`). A reference marked `optional: true` is not checked.
+
+```
+Secrets used that nothing creates (neither ../cdk8s-secrets/prod, nor a Secret or a Certificate of ../cdk8s-dist/prod, nor externalSecrets):
+  hello: Deployment hello/hello uses hello/registry
+```
 
 A `dependsOn` that is not in the list fails the synth. The defaults: namespace `flux-system`,
 `namespacesDir` `namespaces`, `sopsSecret` `sops-age` (the Secret holding the age private key of

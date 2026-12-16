@@ -222,8 +222,10 @@ describe("initFiles", () => {
     expect(main).toContain("secretsPath: `cdk8s-secrets/${env.name}`");
     // the apps using a Secret depend on the secrets Kustomization
     expect(main).toContain(
-      "apps: fluxApps(`${DIST_DIR}/${env.name}`, apps, `../cdk8s-secrets/${env.name}`)"
+      "apps: fluxApps(`${DIST_DIR}/${env.name}`, apps, {\n" +
+        "      secretsDir: `../cdk8s-secrets/${env.name}`,\n"
     );
+    expect(main).toContain("      externalSecrets: []\n    })");
     const sops = parse(
       initFiles({ ...OPTIONS, ageRecipients: [RECIPIENT, RECIPIENT] }).get(".sops.yaml")!
     );

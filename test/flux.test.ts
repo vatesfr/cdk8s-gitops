@@ -12,8 +12,8 @@ import {
   disablePrune,
   fluxApps,
   forceJobs,
-  secretReferences,
-  secretsOf
+  secretsOf,
+  secretUses
 } from "../src/flux";
 import { Chart } from "../src/app";
 import { tmpDir } from "./helpers";
@@ -300,17 +300,17 @@ describe("fluxApps with the Secrets of the environment", () => {
     write(path.join(dist, "hello/Deployment.hello.web.k8s.yaml"), [
       deployment("hello", { imagePullSecrets: [{ name: "registry" }] })
     ]);
-    // the same name in another namespace: not this Secret
+    // the same name in another namespace: not this Secret (one created by hand)
     write(path.join(dist, "other/Deployment.other.web.k8s.yaml"), [
       deployment("other", { imagePullSecrets: [{ name: "registry" }] })
     ]);
     write(path.join(dist, "plain/Deployment.plain.web.k8s.yaml"), [deployment("plain", {})]);
 
     expect(
-      fluxApps(dist, [app("hello"), app("other"), app("plain")], secrets).map((a) => [
-        a.dir,
-        a.usesSecrets
-      ])
+      fluxApps(dist, [app("hello"), app("other"), app("plain")], {
+        secretsDir: secrets,
+        externalSecrets: ["other/registry"]
+      }).map((a) => [a.dir, a.usesSecrets])
     ).toEqual([
       ["hello", true],
       ["other", false],
@@ -323,13 +323,87 @@ describe("fluxApps with the Secrets of the environment", () => {
     write(path.join(dist, "a/Deployment.a.web.k8s.yaml"), [
       deployment("a", { imagePullSecrets: [{ name: "registry" }] })
     ]);
-    expect(fluxApps(dist, [app("a")], path.join(dist, "missing"))).toEqual([
-      { dir: "a", hasCrds: false, usesSecrets: false }
-    ]);
+    expect(
+      fluxApps(dist, [app("a")], {
+        secretsDir: path.join(dist, "missing"),
+        externalSecrets: ["a/registry"]
+      })
+    ).toEqual([{ dir: "a", hasCrds: false, usesSecrets: false }]);
+  });
+
+  describe("a Secret used that nothing creates", () => {
+    const env = () => {
+      const dist = tmpDir("flux-apps-dist-");
+      const secrets = tmpDir("flux-apps-secrets-");
+      write(path.join(secrets, "db/Secret.db.password.k8s.yaml"), [
+        { apiVersion: "v1", kind: "Secret", metadata: { name: "password", namespace: "db" } }
+      ]);
+      return { dist, secrets };
+    };
+    const envFrom = (namespace: string, name: string, optional?: boolean) =>
+      deployment(namespace, {
+        containers: [{ name: "web", image: "nginx", envFrom: [{ secretRef: { name, optional } }] }]
+      });
+
+    test("fails the synth, every use listed", () => {
+      const { dist, secrets } = env();
+      write(path.join(dist, "web/objects.k8s.yaml"), [
+        deployment("web", { imagePullSecrets: [{ name: "registry" }] }),
+        envFrom("web", "password")
+      ]);
+      expect(() => fluxApps(dist, [app("web")], { secretsDir: secrets })).toThrow(
+        [
+          `Secrets used that nothing creates (neither ${secrets}, nor a Secret or a Certificate of ${dist}, nor externalSecrets):`,
+          "  web: Deployment web/web uses web/registry",
+          "  web: Deployment web/web uses web/password",
+          "Removed (secrets remove) or misspelled: fix the code using it. Created by an operator " +
+            'or by hand: add it to externalSecrets ("<namespace>/<name>")'
+        ].join("\n")
+      );
+    });
+
+    test("created by an app of the environment, a Certificate, by hand, or optional: ok", () => {
+      const { dist, secrets } = env();
+      // a Secret of a chart, in another app directory
+      write(path.join(dist, "chart/Secret.web.chart.k8s.yaml"), [
+        { apiVersion: "v1", kind: "Secret", metadata: { name: "chart", namespace: "web" } }
+      ]);
+      write(path.join(dist, "web/objects.k8s.yaml"), [
+        {
+          apiVersion: "cert-manager.io/v1",
+          kind: "Certificate",
+          metadata: { name: "web", namespace: "web" },
+          spec: { secretName: "web-tls" }
+        },
+        deployment("web", {
+          imagePullSecrets: [{ name: "chart" }, { name: "operator" }],
+          volumes: [{ name: "tls", secret: { secretName: "web-tls" } }]
+        }),
+        envFrom("web", "maybe", true)
+      ]);
+      expect(
+        fluxApps(dist, [app("web")], { secretsDir: secrets, externalSecrets: ["web/operator"] })
+      ).toEqual([{ dir: "web", hasCrds: false, usesSecrets: false }]);
+    });
+
+    test("a Secret of another namespace does not count", () => {
+      const { dist, secrets } = env();
+      write(path.join(dist, "web/objects.k8s.yaml"), [envFrom("web", "password")]);
+      expect(() => fluxApps(dist, [app("web")], { secretsDir: secrets })).toThrow(
+        "web: Deployment web/web uses web/password"
+      );
+    });
+
+    test("externalSecrets are <namespace>/<name>", () => {
+      const { dist, secrets } = env();
+      expect(() =>
+        fluxApps(dist, [app("web")], { secretsDir: secrets, externalSecrets: ["operator"] })
+      ).toThrow('externalSecrets: "operator" is not "<namespace>/<name>"');
+    });
   });
 });
 
-describe("secretReferences", () => {
+describe("secretUses", () => {
   test("every way a pod uses a Secret, at any depth, in the namespace of the object", () => {
     const container = {
       name: "c",
@@ -380,7 +454,9 @@ describe("secretReferences", () => {
       metadata: { name: "p" },
       spec: { containers: [{ name: "c", envFrom: [{ secretRef: { name: "pod" } }] }] }
     };
-    expect([...secretReferences([cronJob, serviceAccount, pod])].sort()).toEqual([
+    expect(
+      [...new Set(secretUses([cronJob, serviceAccount, pod]).map((u) => u.secret))].sort()
+    ).toEqual([
       "db/env",
       "db/env-from",
       "db/init",
@@ -389,6 +465,29 @@ describe("secretReferences", () => {
       "db/sa-pull",
       "db/volume",
       "default/pod"
+    ]);
+  });
+
+  test("the object using it, and whether it is optional", () => {
+    const pod = {
+      apiVersion: "v1",
+      kind: "Pod",
+      metadata: { name: "p", namespace: "a" },
+      spec: {
+        containers: [
+          {
+            name: "c",
+            env: [
+              { name: "A", valueFrom: { secretKeyRef: { name: "s", key: "a", optional: true } } }
+            ]
+          }
+        ],
+        volumes: [{ name: "v", secret: { secretName: "t" } }]
+      }
+    };
+    expect(secretUses([pod])).toEqual([
+      { secret: "a/s", object: "Pod a/p", optional: true },
+      { secret: "a/t", object: "Pod a/p", optional: false }
     ]);
   });
 
