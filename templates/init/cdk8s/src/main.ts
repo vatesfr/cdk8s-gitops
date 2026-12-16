@@ -17,7 +17,7 @@ interface AppDefinition {
   // `env` is only needed by the charts whose values differ between environments
   build: (app: CustomApp, name: string, env: Environment) => void;
   // Flux deploys each dir with its own Kustomization: the ones that must be ready first
-  // (other app dirs{{secretsDependsOn}}). Namespaces and the app's own CRDs always come first.
+  // (other app dirs). Namespaces and the app's own CRDs always come first{{secretsFirst}}.
   dependsOn?: string[];
   // Whether Flux deletes what is removed from the dir (default true)
   prune?: boolean;
@@ -64,8 +64,8 @@ for (const env of Object.values(ENVIRONMENTS)) {
   }
 
   // Last: the Flux of the cluster, one Kustomization per dir above (fluxApps finds the
-  // <dir>-crds directories their synth produced). Its credentials ({{gitSecret}}) are created
-  // by hand (README.md, Flux)
+  // <dir>-crds directories their synth produced{{secretsFound}}). Its credentials ({{gitSecret}})
+  // are created by hand (README.md, Flux)
   const app = new CustomApp({ outdir: distDir(env, FLUX_DIR) });
   new FluxKustomizations(app, "flux", {
     name: "fluxcd-config",
@@ -76,7 +76,7 @@ for (const env of Object.values(ENVIRONMENTS)) {
     distPath: `cdk8s-dist/${env.name}`,
 {{secretsPath}}
     fluxDir: FLUX_DIR,
-    apps: fluxApps(`${DIST_DIR}/${env.name}`, apps)
+    apps: fluxApps(`${DIST_DIR}/${env.name}`, apps{{secretsDir}})
   });
   app.synth();
 }

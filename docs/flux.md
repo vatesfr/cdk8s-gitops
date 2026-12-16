@@ -10,7 +10,8 @@ one `Kustomization` per directory of the synthesized manifests:
 <dir>-crds    the CRDs of an app (CustomApp moves them there)   no dependency, never pruned
 namespaces    the app of the Namespaces                          (if there is one)
 secrets       the sops-encrypted Secrets, decrypted              after namespaces
-<dir>         an app                                             after namespaces, its CRDs, its dependsOn
+<dir>         an app                                             after namespaces, its CRDs, its dependsOn,
+                                                                 secrets if it uses one of them
 ```
 
 Each Kustomization waits for its resources to be ready (`wait: true`), so an app starts once what
@@ -20,7 +21,7 @@ the apps that depend on it, not the whole cluster.
 ```ts
 import { CustomApp, FluxKustomizations, fluxApps } from "@vates/cdk8s-gitops";
 
-// after the synth of the apps (fluxApps looks for their <dir>-crds/)
+// after the synth of the apps (fluxApps looks for their <dir>-crds/, and the Secrets they use)
 const app = new CustomApp({ outdir: "../cdk8s-dist/prod/fluxcd-git" });
 new FluxKustomizations(app, "flux", {
   name: "fluxcd-config",
@@ -30,15 +31,28 @@ new FluxKustomizations(app, "flux", {
   distPath: "cdk8s-dist/prod",
   secretsPath: "cdk8s-secrets/prod", // optional
   fluxDir: "fluxcd-git",
-  apps: fluxApps("../cdk8s-dist/prod", [
-    { dir: "namespaces", prune: false },
-    { dir: "cert-manager" },
-    { dir: "grafana", dependsOn: ["cert-manager", "secrets"] },
-    { dir: "cilium", prune: false, timeout: "15m0s" }
-  ])
+  apps: fluxApps(
+    "../cdk8s-dist/prod",
+    [
+      { dir: "namespaces", prune: false },
+      { dir: "cert-manager" },
+      { dir: "grafana", dependsOn: ["cert-manager"] },
+      { dir: "cilium", prune: false, timeout: "15m0s" }
+    ],
+    "../cdk8s-secrets/prod" // the local directory of secretsPath
+  )
 });
 app.synth();
 ```
+
+An app using a Secret of `secretsPath` depends on `secrets`, without declaring it: `fluxApps`
+reads the Secrets of its third argument (their names are not encrypted, no key needed) and the
+objects of each app, and sets `usesSecrets`. A pod uses a Secret by its `imagePullSecrets`, a
+`secretKeyRef` or an `envFrom` of its containers, a volume `secret` or `projected`; a
+ServiceAccount by its `imagePullSecrets` and `secrets`. The pod templates of the custom resources
+count too. Only the Secrets of `secretsPath`, in the namespace of the object: a Secret created by
+a chart, by cert-manager or by hand adds no dependency. The other apps do not wait for `secrets`,
+so a Secret that cannot be decrypted blocks only the apps using these Secrets.
 
 A `dependsOn` that is not in the list fails the synth. The defaults: namespace `flux-system`,
 `namespacesDir` `namespaces`, `sopsSecret` `sops-age` (the Secret holding the age private key of

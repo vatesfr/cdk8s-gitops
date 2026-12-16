@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `fluxApps(distDir, apps, secretsDir)`: with the local directory of the encrypted Secrets of the environment (`../cdk8s-secrets/prod`), an app whose objects use one of these Secrets (`imagePullSecrets`, `secretKeyRef`, `envFrom`, a volume `secret` or `projected`, the `imagePullSecrets` of a ServiceAccount; in their namespace) depends on the Kustomization `secrets` without declaring it: a `dependsOn: ["secrets"]` forgotten let the app be applied before its Secret on a new cluster. `FluxApp.usesSecrets`. The `main.ts` of `init` passes it. In an existing project, add `` `../cdk8s-secrets/${env.name}` `` to the call of `fluxApps`; the `dependsOn: ["secrets"]` declared can then be removed (they are kept, not duplicated)
 - `init`: the `.gitignore` of the project ignores `/lib/`, the output of `tsc`, and no longer `lib/`, which ignored a directory `src/lib/` of the code too (its files were not committed, and the CI of a clone failed). In an existing project, change `lib/` to `/lib/` in `cdk8s/.gitignore`, then commit the files of `src/lib/`
 
 ## 0.28.0

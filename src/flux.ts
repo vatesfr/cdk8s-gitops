@@ -3,6 +3,7 @@ import * as path from "path";
 import { ApiObject, ChartProps } from "cdk8s";
 import { Construct, IConstruct } from "constructs";
 import { Chart } from "./app";
+import { KubeObject, readYamlObjects, walkFiles } from "./files";
 
 // The Flux of a cluster deploying the synthesized manifests of an environment: a
 // GitRepository and one Kustomization per app directory, layered so that what a directory
@@ -10,7 +11,8 @@ import { Chart } from "./app";
 //   <dir>-crds    the CRDs of an app                    (no dependency, never pruned)
 //   namespaces    the Namespaces                        (when an app has this dir)
 //   secrets       the sops-encrypted Secrets            (after namespaces)
-//   <dir>         an app                                (after namespaces, its CRDs, its dependsOn)
+//   <dir>         an app                                (after namespaces, its CRDs, its dependsOn,
+//                                                          secrets if it uses one of them)
 // All of them wait for their resources to be ready (wait: true), so a dependent app starts
 // only once, e.g., the cert-manager webhook answers.
 
@@ -22,6 +24,9 @@ export interface FluxApp {
   readonly dependsOn?: readonly string[];
   // Whether the synth produced a <dir>-crds/ directory (see fluxApps)
   readonly hasCrds?: boolean;
+  // Whether its objects use a Secret of secretsPath (see fluxApps): it then depends on
+  // "secrets", declared or not
+  readonly usesSecrets?: boolean;
   // Whether Flux deletes the resources removed from the directory (default true): false
   // for what must never be deleted by a mistake (the CNI, Flux itself, the Namespaces)
   readonly prune?: boolean;
@@ -110,9 +115,101 @@ const RETRY_INTERVAL = "1m0s";
 const KUSTOMIZATION = { apiVersion: "kustomize.toolkit.fluxcd.io/v1", kind: "Kustomization" };
 
 // The apps, with hasCrds from the synthesized manifests of the environment (distDir: the
-// local directory, e.g. ../cdk8s-dist/prod): to call once the apps are synthesized.
-export function fluxApps(distDir: string, apps: readonly FluxApp[]): FluxApp[] {
-  return apps.map((a) => ({ ...a, hasCrds: fs.existsSync(path.join(distDir, `${a.dir}-crds`)) }));
+// local directory, e.g. ../cdk8s-dist/prod): to call once the apps are synthesized. With
+// secretsDir (the local directory of its encrypted Secrets, e.g. ../cdk8s-secrets/prod), also
+// usesSecrets: whether the objects of the app use one of these Secrets (no key needed, their
+// names are not encrypted).
+export function fluxApps(
+  distDir: string,
+  apps: readonly FluxApp[],
+  secretsDir?: string
+): FluxApp[] {
+  const secrets = secretsDir === undefined ? undefined : secretsOf(manifestsIn(secretsDir));
+  return apps.map((a) => ({
+    ...a,
+    hasCrds: fs.existsSync(path.join(distDir, `${a.dir}-crds`)),
+    ...(secrets === undefined
+      ? {}
+      : {
+          usesSecrets: [...secretReferences(manifestsIn(path.join(distDir, a.dir)))].some((r) =>
+            secrets.has(r)
+          )
+        })
+  }));
+}
+
+// The objects of the manifests of `dir`, none if it does not exist (an environment without Secrets
+// yet)
+const manifestsIn = (dir: string): KubeObject[] =>
+  walkFiles(dir, { ext: ".yaml" }).flatMap(readYamlObjects);
+
+// A Secret, as "<namespace>/<name>"
+const secretKey = (namespace: unknown, name: string): string =>
+  `${typeof namespace === "string" ? namespace : "default"}/${name}`;
+
+// The Secrets among `objects`
+export function secretsOf(objects: readonly KubeObject[]): Set<string> {
+  return new Set(
+    objects.flatMap((o) =>
+      o.kind === "Secret" && o.metadata?.name !== undefined
+        ? [secretKey(o.metadata.namespace, o.metadata.name)]
+        : []
+    )
+  );
+}
+
+type Fields = Record<string, unknown>;
+const isFields = (v: unknown): v is Fields =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const list = (v: unknown): Fields[] => (Array.isArray(v) ? v.filter(isFields) : []);
+const at = (v: unknown, ...keys: string[]): unknown =>
+  keys.reduce<unknown>((o, k) => (isFields(o) ? o[k] : undefined), v);
+
+// The names of the Secrets a pod spec uses: to pull its images, in the env of its containers,
+// as volumes
+function podSpecSecrets(spec: Fields): unknown[] {
+  const containers = ["initContainers", "containers", "ephemeralContainers"].flatMap((k) =>
+    list(spec[k])
+  );
+  return [
+    ...list(spec.imagePullSecrets).map((s) => s.name),
+    ...containers.flatMap((c) =>
+      list(c.env).map((e) => at(e, "valueFrom", "secretKeyRef", "name"))
+    ),
+    ...containers.flatMap((c) => list(c.envFrom).map((e) => at(e, "secretRef", "name"))),
+    ...list(spec.volumes).flatMap((v) => [
+      at(v, "secret", "secretName"),
+      ...list(at(v, "projected", "sources")).map((s) => at(s, "secret", "name"))
+    ])
+  ];
+}
+
+// The pod specs in `v`, at any depth: the one of a Pod, the template of a Deployment, of the
+// Job of a CronJob, of a custom resource...
+function podSpecs(v: unknown): Fields[] {
+  if (Array.isArray(v)) {
+    return v.flatMap(podSpecs);
+  }
+  if (!isFields(v)) {
+    return [];
+  }
+  return [...(Array.isArray(v.containers) ? [v] : []), ...Object.values(v).flatMap(podSpecs)];
+}
+
+// The Secrets (see secretKey) `objects` use, in their namespace: their pods, and the
+// ServiceAccounts (the pull Secrets of their pods)
+export function secretReferences(objects: readonly KubeObject[]): Set<string> {
+  return new Set(
+    objects.flatMap((o) => {
+      const names =
+        o.kind === "ServiceAccount"
+          ? [...list(o.imagePullSecrets), ...list(o.secrets)].map((s) => s.name)
+          : podSpecs(o).flatMap(podSpecSecrets);
+      return names
+        .filter((n): n is string => typeof n === "string")
+        .map((n) => secretKey(o.metadata?.namespace, n));
+    })
+  );
 }
 
 // A Kustomization of an app directory (or of the secrets), the rest of its spec the same for all
@@ -228,7 +325,12 @@ export class FluxKustomizations extends Chart {
         dependsOn: [
           ...(hasNamespaces && app.dir !== namespacesDir ? [namespacesDir] : []),
           ...(app.hasCrds ? [`${app.dir}-crds`] : []),
-          ...(app.dependsOn ?? [])
+          ...(app.dependsOn ?? []),
+          ...(app.usesSecrets &&
+          props.secretsPath &&
+          !app.dependsOn?.includes(SECRETS_KUSTOMIZATION)
+            ? [SECRETS_KUSTOMIZATION]
+            : [])
         ],
         prune: app.prune ?? true,
         spec: app.healthCheckExprs?.length ? { healthCheckExprs: app.healthCheckExprs } : {},

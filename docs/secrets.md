@@ -30,7 +30,8 @@ Only the encrypted files are committed: a teammate gets the code back with `mise
    example if a new one was written (`src/secrets.example/<app>.ts`); never `src/secrets/`.
    The pre-commit hook refuses both: a file of `src/secrets/`, and the code without its
    Secrets (the cluster would never get them).
-5. If an app reads the Secret, its Kustomization depends on `secrets` (`dependsOn` in `APPS`).
+5. `mise synth`: an app using the Secret (pull Secret, env, volume) now waits for the
+   Kustomization `secrets`, nothing to declare ([Flux](flux.md)).
 
 **Change a secret**
 
