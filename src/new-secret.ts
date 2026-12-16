@@ -159,9 +159,7 @@ export function newSecretChanges(
     files.set(plainFile, source);
     messages.push(`Created ${exampleFile} (commit it) and ${plainFile}: ${type ?? "generic"}`);
   }
-  messages.push(
-    `Set the values in ${plainFile}, then encrypt: cdk8s-gitops secrets encrypt`
-  );
+  messages.push(`Set the values in ${plainFile}, then encrypt: cdk8s-gitops secrets encrypt`);
   return { files, messages };
 }
 
