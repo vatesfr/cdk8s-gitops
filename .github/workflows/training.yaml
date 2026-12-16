@@ -1,0 +1,44 @@
+name: Training
+
+# The training of docs/training/, played end to end as a participant does it
+# (docs/training/ci/run.sh): the prerequisites, the kind cluster with Gitea and Flux, then every
+# module, the outputs it quotes checked, each deployment checked in the cluster
+on:
+  push:
+    paths:
+      - "docs/training/**"
+      - ".github/workflows/training.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  training:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@v5
+
+      # 00-prerequisites.md
+      - name: The tools of the prerequisites
+        run: |
+          mise use -g node@24 kind@0.33.0 flux2@2.10.2 kubectl@1.37.0 age@1.4.0
+          node --version && kind version && flux version --client && kubectl version --client
+
+      - name: The cluster
+        run: docs/training/cluster/up.sh
+
+      - name: The training
+        run: docs/training/ci/run.sh
+
+      - name: The state of the cluster
+        if: failure()
+        run: |
+          flux get all -A || true
+          kubectl get pods -A || true
+          kubectl -n flux-system logs deployment/kustomize-controller --tail=200 || true

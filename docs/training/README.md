@@ -45,6 +45,13 @@ Each participant works on their own kind cluster ([`cluster/`](cluster/)), with:
 
 ## Notes for the trainer
 
+- **[`ci/run.sh`](ci/run.sh) plays the whole training**: every command of modules 2 to 8 and of
+  bonus a to c, the outputs and errors they quote checked, and after each push the
+  Kustomizations Ready at that commit, the pods and the pages served. The workflow `Training`
+  runs it on a kind cluster at each push of `docs/training/`; check it passed before a
+  session. Locally, after `cluster/up.sh`: `ci/run.sh` (it **empties `~/training`**; another
+  directory: `TRAINING_DIR=...`), or `ci/run.sh --no-cluster` for the workstation only. Bonus d
+  and e (Renovate) are not in it.
 - **The cluster part was not tested end to end**: the scripts of `cluster/`, the bootstrap of
   Flux (module 3) and the checks in the cluster (`kubectl`, `flux`, the deployment of
   cert-manager, the Secrets of bonus a and b) were never run. Go through them once before the
