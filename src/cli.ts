@@ -267,8 +267,8 @@ export const COMMANDS: readonly Command[] = [
     args: "[--names]",
     help:
       "the code of the secrets: each app, whether it is in clear (compared with the encrypted " +
-      "code if the key decrypts it), its Secrets of every environment; --names: the names of " +
-      "the apps only (no key needed)",
+      "code if the key decrypts it), its Secrets of every environment and their keys; --names: " +
+      "the names of the apps only (no key needed)",
     options: { names: flag },
     run: ({ values }) => {
       const config = loadConfig();

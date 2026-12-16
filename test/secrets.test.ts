@@ -350,7 +350,10 @@ describe("secrets", () => {
           file: "db.ts",
           app: "db",
           clear: "encrypted",
-          secrets: { dev: ["default/db"], prod: ["default/db"] }
+          secrets: {
+            dev: [{ name: "default/db", keys: ["password"] }],
+            prod: [{ name: "default/db", keys: ["password"] }]
+          }
         },
         { file: "helper.ts", app: "helper", clear: "changed", secrets: {} },
         { file: "new.ts", app: "new", clear: "new", secrets: {} }
@@ -358,7 +361,7 @@ describe("secrets", () => {
       expect(secretsTable(files)).toBe(
         [
           "APP      IN CLEAR                               SECRETS",
-          "db       no                                     dev: default/db; prod: default/db",
+          "db       no                                     dev: default/db (password); prod: default/db (password)",
           "helper   yes, differs from the encrypted code",
           "new      yes, never encrypted"
         ].join("\n")
@@ -372,6 +375,30 @@ describe("secrets", () => {
       fs.rmSync(at("src/secrets/.new.ts.swp"));
       decryptSecrets(config, true);
     }
+  });
+
+  test("list: a Secret without keys, several in an environment", () => {
+    expect(
+      secretsTable([
+        {
+          file: "app.ts",
+          app: "app",
+          clear: "encrypted",
+          secrets: {
+            prod: [
+              { name: "a/empty", keys: [] },
+              { name: "a/registry", keys: [".dockerconfigjson"] },
+              { name: "a/tls", keys: ["tls.crt", "tls.key"] }
+            ]
+          }
+        }
+      ])
+    ).toBe(
+      [
+        "APP   IN CLEAR   SECRETS",
+        "app   no         prod: a/empty, a/registry (.dockerconfigjson), a/tls (tls.crt, tls.key)"
+      ].join("\n")
+    );
   });
 
   test("list: no secrets", () => {

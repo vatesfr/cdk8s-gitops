@@ -21,12 +21,12 @@ Secret, see [Flux](flux.md)). The commands below are the mise tasks of a project
 Only the encrypted files are committed: a teammate gets the code back with `mise unsops`.
 
 **What there is**: `mise secret-ls`, each app, whether its code is in clear, and its Secrets of
-every environment (their names are not encrypted):
+every environment with their keys (only the values are encrypted):
 
 ```
 APP       IN CLEAR                               SECRETS
-grafana   no                                     prod: grafana/admin
-podinfo   yes, differs from the encrypted code   prod: podinfo/podinfo
+grafana   no                                     prod: grafana/admin (password, user)
+podinfo   yes, differs from the encrypted code   prod: podinfo/podinfo (message)
 ```
 
 "Differs": a change to encrypt (`mise sops`), or a copy older than the encrypted one, after a
