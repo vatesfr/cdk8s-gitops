@@ -46,6 +46,8 @@ export interface ProjectConfig {
   readonly secretsDistDir: string;
   // secretsDir compiled by the build of the project, synthesized by `secrets encrypt`
   readonly compiledSecretsDir: string;
+  // Run by `secrets encrypt` once it has decrypted the secrets not in clear, to compile them
+  readonly buildCommand: string;
   // The compiled module exporting ENVIRONMENTS (objects with a `name`): every app of
   // secretsDir is synthesized for each of them
   readonly environmentsModule: string;
@@ -92,6 +94,7 @@ export const DEFAULT_CONFIG: ProjectConfig = {
   encryptedSecretsDir: "secrets",
   secretsDistDir: "../cdk8s-secrets",
   compiledSecretsDir: "lib/secrets",
+  buildCommand: "npm run build",
   environmentsModule: "lib/environments.js",
   versionsFile: "src/versions.ts",
   renovateFile: "../renovate.json",
@@ -158,6 +161,7 @@ const KEY_SHAPES: Record<
   encryptedSecretsDir: [isString, "a string"],
   secretsDistDir: [isString, "a string"],
   compiledSecretsDir: [isString, "a string"],
+  buildCommand: [isString, "a string"],
   environmentsModule: [isString, "a string"],
   versionsFile: [isString, "a string"],
   renovateFile: [isString, "a string"],

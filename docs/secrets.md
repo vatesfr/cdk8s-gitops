@@ -42,6 +42,12 @@ Only the encrypted files are committed: a teammate gets the code back with `mise
 4. Commit. Flux applies them; a pod reading the Secret as environment variables must be
    restarted to see the new values (a mounted Secret is updated by the kubelet, except with `subPath`).
 
+`mise sops` does not need every secret in clear: it decrypts the code missing from
+`src/secrets/` for the synth (then builds the project again), and deletes it after. A file of
+`src/secrets/` deleted by hand is decrypted back this way: it does not delete its secret, only
+`mise secret-rm` does. A copy in clear older than the encrypted one is still encrypted as it
+is: `mise unsops` after a pull.
+
 **Remove the secrets of an app**: `mise secret-rm <app>` deletes its code (in clear, encrypted,
 its example) and its Secrets of every environment, then commit. No key needed: it runs anywhere,
 the CI or an agent included. The other workstations still have the code in clear: their next
@@ -118,7 +124,7 @@ chat or a log.
 
 ```bash
 npx cdk8s-gitops secrets new [<type>] <app>         # the file of an app, from its example
-npm run build && npx cdk8s-gitops secrets encrypt   # after a change of src/secrets/ (--prune: delete what was removed)
+npm run build && npx cdk8s-gitops secrets encrypt   # after a change of src/secrets/, the rest decrypted for the synth (--prune: delete the Secrets the code no longer synthesizes)
 npx cdk8s-gitops secrets decrypt                    # after a pull (--force: discard your local changes), deletes what was removed
 npx cdk8s-gitops secrets remove <app>               # the secrets of an app, encrypted and in clear (no key needed)
 npx cdk8s-gitops secrets check                      # in the CI: nothing in clear (no key needed)

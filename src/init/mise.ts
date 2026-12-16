@@ -79,7 +79,7 @@ outputs = ["node_modules/.package-lock.json"]
       ? [
           task(
             "sops",
-            "Encrypt src/secrets/ into secrets/ and ../cdk8s-secrets/ (--prune deletes the encrypted files with no source)",
+            "Encrypt src/secrets/ into secrets/ and ../cdk8s-secrets/, the secrets not in clear decrypted for the synth (--prune deletes the Secrets the code no longer synthesizes)",
             "npm run build && npx cdk8s-gitops secrets encrypt"
           ),
           task(
