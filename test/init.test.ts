@@ -205,8 +205,13 @@ describe("initFiles", () => {
       return /usage = '''\n([\s\S]*?)'''/.exec(section ?? "")?.[1];
     };
     expect(usage("sops")).toBe(
-      'flag "--clean" help="Delete the code in clear once encrypted"\n' +
-        'flag "--prune" help="Delete the encrypted Secrets the code no longer synthesizes"\n'
+      'flag "--keep" help="Keep the code in clear"\n' +
+        'flag "--prune" help="Delete the encrypted Secrets the code no longer synthesizes"\n' +
+        // the default since 0.31.0: accepted, not completed
+        'flag "--clean" help="The default" hide=#true\n'
+    );
+    expect(toml).toContain(
+      'run = "npx cdk8s-gitops secrets encrypt ${usage_keep:+--keep} ${usage_prune:+--prune}"'
     );
     const apps =
       'complete "name" run="cd {{config_root}}/cdk8s && ls secrets src/secrets 2>/dev/null | ' +

@@ -95,12 +95,14 @@ outputs = ["node_modules/.package-lock.json"]
       ? [
           task(
             "sops",
-            "Build, encrypt src/secrets/ into secrets/ and ../cdk8s-secrets/, the secrets not in clear decrypted for the synth (--clean deletes the code in clear once encrypted, --prune the Secrets the code no longer synthesizes)",
-            "npx cdk8s-gitops secrets encrypt ${usage_clean:+--clean} ${usage_prune:+--prune}",
+            "Build, encrypt src/secrets/ into secrets/ and ../cdk8s-secrets/, the secrets not in clear decrypted for the synth, then delete the code in clear (--keep keeps it, --prune deletes the Secrets the code no longer synthesizes)",
+            "npx cdk8s-gitops secrets encrypt ${usage_keep:+--keep} ${usage_prune:+--prune}",
             true,
             [
-              'flag "--clean" help="Delete the code in clear once encrypted"',
-              'flag "--prune" help="Delete the encrypted Secrets the code no longer synthesizes"'
+              'flag "--keep" help="Keep the code in clear"',
+              'flag "--prune" help="Delete the encrypted Secrets the code no longer synthesizes"',
+              // the default since 0.31.0: accepted, not completed
+              'flag "--clean" help="The default" hide=#true'
             ]
           ),
           task(

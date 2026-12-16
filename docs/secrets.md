@@ -18,7 +18,8 @@ Secret, see [Flux](flux.md)). The commands below are the mise tasks of a project
 
 ![The workflow of the secrets: mise secret-new writes src/secrets/<app>.ts, in clear on your workstation; mise sops encrypts it into secrets/<app>.ts.sops (the code, for the people) and cdk8s-secrets/<env>/<app>/ (the Secrets, for the clusters), committed; after the merge, Flux decrypts and applies them; mise unsops decrypts the code back after a pull](images/secrets-workflow.svg)
 
-Only the encrypted files are committed: a teammate gets the code back with `mise unsops`.
+Only the encrypted files are committed, and `mise sops` deletes the code in clear once encrypted:
+`mise unsops <app>` decrypts the code of an app to change it.
 
 **What there is**: `mise secret-ls`, each app, whether its code is in clear, and its Secrets of
 every environment with their keys (only the values are encrypted):
@@ -39,7 +40,8 @@ shell completion of mise (`mise completion bash`, zsh, fish), `mise unsops <TAB>
 1. `mise secret-new [<type>] <app>`: `src/secrets/<app>.ts`, to fill in (see
    [Writing a secret](#writing-a-secret)).
 2. Set the real values in it.
-3. `mise sops`: the code encrypted in `secrets/`, the Secrets in `cdk8s-secrets/<env>/<app>/`.
+3. `mise sops`: the code encrypted in `secrets/`, the Secrets in `cdk8s-secrets/<env>/<app>/`,
+   then the code in clear deleted (`--keep` keeps it, to change it again right away).
 4. Commit the encrypted files, both `secrets/<app>.ts.sops` and `cdk8s-secrets/`, and the
    example if a new one was written (`src/secrets.example/<app>.ts`); never `src/secrets/`.
    The pre-commit hook refuses both: a file of `src/secrets/`, and the code without its
@@ -53,8 +55,8 @@ shell completion of mise (`mise completion bash`, zsh, fish), `mise unsops <TAB>
    on `main`; `mise unsops` alone decrypts every secret. It refuses to overwrite a file changed
    locally and not encrypted yet (`--force` discards the change).
 2. Change the values (a password rotated, a new key).
-3. `mise sops --clean`: only what changed is encrypted again, so the diff is the Secrets
-   changed; then the code in clear is deleted.
+3. `mise sops`: only what changed is encrypted again, so the diff is the Secrets changed; then
+   the code in clear is deleted.
 4. Commit. Flux applies them; a pod reading the Secret as environment variables must be
    restarted to see the new values (a mounted Secret is updated by the kubelet, except with `subPath`).
 
@@ -62,22 +64,23 @@ shell completion of mise (`mise completion bash`, zsh, fish), `mise unsops <TAB>
 `src/secrets/` for the synth, and deletes it after. A file of `src/secrets/` deleted by hand is
 decrypted back this way: it does not delete its secret, only `mise secret-rm` does.
 
-**Nothing in clear**: with `--clean`, the code of the secrets only exists in clear while you
-change it. Nothing for a tool reading the working tree (an editor extension, an agent, a
-backup) to find, and no copy in clear older than the encrypted one after a pull: such a copy is
-encrypted as it is, its values back to the old ones. Without `--clean`, `mise unsops` after a
-pull. The key of age still decrypts everything: `--clean` protects from what reads the files,
-not from who has the key.
+**Nothing in clear**: the code of the secrets only exists in clear while you change it. Nothing
+for a tool reading the working tree (an editor extension, an agent, a backup) to find, and no
+copy in clear older than the encrypted one after a pull: such a copy is encrypted as it is, its
+values back to the old ones. With `--keep`, `mise unsops` after a pull. The key of age still
+decrypts everything: deleting the code in clear protects from what reads the files, not from
+who has the key.
 
 **Remove the secrets of an app**: `mise secret-rm <app>` deletes its code (in clear, encrypted,
 its example) and its Secrets of every environment, then commit. No key needed: it runs anywhere,
 the CI or an agent included. The other workstations still have the code in clear: their next
 `mise unsops` deletes it, if it is the version the commit deleted (decrypted from the git
 history); a version changed since is kept, with a warning. Without that, their next `mise sops`
-would encrypt the secrets again.
+would encrypt the secrets again. A workstation without code in clear (the default) has nothing
+to delete.
 
-**After a pull**: `mise unsops`, so that the next `mise sops` does not work on an old copy, nor
-on the secrets removed since.
+**After a pull**, a code in clear kept (`--keep`, or from before 0.31.0): `mise unsops`, so that
+the next `mise sops` does not work on an old copy, nor on the secrets removed since.
 
 ## Writing a secret
 
@@ -145,7 +148,7 @@ chat or a log.
 
 ```bash
 npx cdk8s-gitops secrets new [<type>] <app>         # the file of an app, from its example
-npx cdk8s-gitops secrets encrypt                    # builds, encrypts src/secrets/, the rest decrypted for the synth (--clean: delete the code in clear after; --prune: delete the Secrets the code no longer synthesizes)
+npx cdk8s-gitops secrets encrypt                    # builds, encrypts src/secrets/ (the rest decrypted for the synth), deletes the code in clear (--keep: keep it; --prune: delete the Secrets the code no longer synthesizes)
 npx cdk8s-gitops secrets decrypt [<app>]            # every secret, or the code of an app (--force: discard your local changes), deletes what was removed
 npx cdk8s-gitops secrets remove <app>               # the secrets of an app, encrypted and in clear (no key needed)
 npx cdk8s-gitops secrets list [--names]             # each app, in clear or not, its Secrets (--names: the apps only, no key needed)

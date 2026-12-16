@@ -223,15 +223,16 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     name: "secrets encrypt",
-    args: "[--prune] [--clean]",
+    args: "[--keep] [--prune]",
     help:
       "build the project, encrypt the code of the secrets and the Secrets it synthesizes, with " +
-      "sops, the code not in clear decrypted for the synth and deleted after; --prune deletes " +
-      "the encrypted Secrets the code no longer synthesizes; --clean deletes the code in clear " +
-      "once encrypted",
-    options: { prune: flag, clean: flag },
+      "sops, the code not in clear decrypted for the synth, then delete the code in clear; " +
+      "--keep keeps it (--clean, the default, is still accepted); --prune deletes the " +
+      "encrypted Secrets the code no longer synthesizes",
+    // --clean: the default since 0.31.0, still accepted
+    options: { keep: flag, prune: flag, clean: flag },
     run: ({ values }) => {
-      encryptSecrets(loadConfig(), { prune: values.prune === true, clean: values.clean === true });
+      encryptSecrets(loadConfig(), { prune: values.prune === true, clean: values.keep !== true });
       return 0;
     }
   },
