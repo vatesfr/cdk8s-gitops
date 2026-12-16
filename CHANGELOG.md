@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.30.0
 
 - `secrets encrypt` (`mise sops`) decrypts the code of the secrets missing from `src/secrets/` (its `.sops` file there, no plain copy), synthesizes it with the rest, then deletes it: a secret can be changed alone, the others not in clear. It failed on their encrypted files ("Encrypted files with no plain source"). A plain file deleted by hand no longer deletes its secret, even with `--prune`: `secrets remove <app>` does. `--prune` deletes the encrypted Secrets the code no longer synthesizes only (an environment removed, a Secret renamed). `ProjectConfig.buildCommand`
 - `secrets encrypt --clean` (`mise sops --clean`): the code in clear of `src/secrets/` deleted once encrypted, the files of an editor (swap, backup) kept with a warning. With the code not in clear decrypted for the synth, the code of the secrets only exists in clear while it is changed
