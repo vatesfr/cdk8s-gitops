@@ -76,7 +76,7 @@ for (const env of Object.values(ENVIRONMENTS)) {
     distPath: `cdk8s-dist/${env.name}`,
 {{secretsPath}}
     fluxDir: FLUX_DIR,
-    apps: fluxApps(`${DIST_DIR}/${env.name}`, apps{{secretsDir}})
+    apps: fluxApps(`${DIST_DIR}/${env.name}`, apps{{secrets}})
   });
   app.synth();
 }

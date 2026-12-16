@@ -51,6 +51,7 @@ export {
   fluxApps,
   FluxKustomizations,
   FluxKustomizationsProps,
+  FluxSecrets,
   FluxSource,
   forceJobs,
   GitRef,

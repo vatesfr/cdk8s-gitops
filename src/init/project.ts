@@ -40,7 +40,13 @@ export function projectFiles(o: InitOptions): Map<string, string> {
   filled("src/main.ts", {
     secretsFirst: o.sops ? ",\n  // and the Secrets of cdk8s-secrets/ it uses" : "",
     secretsFound: o.sops ? ",\n  // the apps using a Secret of cdk8s-secrets/" : "",
-    secretsDir: o.sops ? `, \`${DEFAULT_CONFIG.secretsDistDir}/\${env.name}\`` : "",
+    secrets: o.sops
+      ? ", {\n      secretsDir: `" +
+        DEFAULT_CONFIG.secretsDistDir +
+        "/${env.name}`,\n" +
+        "      // the Secrets the apps use that an operator or a person creates: <namespace>/<name>\n" +
+        "      externalSecrets: []\n    }"
+      : "",
     gitSecret: GIT_SECRET,
     gitUrl: JSON.stringify(o.gitUrl),
     secretsPath: o.sops ? "    secretsPath: `cdk8s-secrets/${env.name}`," : ""

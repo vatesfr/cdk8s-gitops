@@ -114,32 +114,72 @@ const RETRY_INTERVAL = "1m0s";
 
 const KUSTOMIZATION = { apiVersion: "kustomize.toolkit.fluxcd.io/v1", kind: "Kustomization" };
 
+// The Secrets of an environment, for fluxApps
+export interface FluxSecrets {
+  // The local directory of its encrypted Secrets, e.g. ../cdk8s-secrets/prod
+  readonly secretsDir: string;
+  // The Secrets the apps use that nothing of the repository creates: an operator, by hand
+  // ("<namespace>/<name>")
+  readonly externalSecrets?: readonly string[];
+}
+
 // The apps, with hasCrds from the synthesized manifests of the environment (distDir: the
 // local directory, e.g. ../cdk8s-dist/prod): to call once the apps are synthesized. With
-// secretsDir (the local directory of its encrypted Secrets, e.g. ../cdk8s-secrets/prod), also
-// usesSecrets: whether the objects of the app use one of these Secrets (no key needed, their
-// names are not encrypted).
+// `secrets`, also usesSecrets: whether the objects of the app use a Secret of secretsDir (no
+// key needed, their names are not encrypted). And it fails if they use a Secret that nothing
+// creates: neither secretsDir, nor a Secret or a Certificate (its secretName) of distDir, nor
+// externalSecrets. The references marked optional are not checked.
 export function fluxApps(
   distDir: string,
   apps: readonly FluxApp[],
-  secretsDir?: string
+  secrets?: FluxSecrets
 ): FluxApp[] {
-  const secrets = secretsDir === undefined ? undefined : secretsOf(manifestsIn(secretsDir));
-  return apps.map((a) => ({
+  const withCrds = apps.map((a) => ({
     ...a,
-    hasCrds: fs.existsSync(path.join(distDir, `${a.dir}-crds`)),
-    ...(secrets === undefined
-      ? {}
-      : {
-          usesSecrets: [...secretReferences(manifestsIn(path.join(distDir, a.dir)))].some((r) =>
-            secrets.has(r)
-          )
-        })
+    hasCrds: fs.existsSync(path.join(distDir, `${a.dir}-crds`))
+  }));
+  if (secrets === undefined) {
+    return withCrds;
+  }
+  const external = secrets.externalSecrets ?? [];
+  for (const e of external) {
+    if (!/^[^/\s]+\/[^/\s]+$/.test(e)) {
+      throw new Error(`externalSecrets: "${e}" is not "<namespace>/<name>"`);
+    }
+  }
+  const sops = secretsOf(manifestsIn(secrets.secretsDir));
+  // the objects of every directory of the environment (an app of the list or not), its CRDs
+  // apart: they create no Secret
+  const objects = new Map(
+    (fs.existsSync(distDir) ? fs.readdirSync(distDir, { withFileTypes: true }) : [])
+      .filter((e) => e.isDirectory() && !e.name.endsWith("-crds"))
+      .map((e) => [e.name, manifestsIn(path.join(distDir, e.name))])
+  );
+  const created = new Set([...sops, ...createdSecrets([...objects.values()].flat()), ...external]);
+  const missing = withCrds.flatMap((a) =>
+    secretUses(objects.get(a.dir) ?? [])
+      .filter((u) => !u.optional && !created.has(u.secret))
+      .map((u) => `  ${a.dir}: ${u.object} uses ${u.secret}`)
+  );
+  if (missing.length > 0) {
+    throw new Error(
+      [
+        `Secrets used that nothing creates (neither ${secrets.secretsDir}, nor a Secret or a ` +
+          `Certificate of ${distDir}, nor externalSecrets):`,
+        ...new Set(missing),
+        "Removed (secrets remove) or misspelled: fix the code using it. Created by an operator " +
+          'or by hand: add it to externalSecrets ("<namespace>/<name>")'
+      ].join("\n")
+    );
+  }
+  return withCrds.map((a) => ({
+    ...a,
+    usesSecrets: secretUses(objects.get(a.dir) ?? []).some((u) => sops.has(u.secret))
   }));
 }
 
-// The objects of the manifests of `dir`, none if it does not exist (an environment without Secrets
-// yet)
+// The objects of the manifests of `dir`, none if it does not exist (an environment without
+// Secrets yet)
 const manifestsIn = (dir: string): KubeObject[] =>
   walkFiles(dir, { ext: ".yaml" }).flatMap(readYamlObjects);
 
@@ -158,6 +198,20 @@ export function secretsOf(objects: readonly KubeObject[]): Set<string> {
   );
 }
 
+// The Secrets `objects` create: the Secrets among them, and the ones of their Certificates
+// (cert-manager writes the certificate in its secretName)
+function createdSecrets(objects: readonly KubeObject[]): Set<string> {
+  const certificates = objects.flatMap((o) => {
+    const name = at(o, "spec", "secretName");
+    return o.kind === "Certificate" &&
+      o.apiVersion.startsWith("cert-manager.io/") &&
+      typeof name === "string"
+      ? [secretKey(o.metadata?.namespace, name)]
+      : [];
+  });
+  return new Set([...secretsOf(objects), ...certificates]);
+}
+
 type Fields = Record<string, unknown>;
 const isFields = (v: unknown): v is Fields =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -165,21 +219,30 @@ const list = (v: unknown): Fields[] => (Array.isArray(v) ? v.filter(isFields) : 
 const at = (v: unknown, ...keys: string[]): unknown =>
   keys.reduce<unknown>((o, k) => (isFields(o) ? o[k] : undefined), v);
 
-// The names of the Secrets a pod spec uses: to pull its images, in the env of its containers,
-// as volumes
-function podSpecSecrets(spec: Fields): unknown[] {
+// A reference to a Secret: its name, and whether the pod starts without it (optional: true)
+interface Reference {
+  readonly name: unknown;
+  readonly optional: boolean;
+}
+const reference = (ref: unknown, nameKey = "name"): Reference => ({
+  name: at(ref, nameKey),
+  optional: at(ref, "optional") === true
+});
+
+// The Secrets a pod spec uses: to pull its images, in the env of its containers, as volumes
+function podSpecSecrets(spec: Fields): Reference[] {
   const containers = ["initContainers", "containers", "ephemeralContainers"].flatMap((k) =>
     list(spec[k])
   );
   return [
-    ...list(spec.imagePullSecrets).map((s) => s.name),
+    ...list(spec.imagePullSecrets).map((s) => reference(s)),
     ...containers.flatMap((c) =>
-      list(c.env).map((e) => at(e, "valueFrom", "secretKeyRef", "name"))
+      list(c.env).map((e) => reference(at(e, "valueFrom", "secretKeyRef")))
     ),
-    ...containers.flatMap((c) => list(c.envFrom).map((e) => at(e, "secretRef", "name"))),
+    ...containers.flatMap((c) => list(c.envFrom).map((e) => reference(e.secretRef))),
     ...list(spec.volumes).flatMap((v) => [
-      at(v, "secret", "secretName"),
-      ...list(at(v, "projected", "sources")).map((s) => at(s, "secret", "name"))
+      reference(v.secret, "secretName"),
+      ...list(at(v, "projected", "sources")).map((s) => reference(s.secret))
     ])
   ];
 }
@@ -196,20 +259,28 @@ function podSpecs(v: unknown): Fields[] {
   return [...(Array.isArray(v.containers) ? [v] : []), ...Object.values(v).flatMap(podSpecs)];
 }
 
-// The Secrets (see secretKey) `objects` use, in their namespace: their pods, and the
-// ServiceAccounts (the pull Secrets of their pods)
-export function secretReferences(objects: readonly KubeObject[]): Set<string> {
-  return new Set(
-    objects.flatMap((o) => {
-      const names =
-        o.kind === "ServiceAccount"
-          ? [...list(o.imagePullSecrets), ...list(o.secrets)].map((s) => s.name)
-          : podSpecs(o).flatMap(podSpecSecrets);
-      return names
-        .filter((n): n is string => typeof n === "string")
-        .map((n) => secretKey(o.metadata?.namespace, n));
-    })
-  );
+// A Secret (see secretKey) an object uses, in its namespace
+export interface SecretUse {
+  readonly secret: string;
+  // "<kind> <namespace>/<name>"
+  readonly object: string;
+  readonly optional: boolean;
+}
+
+// The Secrets `objects` use: their pods, and the ServiceAccounts (the pull Secrets of their
+// pods)
+export function secretUses(objects: readonly KubeObject[]): SecretUse[] {
+  return objects.flatMap((o) => {
+    const namespace = o.metadata?.namespace;
+    const object = `${o.kind} ${secretKey(namespace, o.metadata?.name ?? "")}`;
+    const references =
+      o.kind === "ServiceAccount"
+        ? [...list(o.imagePullSecrets), ...list(o.secrets)].map((s) => reference(s))
+        : podSpecs(o).flatMap(podSpecSecrets);
+    return references.flatMap(({ name, optional }) =>
+      typeof name === "string" ? [{ secret: secretKey(namespace, name), object, optional }] : []
+    );
+  });
 }
 
 // A Kustomization of an app directory (or of the secrets), the rest of its spec the same for all
