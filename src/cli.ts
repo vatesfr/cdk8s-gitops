@@ -224,7 +224,8 @@ export const COMMANDS: readonly Command[] = [
     args: "[--prune]",
     help:
       "encrypt the code of the secrets and the Secrets it synthesizes, with sops (the project " +
-      "built first); --prune deletes the encrypted files with no plain source",
+      "built first), the code not in clear decrypted for the synth and deleted after; --prune " +
+      "deletes the encrypted Secrets the code no longer synthesizes",
     options: { prune: flag },
     run: ({ values }) => {
       encryptSecrets(loadConfig(), values.prune === true);

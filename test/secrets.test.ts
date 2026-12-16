@@ -51,6 +51,15 @@ function build(): void {
   write("lib/secrets/helper.js", "exports.helper = 1;\n");
 }
 
+// The build of the project, as `secrets encrypt` runs it (buildCommand): the same compiled
+// code, from build/ of the repository; it counts its runs in built.log
+const BUILD_COMMAND =
+  "mkdir -p lib/secrets && cp ../build/*.js lib/secrets/ && echo built >> ../built.log";
+const builds = (): number =>
+  fs.existsSync(path.join(root, "built.log"))
+    ? fs.readFileSync(path.join(root, "built.log"), "utf8").split("\n").length - 1
+    : 0;
+
 beforeAll(() => {
   root = fs.realpathSync(tmpDir("secrets-test-"));
   // the key of test/global-setup.js
@@ -75,9 +84,11 @@ beforeAll(() => {
   );
   write(path.join(root, "cdk8s-secrets/dev/.gitkeep"), "");
   write(path.join(root, "cdk8s-secrets/prod/.gitkeep"), "");
-  write(path.join(root, ".gitignore"), "cdk8s/src/secrets/\ncdk8s/lib/\n");
+  write(path.join(root, ".gitignore"), "cdk8s/src/secrets/\ncdk8s/lib/\nbuild/\nbuilt.log\n");
   fs.mkdirSync(path.join(root, "cdk8s"));
-  config = { ...DEFAULT_CONFIG, root: path.join(root, "cdk8s") };
+  config = { ...DEFAULT_CONFIG, root: path.join(root, "cdk8s"), buildCommand: BUILD_COMMAND };
+  write(path.join(root, "build/db.js"), SECRET_APP);
+  write(path.join(root, "build/helper.js"), "exports.helper = 1;\n");
   write(
     "lib/environments.js",
     'exports.ENVIRONMENTS = { dev: { name: "dev" }, prod: { name: "prod" } };\n'
@@ -206,16 +217,93 @@ describe("secrets", () => {
     expect(fs.readFileSync(at("src/secrets/helper.ts"), "utf8")).toBe("export const helper = 1;\n");
   });
 
-  test("encrypt: a removed source fails, unless --prune", () => {
+  test("encrypt: the code not in clear decrypted for the synth, built, deleted after", () => {
+    const code = fs.readFileSync(at("secrets/db.ts.sops"), "utf8");
+    const before = fs.readFileSync(manifest("prod"), "utf8");
     fs.rmSync(at("src/secrets/db.ts"));
+    // helper changed alone, db not decrypted
+    write("src/secrets/helper.ts", "export const helper = 2;\n");
+    const helper = fs.readFileSync(at("secrets/helper.ts.sops"), "utf8");
+    const runs = builds();
+    const log = jest.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      build();
+      encryptSecrets(config);
+      expect(log.mock.calls.map((c) => c[0])).toEqual([
+        "Decrypted for the synth, deleted after: src/secrets/db.ts",
+        "Encrypted secrets/helper.ts.sops"
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+    expect(builds()).toBe(runs + 1);
+    // db as it was, and nowhere in clear
+    expect(fs.readFileSync(at("secrets/db.ts.sops"), "utf8")).toBe(code);
+    expect(fs.readFileSync(manifest("prod"), "utf8")).toBe(before);
+    expect(fs.existsSync(at("src/secrets/db.ts"))).toBe(false);
+    expect(fs.existsSync(at("lib/secrets"))).toBe(false);
+    expect(fs.readFileSync(at("secrets/helper.ts.sops"), "utf8")).not.toBe(helper);
+    expect(fs.readFileSync(at("src/secrets/helper.ts"), "utf8")).toBe("export const helper = 2;\n");
+    // as before
+    write("src/secrets/helper.ts", "export const helper = 1;\n");
     build();
-    expect(() => encryptSecrets(config)).toThrow(/no plain source[\s\S]*db\.ts\.sops/);
+    encryptSecrets(config);
+  });
+
+  test("encrypt: no code in clear at all, src/secrets/ missing", () => {
+    const code = fs.readFileSync(at("secrets/db.ts.sops"), "utf8");
+    fs.rmSync(at("src/secrets"), { recursive: true });
+    const runs = builds();
+    encryptSecrets(config);
+    expect(builds()).toBe(runs + 1);
+    expect(fs.readFileSync(at("secrets/db.ts.sops"), "utf8")).toBe(code);
+    expect(fs.readdirSync(at("src/secrets"))).toEqual([]);
+    decryptSecrets(config);
+  });
+
+  test("encrypt: everything in clear, the project is not built again", () => {
+    const runs = builds();
+    build();
+    encryptSecrets(config);
+    expect(builds()).toBe(runs);
+  });
+
+  test("encrypt: the build failing, nothing written and the decrypted code deleted", () => {
+    const code = fs.readFileSync(at("secrets/db.ts.sops"), "utf8");
+    fs.rmSync(at("src/secrets/db.ts"));
+    const failing = { ...config, buildCommand: "exit 3" };
+    expect(() => encryptSecrets(failing)).toThrow("exit 3 failed (exit 3)");
+    expect(fs.existsSync(at("src/secrets/db.ts"))).toBe(false);
+    expect(fs.readFileSync(at("secrets/db.ts.sops"), "utf8")).toBe(code);
+    decryptSecrets(config);
+  });
+
+  test("encrypt: a Secret the code no longer synthesizes fails, unless --prune", () => {
+    // e.g. the Secret of an environment removed, or renamed in the code
+    const stale = path.join(root, "cdk8s-secrets/prod/old/Secret.old.k8s.yaml");
+    write(stale, fs.readFileSync(manifest("prod"), "utf8"));
+    build();
+    expect(() => encryptSecrets(config)).toThrow(
+      /no longer synthesizes[\s\S]*cdk8s-secrets\/prod\/old\/Secret\.old\.k8s\.yaml/
+    );
+    expect(fs.existsSync(stale)).toBe(true);
     build();
     encryptSecrets(config, true);
-    expect(fs.readdirSync(at("secrets"))).toEqual(["helper.ts.sops"]);
-    expect(fs.existsSync(manifest("prod"))).toBe(false);
-    // the environment directories stay
-    expect(fs.readdirSync(path.join(root, "cdk8s-secrets/prod"))).toEqual([".gitkeep"]);
+    expect(fs.existsSync(stale)).toBe(false);
+    expect(fs.existsSync(manifest("prod"))).toBe(true);
+    expect(fs.readdirSync(path.join(root, "cdk8s-secrets/prod")).sort()).toEqual([
+      ".gitkeep",
+      "db"
+    ]);
+  });
+
+  test("encrypt: a plain file removed does not delete its secret, even with --prune", () => {
+    fs.rmSync(at("src/secrets/db.ts"));
+    build();
+    encryptSecrets(config, true);
+    expect(fs.existsSync(at("secrets/db.ts.sops"))).toBe(true);
+    expect(fs.existsSync(manifest("dev"))).toBe(true);
+    decryptSecrets(config);
   });
 
   test("remove: the code, its example and its Secrets of every environment, without a key", () => {

@@ -24,6 +24,7 @@ or a value of another type (a number for a path), fails, so a typo is not silent
 | `encryptedSecretsDir` | `secrets` | the same code, encrypted |
 | `secretsDistDir` | `../cdk8s-secrets` | the encrypted Secrets, all environments |
 | `compiledSecretsDir` | `lib/secrets` | `secretsDir` compiled by the build: synthesized by `secrets encrypt`, then deleted |
+| `buildCommand` | `npm run build` | run by `secrets encrypt` once it has decrypted the code of the secrets not in clear, to compile it |
 | `environmentsModule` | `lib/environments.js` | the compiled module exporting `ENVIRONMENTS` |
 | `versionsFile` | `src/versions.ts` | the versions set in code (`check-versions`, if it exists) |
 | `renovateFile` | `../renovate.json` | its custom managers (`check-versions`) |
