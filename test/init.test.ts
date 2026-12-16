@@ -195,6 +195,33 @@ describe("initFiles", () => {
     expect(k8sApiVersion({ ...OPTIONS, k8sVersion: "1.38" })).toBe("1.38.0");
   });
 
+  // usage = '''...''' is KDL (https://usage.jdx.dev): a backslash in a string is an escape,
+  // an invalid spec breaks the completion of every task; run reads the arguments ($usage_*)
+  test("the tasks of the secrets: their arguments and flags, completed", () => {
+    const toml = initFiles(OPTIONS).get("mise.toml")!;
+    // the usage of a task: in its section, from its header to the next one
+    const usage = (name: string) => {
+      const section = toml.split(/^(?=\[)/m).find((t) => t.startsWith(`[tasks.${name}]\n`));
+      return /usage = '''\n([\s\S]*?)'''/.exec(section ?? "")?.[1];
+    };
+    expect(usage("sops")).toBe(
+      'flag "--clean" help="Delete the code in clear once encrypted"\n' +
+        'flag "--prune" help="Delete the encrypted Secrets the code no longer synthesizes"\n'
+    );
+    const apps =
+      'complete "name" run="cd {{config_root}}/cdk8s && ls secrets src/secrets 2>/dev/null | ' +
+      "sed -n 's/[.]ts[.]sops$//p; s/[.]ts$//p' | sort -u\"";
+    expect(usage("unsops")).toContain(`${apps}\n`);
+    expect(usage("secret-rm")).toContain(`${apps}\n`);
+    for (const name of ["sops", "unsops", "secret-rm"]) {
+      expect(usage(name)).not.toContain("\\");
+    }
+    expect(toml).toContain(
+      'run = "npx cdk8s-gitops secrets decrypt ${usage_name:+\\"$usage_name\\"} ${usage_force:+--force}"'
+    );
+    expect(toml).toContain("[tasks.secret-ls]\n");
+  });
+
   // after a pull changing the lock file (a bump of this package), a task runs with the new
   // dependencies: npm ci first, skipped while node_modules is newer than the lock file
   test("the tasks install the npm dependencies first, when the lock file changed", () => {

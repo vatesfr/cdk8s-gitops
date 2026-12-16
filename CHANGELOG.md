@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `secrets list` (`mise secret-ls`): the code of the secrets, each app with whether it is in clear (compared with its encrypted code if the key decrypts it: the same, differing, never encrypted) and its Secrets of every environment, read without a key. `--names`: the names of the apps only. `listSecrets`, `secretsTable`
+- The tasks `sops`, `unsops` and `secret-rm` of `mise.toml` declare their arguments (a `usage` of mise): the shell completion of mise completes `mise unsops <TAB>` and `mise secret-rm <TAB>` with the apps (their encrypted code and the new ones, listed without node), `mise sops --<TAB>` with `--clean` and `--prune`. Their `run` reads the arguments (`$usage_name`...): mise no longer appends them. `upgrade` brings the tasks up to date, and adds `secret-ls`
+
 ## 0.30.0
 
 - `secrets encrypt` (`mise sops`) decrypts the code of the secrets missing from `src/secrets/` (its `.sops` file there, no plain copy), synthesizes it with the rest, then deletes it: a secret can be changed alone, the others not in clear. It failed on their encrypted files ("Encrypted files with no plain source"). A plain file deleted by hand no longer deletes its secret, even with `--prune`: `secrets remove <app>` does. `--prune` deletes the encrypted Secrets the code no longer synthesizes only (an environment removed, a Secret renamed). `ProjectConfig.buildCommand`

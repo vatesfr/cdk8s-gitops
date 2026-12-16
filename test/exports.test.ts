@@ -87,6 +87,7 @@ test("the exports of @vates/cdk8s-gitops/tooling", () => {
     "isPlatform",
     "isSecretType",
     "kubeconform",
+    "listSecrets",
     "loadChartsYaml",
     "loadConfig",
     "manifestDigest",
@@ -98,6 +99,7 @@ test("the exports of @vates/cdk8s-gitops/tooling", () => {
     "removeSecrets",
     "runCi",
     "secretsLayout",
+    "secretsTable",
     "tagOnlyImages",
     "updateImports",
     "vendor"

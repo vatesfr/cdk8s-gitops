@@ -9,9 +9,11 @@ import {
   checkStagedSecrets,
   decryptSecrets,
   encryptSecrets,
+  listSecrets,
   loadEnvironments,
   planEncryption,
-  removeSecrets
+  removeSecrets,
+  secretsTable
 } from "../src/secrets";
 import { tmpDir, writeFile } from "./helpers";
 
@@ -333,6 +335,47 @@ describe("secrets", () => {
       write("src/secrets/db.ts", "// the code of the Db secrets\n");
       encryptSecrets(config);
     }
+  });
+
+  test("list: each file, whether it is in clear, the Secrets of each app", () => {
+    // db not in clear, helper changed, new never encrypted
+    fs.rmSync(at("src/secrets/db.ts"));
+    write("src/secrets/helper.ts", "export const helper = 2;\n");
+    write("src/secrets/new.ts", "// a new secret\n");
+    write("src/secrets/.new.ts.swp", "swap");
+    try {
+      const files = listSecrets(config);
+      expect(files).toEqual([
+        {
+          file: "db.ts",
+          app: "db",
+          clear: "encrypted",
+          secrets: { dev: ["default/db"], prod: ["default/db"] }
+        },
+        { file: "helper.ts", app: "helper", clear: "changed", secrets: {} },
+        { file: "new.ts", app: "new", clear: "new", secrets: {} }
+      ]);
+      expect(secretsTable(files)).toBe(
+        [
+          "APP      IN CLEAR                               SECRETS",
+          "db       no                                     dev: default/db; prod: default/db",
+          "helper   yes, differs from the encrypted code",
+          "new      yes, never encrypted"
+        ].join("\n")
+      );
+      // without decrypting: in clear, not compared
+      expect(listSecrets(config, false).map((f) => f.clear)).toEqual(["encrypted", "clear", "new"]);
+      write("src/secrets/helper.ts", "export const helper = 1;\n");
+      expect(listSecrets(config)[1].clear).toBe("same");
+    } finally {
+      fs.rmSync(at("src/secrets/new.ts"));
+      fs.rmSync(at("src/secrets/.new.ts.swp"));
+      decryptSecrets(config, true);
+    }
+  });
+
+  test("list: no secrets", () => {
+    expect(secretsTable([])).toBe("No secrets: 'cdk8s-gitops secrets new <app>'");
   });
 
   test("encrypt: the build failing, nothing written and the decrypted code deleted", () => {
