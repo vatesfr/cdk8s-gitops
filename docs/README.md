@@ -3,6 +3,7 @@
 | Guide | |
 | --- | --- |
 | [Getting started](getting-started.md) | from nothing to a cluster deployed by Flux; `init` |
+| [Training](training/README.md) | a 2-hour hands-on training, from an empty repository to a kind cluster |
 | [Project setup](project.md) | the layout, `charts.yaml`, charts with typed Helm values, the scripts |
 | [Commands and checks](commands.md) | `vendor`, `synth`, the checks of the CI, `ci`, `new` |
 | [Secrets](secrets.md) | Secrets written as code, encrypted with sops and age |

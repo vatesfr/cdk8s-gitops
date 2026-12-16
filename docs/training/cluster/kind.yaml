@@ -1,0 +1,11 @@
+# The cluster of the training: one node, Kubernetes 1.37 (the node image of kind 0.33.0), the
+# NodePort of Gitea (gitea.yaml) on localhost:3000
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: training
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30300
+        hostPort: 3000
+        listenAddress: 127.0.0.1
