@@ -64,13 +64,13 @@ outputs = ["node_modules/.package-lock.json"]
     ),
     task(
       "import",
-      "Vendor charts.yaml and import the types (k8s, the CRDs of cdk8s-dist/ and of the vendored sources)",
+      "Vendor charts.yaml and import the types (k8s, the CRDs of the vendored sources and of cdk8s-dist/)",
       "npm run vendor && npm run update-imports"
     ),
     task(
       "regenerate",
-      "Regenerate everything from charts.yaml and src/: vendor, synth, import the CRDs, synth again, pin the new images (after a bump, e.g. by Renovate)",
-      "npm run vendor && npm run synth && npm run update-imports && npm run synth && npx cdk8s-gitops pin-images"
+      "Regenerate everything from charts.yaml and src/: vendor, import the types, synth, pin the new images (after a bump, e.g. by Renovate)",
+      "npm run vendor && npm run update-imports && npm run synth && npx cdk8s-gitops pin-images"
     ),
     task("synth", "Synthesize the manifests into ../cdk8s-dist", "npm run synth"),
     task(

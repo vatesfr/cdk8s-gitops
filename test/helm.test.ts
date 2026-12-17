@@ -1,12 +1,14 @@
+import * as fs from "fs";
 import * as path from "path";
 import { JsonPatch, Testing } from "cdk8s";
 import { Chart, CustomApp } from "../src/app";
 import { loadConfig } from "../src/config";
-import { DeepPartial, Helm, helmObject } from "../src/helm";
+import { DeepPartial, Helm, helmObject, mergeValues } from "../src/helm";
 import { projectContext } from "../src/project";
-import { tmpDir } from "./helpers";
+import { tmpDir, writeFile } from "./helpers";
 
 const CHART = path.resolve(__dirname, "fixtures/chart");
+const CRDS_CHART = path.resolve(__dirname, "fixtures/crds-chart");
 
 // type-checked by ts-jest: a key at any level can be left out, a wrong one cannot be set
 describe("DeepPartial", () => {
@@ -78,10 +80,45 @@ describe("Helm", () => {
     expect(projectContext(new Chart(projectApp(), "chart")).config.root).toBe(PROJECT);
   });
 
+  test("a vendored chart: the crdValues of charts.yaml, the values of the app over them", () => {
+    const root = tmpDir("helm-test-");
+    fs.cpSync(CRDS_CHART, path.join(root, "vendor/example.com/charts/crds@1.0.0"), {
+      recursive: true
+    });
+    writeFile(
+      path.join(root, "charts.yaml"),
+      "k8sApiVersion: 1.37.0\nhelmCharts:\n  - repo: https://example.com/charts\n" +
+        "    name: crds\n    revision: 1.0.0\n    crdValues:\n      crds:\n        enabled: true\n"
+    );
+    const crds = (values?: Record<string, unknown>) => {
+      const app = new CustomApp({ outdir: tmpDir("helm-test-"), projectDir: root });
+      const chart = new Chart(app, "chart");
+      new Helm(chart, "crds", {
+        chart: path.join(root, "vendor/example.com/charts/crds@1.0.0"),
+        values
+      });
+      return Testing.synth(chart)
+        .filter((o) => o.kind === "CustomResourceDefinition")
+        .map((o) => o.metadata.name);
+    };
+    // crds/ alone without the crdValues: Helm skips it without --include-crds
+    expect(crds()).toEqual(["gadgets.example.com"]);
+    expect(crds({ crds: { enabled: false } })).toEqual([]);
+  });
+
   test("helmObject throws when the chart does not render it", () => {
     const { helm } = render();
     expect(() => helmObject(helm, "Deployment", "renamed")).toThrow(
       /Deployment renamed not rendered by the Helm chart demo/
     );
   });
+});
+
+test("mergeValues: the values over the defaults, mappings merged key by key", () => {
+  expect(
+    mergeValues(
+      { crds: { enabled: true, keep: true }, list: [1, 2], name: "a" },
+      { crds: { keep: false }, list: [3], other: 1 }
+    )
+  ).toEqual({ crds: { enabled: true, keep: false }, list: [3], name: "a", other: 1 });
 });

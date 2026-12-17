@@ -178,15 +178,57 @@ export function gitRepositoryEntries(repo: GitRepository, dir: string): string[]
   ];
 }
 
-// The paths `vendor` writes for charts.yaml: each source, and the URL recorded next to each file
-// vendored from a URL
+// A vendored source of CRDs to deploy: a Helm chart (rendered with `values`) or a file of
+// `manifests`. `vendor` writes its CRDs, one file each, to crdsDirOf(path), for `cdk8s import`:
+// their types without a synth.
+export interface CrdSource {
+  // In the messages: "helmCharts cert-manager"
+  readonly what: string;
+  readonly kind: "chart" | "manifest";
+  readonly path: string;
+  // The values the chart renders its CRDs with (crdValues of charts.yaml)
+  readonly values?: Record<string, unknown>;
+}
+
+// The directory of the CRDs of the source at `source`, next to it
+export function crdsDirOf(source: string): string {
+  return `${source}.crds`;
+}
+
+export function crdSources(cfg: ChartsConfig, vendorDir: string): CrdSource[] {
+  const paths = vendorPaths(vendorDir);
+  return [
+    ...(cfg.helmCharts ?? []).map((chart) => ({
+      what: `helmCharts ${chart.name}`,
+      kind: "chart" as const,
+      path: paths.helmChart(chart),
+      ...(chart.crdValues && { values: chart.crdValues })
+    })),
+    ...(cfg.gitRepositories ?? []).flatMap((repo) =>
+      Object.values(repo.charts ?? {}).map((name) => ({
+        what: `gitRepositories ${name}`,
+        kind: "chart" as const,
+        path: path.join(paths.gitRepository(repo), name)
+      }))
+    ),
+    ...(cfg.manifests ?? []).map((source) => ({
+      what: `manifests ${source.name}`,
+      kind: "manifest" as const,
+      path: urlSourcePath(vendorDir, "manifests", source)
+    }))
+  ];
+}
+
+// The paths `vendor` writes for charts.yaml: each source, the URL recorded next to each file
+// vendored from a URL, the CRDs of the sources that deploy some
 export function declaredVendorPaths(cfg: ChartsConfig, vendorDir: string): Set<string> {
   const paths = vendorPaths(vendorDir);
   return new Set<string>([
     ...(cfg.helmCharts ?? []).map(paths.helmChart),
     ...(cfg.gitRepositories ?? []).flatMap((r) => gitRepositoryEntries(r, paths.gitRepository(r))),
     ...(cfg.httpURLs ?? []).map(paths.httpUrl),
-    ...urlFiles(cfg, vendorDir).flatMap((f) => [f.path, urlRecordFile(f.path)])
+    ...urlFiles(cfg, vendorDir).flatMap((f) => [f.path, urlRecordFile(f.path)]),
+    ...crdSources(cfg, vendorDir).map((s) => crdsDirOf(s.path))
   ]);
 }
 

@@ -73,6 +73,17 @@ describe("collectLocalCrds", () => {
   });
 });
 
+test("collectLocalCrds: the CRDs of the vendored sources first, then those of the synth", () => {
+  const dir = tmpdir();
+  writeFile(path.join(dir, "dist/app-crds/CustomResourceDefinition.foo.example.com.k8s.yaml"), "");
+  writeFile(path.join(dir, "dist/app-crds/CustomResourceDefinition.bar.example.com.k8s.yaml"), "");
+  writeFile(path.join(dir, "vendor/chart@1.0.0.crds/foo.example.com.yaml"), "");
+  expect(collectLocalCrds("dist", dir, ["vendor/chart@1.0.0.crds", "vendor/none.crds"])).toEqual([
+    "foo:=vendor/chart@1.0.0.crds/foo.example.com.yaml",
+    "bar:=dist/app-crds/CustomResourceDefinition.bar.example.com.k8s.yaml"
+  ]);
+});
+
 test("cdk8sImports: k8s at the version of charts.yaml first, then the CRDs", () => {
   const dir = tmpdir();
   fs.writeFileSync(path.join(dir, "charts.yaml"), "k8sApiVersion: 1.37.0\n");
@@ -86,6 +97,19 @@ test("cdk8sImports: k8s at the version of charts.yaml first, then the CRDs", () 
   };
   expect(cdk8sImports(config)).toEqual([
     "k8s@1.37.0",
+    `pools:=${path.join(dir, "vendor", "crds", "pools.yaml")}`
+  ]);
+
+  // the CRDs vendor writes next to a chart
+  fs.appendFileSync(
+    path.join(dir, "charts.yaml"),
+    "helmCharts:\n  - repo: https://example.com/charts\n    name: app\n    revision: 1.0.0\n"
+  );
+  const crd = path.join(dir, "vendor/example.com/charts/app@1.0.0.crds/apps.example.com.yaml");
+  writeFile(crd, "");
+  expect(cdk8sImports(config)).toEqual([
+    "k8s@1.37.0",
+    `apps:=${crd}`,
     `pools:=${path.join(dir, "vendor", "crds", "pools.yaml")}`
   ]);
 });

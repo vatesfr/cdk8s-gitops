@@ -8,6 +8,9 @@ export interface HelmChart {
   readonly repo: string;
   readonly name: string;
   readonly revision: string;
+  // The values the chart needs to render its CRDs (cert-manager: `crds: { enabled: true }`):
+  // their types imported from the vendored chart, and merged into the values of its Helm
+  readonly crdValues?: Record<string, unknown>;
 }
 
 // Paths of a Git repository at a revision: plain files (`paths`) or Helm charts (`charts`:
@@ -178,6 +181,35 @@ const chartNames: Field<Record<string, string>> = {
       : [`${label} must map a path in the repository to a chart name`]
 };
 
+const values: Field<Record<string, unknown>> = {
+  schema: { type: "object" },
+  errors: (value, label) => (isObject(value) ? [] : [`${label} must be a mapping of values`])
+};
+
+// A chart whose crdValues come before its revision: the Renovate preset reads repo, name and
+// revision on lines in a row
+function afterRevision(field: Field<HelmChart>): Field<HelmChart> {
+  return {
+    ...field,
+    errors: (value, label) => {
+      const errors = field.errors(value, label);
+      if (isObject(value) && errors.length === 0) {
+        const keys = Object.keys(value);
+        if (
+          keys.indexOf("crdValues") >= 0 &&
+          keys.indexOf("crdValues") < keys.indexOf("revision")
+        ) {
+          errors.push(
+            `${label}: "crdValues" must come after "revision" (Renovate reads repo, name and ` +
+              "revision in a row)"
+          );
+        }
+      }
+      return errors;
+    }
+  };
+}
+
 function optional<T>(field: Field<T>): Optional<T> {
   return { ...field, optional: true };
 }
@@ -284,11 +316,24 @@ const CHARTS = mapping<ChartsConfig>({
     described(
       "Helm charts: vendor/<host>/<path>/<name>@<revision>",
       list(
-        mapping<HelmChart>({
-          repo: described("An HTTP repository or an OCI registry (oci://)", url([...HTTP, "oci:"])),
-          name: fileName,
-          revision: text
-        })
+        afterRevision(
+          mapping<HelmChart>({
+            repo: described(
+              "An HTTP repository or an OCI registry (oci://)",
+              url([...HTTP, "oci:"])
+            ),
+            name: fileName,
+            revision: text,
+            crdValues: optional(
+              described(
+                "The values the chart needs to render its CRDs (cert-manager: crds: {enabled: " +
+                  "true}): their types imported without a synth, and merged into the values of " +
+                  "its Helm. After revision",
+                values
+              )
+            )
+          })
+        )
       )
     )
   ),

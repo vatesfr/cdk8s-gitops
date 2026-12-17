@@ -17,8 +17,8 @@ An error is printed on stderr as `ERROR: <message>`.
 
 | Command | |
 | --- | --- |
-| `vendor [--force]` | Downloads what `charts.yaml` declares into `vendor/`, and generates `src/config-vendor.ts` (one constant per source) and the [types of the Helm values](project.md#typed-helm-values). It deletes the old revisions and the files of a source removed from `charts.yaml` |
-| `update-imports` | Writes the imports of `cdk8s.yaml`: the Kubernetes API at `k8sApiVersion`, the CRDs the project synthesizes, the vendored CRDs. Then run `cdk8s import`. It deletes the types of an import that no longer exists, which `cdk8s import` never does |
+| `vendor [--force]` | Downloads what `charts.yaml` declares into `vendor/`, and generates `src/config-vendor.ts` (one constant per source) and the [types of the Helm values](project.md#typed-helm-values), and renders the [CRDs of the charts and the manifests](project.md#the-crds-of-the-charts) for `update-imports`. It deletes the old revisions and the files of a source removed from `charts.yaml` |
+| `update-imports` | Writes the imports of `cdk8s.yaml`: the Kubernetes API at `k8sApiVersion`, the CRDs `vendor` renders from the charts and the manifests, the CRDs the project synthesizes (the others), the vendored CRDs. Then run `cdk8s import`. It deletes the types of an import that no longer exists, which `cdk8s import` never does |
 | `synth [args]` | Runs `cdk8s synth`. If it fails, the manifests are restored from git: `cdk8s synth` empties the output directory first, and a failing app would otherwise leave a partial output to commit |
 | `new <name>` | Scaffolds an app (see [below](#new)) |
 | `upgrade [--check]` | Brings the tasks of `mise.toml`, the preset of `renovate.json` and the automerge job up to date with this version (see [below](#upgrade)) |
@@ -143,7 +143,8 @@ gives another one, for example a constant of the versions file that Renovate upd
 
 It checks that every source of `charts.yaml` is vendored at the declared version (the `version`
 of a chart's `Chart.yaml`, the URL recorded in `<file>.source`), with no other revision and no
-undeclared file left in `vendor/`. It also checks that `src/config-vendor.ts` has exactly the
+undeclared file left in `vendor/`, and that the CRDs written next to the charts and the manifests
+(`<source>.crds/`) are those they render. It also checks that `src/config-vendor.ts` has exactly the
 constants `vendor` generates, and that the import directory of `cdk8s.yaml` has no types of an
 import it no longer lists.
 

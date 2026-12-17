@@ -1,8 +1,10 @@
+import * as path from "path";
 import { Construct } from "constructs";
 import { ApiObject, Helm as BaseHelm, HelmProps } from "cdk8s";
-import { kubeMinorVersion, loadChartsYaml } from "./charts-yaml";
+import { ChartsConfig, kubeMinorVersion, loadChartsYaml } from "./charts-yaml";
 import { projectPath } from "./config";
 import { projectContext } from "./project";
+import { vendorPaths } from "./vendor-layout";
 
 // The Helm charts of an app: `helm template` with what it cannot ask a cluster (its APIs, its
 // version), the types of the values, the objects it renders.
@@ -29,14 +31,37 @@ export const HELM_API_VERSIONS: readonly string[] = [
   "batch/v1/CronJob"
 ];
 
-// The Kubernetes version of the project of `scope` (k8sApiVersion), as `helm --kube-version`,
-// read once per app (project.ts)
-function kubeVersionOf(scope: Construct): string {
+// The charts.yaml of the project of `scope`, read once per app (project.ts)
+function chartsOf(scope: Construct): ChartsConfig {
   const project = projectContext(scope);
-  project.kubeVersion ??= kubeMinorVersion(
-    loadChartsYaml(projectPath(project.config, project.config.chartsFile)).k8sApiVersion
-  );
-  return project.kubeVersion;
+  project.charts ??= loadChartsYaml(projectPath(project.config, project.config.chartsFile));
+  return project.charts;
+}
+
+// The crdValues of charts.yaml for the vendored chart at `chart`, undefined for another chart
+function crdValuesOf(scope: Construct, chart: string): Record<string, unknown> | undefined {
+  const { config } = projectContext(scope);
+  const at = path.resolve(chart);
+  return (chartsOf(scope).helmCharts ?? []).find(
+    (c) => path.resolve(projectPath(config, vendorPaths(config.vendorDir).helmChart(c))) === at
+  )?.crdValues;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// `values` over `defaults`, mappings merged key by key
+export function mergeValues(
+  defaults: Record<string, unknown>,
+  values: Record<string, unknown>
+): Record<string, unknown> {
+  const merged = { ...defaults };
+  for (const [key, value] of Object.entries(values)) {
+    const base = merged[key];
+    merged[key] = isPlainObject(base) && isPlainObject(value) ? mergeValues(base, value) : value;
+  }
+  return merged;
 }
 
 // `V` types the chart values, e.g. `new Helm<CertManagerValues>(...)` with the
@@ -62,7 +87,7 @@ export class Helm<V extends object = Record<string, unknown>> extends BaseHelm {
     }
 
     // Same Kubernetes version as the imported k8s types (charts.yaml `k8sApiVersion`)
-    helmFlags.push("--kube-version", kubeVersionOf(scope));
+    helmFlags.push("--kube-version", kubeMinorVersion(chartsOf(scope).k8sApiVersion));
 
     // The Pods of `helm test` (hook `test`): never deployed, and often named at random, which
     // would make every synth differ (check-synth)
@@ -72,9 +97,16 @@ export class Helm<V extends object = Record<string, unknown>> extends BaseHelm {
       helmFlags.push(...props.helmFlags);
     }
 
+    // the CRDs it renders are those whose types update-imports imports: the crdValues of
+    // charts.yaml, the values of the app over them
+    const crdValues = crdValuesOf(scope, props.chart);
+    const values = crdValues
+      ? mergeValues(crdValues, (props.values ?? {}) as Record<string, unknown>)
+      : props.values;
+
     super(scope, id, {
       ...props,
-      values: props.values as HelmProps["values"],
+      values: values as HelmProps["values"],
       helmFlags,
       releaseName: props.releaseName ?? id
     });

@@ -59,6 +59,21 @@ export const NODES_DASHBOARD = "vendor/dashboards/nodes.json";
     expect(check(VENDORED)).toEqual([]);
   });
 
+  test("the CRDs written next to a source: what it renders now", () => {
+    const crd = "kind: CustomResourceDefinition\nmetadata:\n  name: gateways.example.com\n";
+    const manifest = { ...VENDORED, "vendor/manifests/gateway-api.yaml": crd };
+    expect(check(manifest)).toEqual([
+      "manifests gateway-api: vendor/manifests/gateway-api.yaml.crds/gateways.example.com.yaml " +
+        "missing (vendor writes them again)"
+    ]);
+    expect(
+      check({
+        ...manifest,
+        "vendor/manifests/gateway-api.yaml.crds/gateways.example.com.yaml": crd
+      })
+    ).toEqual([]);
+  });
+
   test("a revision bumped without vendor: not vendored, its constant out of date", () => {
     const bumped = { ...VENDORED, "charts.yaml": CHARTS.replace("v1.21.2", "v1.22.0") };
     expect(check(bumped)).toEqual([
