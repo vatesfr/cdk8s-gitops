@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The types of the CRDs of a chart come from the vendored chart, no longer from a synth: `vendor` renders the CRDs of each Helm chart (`helm template --include-crds`, its default values) and of each file of `manifests`, one file each, next to the source (`<chart dir>.crds/<name>.yaml`, committed: a bump shows the changes of the CRDs), and `update-imports` imports them first, those of `<app>-crds/` after (a chart that does not render with its defaults, CRDs written in the code). A custom resource can be written as soon as its chart is in `charts.yaml`: the first synth failed on its missing types, which made `regenerate` run the synth twice. `mise regenerate` is vendor, import, synth, pin-images (`upgrade` updates the task). `check-vendor` fails on CRDs that are not those the source renders
+- `crdValues` of a chart in `charts.yaml` (after `revision`): the values the chart needs to render its CRDs, such as cert-manager's `crds: { enabled: true }`. `vendor` renders the CRDs with them, and `Helm` merges them into the values of the chart, under those of the app: the CRDs deployed are the ones imported, declared once. `vendor` warns on a chart that does not render with its defaults and `crdValues`
+- In an existing project: after `upgrade`, `mise regenerate` writes the CRDs next to the charts and points `cdk8s.yaml` at them (the generated types are the same). For a chart whose CRDs are behind a value (cert-manager), move the value from the code to `crdValues`
+
 ## 0.31.0
 
 - `secrets encrypt` (`mise sops`) deletes the code in clear once encrypted by default, as `--clean` did: the code of the secrets only exists in clear while it is changed (`mise unsops <app>`). `--keep` keeps it; `--clean` is still accepted. The message of `secrets new` says so. `encryptSecrets` is unchanged (`clean` false by default). The `sops` task of `mise.toml` takes `--keep` (`upgrade` updates it)

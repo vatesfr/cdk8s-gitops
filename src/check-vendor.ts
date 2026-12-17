@@ -4,7 +4,9 @@ import { loadChartsYaml } from "./charts-yaml";
 import { ProjectConfig, projectPath } from "./config";
 import { readYaml } from "./files";
 import { staleImportFiles } from "./imports";
+import { staleCrds } from "./source-crds";
 import {
+  crdSources,
   gitRepositoryEntries,
   readRecordedUrl,
   undeclaredVendorPaths,
@@ -77,6 +79,15 @@ export function checkVendor(config: ProjectConfig): string[] {
         JSON.parse(fs.readFileSync(at(file), "utf8"));
       } catch {
         errors.push(`${kind} ${name}: ${file} is not JSON`);
+      }
+    }
+  }
+
+  // the CRDs written next to the charts and the manifests: what they render now
+  for (const source of crdSources(cfg, config.vendorDir)) {
+    if (fs.existsSync(at(source.path))) {
+      for (const stale of staleCrds(source, config.root, cfg.k8sApiVersion)) {
+        errors.push(`${source.what}: ${stale} (vendor writes them again)`);
       }
     }
   }

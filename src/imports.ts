@@ -4,10 +4,14 @@ import { stringify } from "yaml";
 import { formatChartsYaml, loadChartsYaml } from "./charts-yaml";
 import { crdSourceDirs, ProjectConfig, projectPath } from "./config";
 import { readYaml, walkFiles } from "./files";
+import { crdsDirOf, crdSources } from "./vendor-layout";
 
 // Writes the `imports` of cdk8s.yaml, for `cdk8s import` to generate the typed constructs:
 //   - k8s at the k8sApiVersion of charts.yaml
-//   - the CRDs synthesized into <crdSourceDir>/<app>-crds/ (CRDs of the vendored charts)
+//   - the CRDs `vendor` renders from the vendored charts and manifests (<source>.crds/): no
+//     synth needed
+//   - the CRDs synthesized into <crdSourceDir>/<app>-crds/: the others (a chart that does not
+//     render with its defaults, CRDs written in the code)
 //   - the CRDs vendored for import only: Cluster API components (<vendor>/capi/) and the
 //     crdImports of charts.yaml (<vendor>/crds/), created at runtime by an operator
 // Each CRD is imported under the alias of its plural name (stable across versions: a bump
@@ -51,20 +55,35 @@ export function importDirectory(config: ProjectConfig, cdk8s = readCdk8sYaml(con
 }
 
 const CRD_FILE = /^.+-crds\/CustomResourceDefinition\.([^.]*)\..+\.k8s\.yaml$/;
+// <source>.crds/<plural>.<group>.yaml (source-crds.ts)
+const SOURCE_CRD_FILE = /\.crds\/([^./]+)\.[^/]+\.yaml$/;
 
-// `<plural>:=<file>` for each CRD of the <app>-crds/ directories of `dists` (the environments),
-// once each: the first one found. The paths of `dists` and of the files are relative to `root`
-// (the project: cdk8s.yaml), unless absolute
-export function collectLocalCrds(dists: string | readonly string[], root = "."): string[] {
-  const imports: string[] = [];
-  const seen = new Set<string>();
-  const files = (typeof dists === "string" ? [dists] : dists).flatMap((dist) =>
-    walkFiles(path.isAbsolute(dist) ? dist : path.join(root, dist))
-      .map((f) => (path.isAbsolute(dist) ? f : path.relative(root, f)))
+// The files of `dirs`, sorted per directory. Paths relative to `root`, unless absolute
+function filesOf(dirs: readonly string[], root: string): string[] {
+  return dirs.flatMap((dir) =>
+    walkFiles(path.isAbsolute(dir) ? dir : path.join(root, dir))
+      .map((f) => (path.isAbsolute(dir) ? f : path.relative(root, f)))
       .sort()
   );
+}
+
+// `<plural>:=<file>` for each CRD of the <source>.crds/ directories of `sourceDirs`, then of the
+// <app>-crds/ directories of `dists` (the environments), once each: the first one found. The
+// paths of `dists`, `sourceDirs` and of the files are relative to `root` (the project:
+// cdk8s.yaml), unless absolute
+export function collectLocalCrds(
+  dists: string | readonly string[],
+  root = ".",
+  sourceDirs: readonly string[] = []
+): string[] {
+  const imports: string[] = [];
+  const seen = new Set<string>();
+  const files = [
+    ...filesOf(sourceDirs, root),
+    ...filesOf(typeof dists === "string" ? [dists] : dists, root)
+  ];
   for (const file of files) {
-    const match = CRD_FILE.exec(file);
+    const match = CRD_FILE.exec(file) ?? SOURCE_CRD_FILE.exec(file);
     // A CRD can be rendered by more than one app: keep the first one
     if (!match || seen.has(match[1])) {
       continue;
@@ -97,7 +116,11 @@ export function cdk8sImports(config: ProjectConfig): string[] {
   }
   return [
     `k8s@${charts.k8sApiVersion}`,
-    ...collectLocalCrds(crdSourceDirs(config), config.root),
+    ...collectLocalCrds(
+      crdSourceDirs(config),
+      config.root,
+      crdSources(charts, config.vendorDir).map((s) => crdsDirOf(s.path))
+    ),
     ...collectVendoredCrds(path.join(config.vendorDir, "capi"), config.root),
     ...collectVendoredCrds(path.join(config.vendorDir, "crds"), config.root)
   ];

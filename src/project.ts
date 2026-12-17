@@ -1,4 +1,5 @@
 import { Construct } from "constructs";
+import type { ChartsConfig } from "./charts-yaml";
 import { loadConfig, ProjectConfig } from "./config";
 import type { ImageLock } from "./image-lock";
 
@@ -10,8 +11,8 @@ export interface ProjectContext {
   readonly config: ProjectConfig;
   // the digests its images are pinned with, undefined: none
   readonly imageLock?: ImageLock;
-  // the minor of k8sApiVersion, read at the first Helm chart
-  kubeVersion?: string;
+  // its charts.yaml, read at the first Helm chart
+  charts?: ChartsConfig;
 }
 
 const PROJECTS = new WeakMap<Construct, ProjectContext>();

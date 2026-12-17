@@ -1,0 +1,7 @@
+{{- if .Values.fail }}
+{{- fail "a value is required" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}

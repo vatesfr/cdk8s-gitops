@@ -34,6 +34,10 @@
           "revision": {
             "type": "string",
             "minLength": 1
+          },
+          "crdValues": {
+            "description": "The values the chart needs to render its CRDs (cert-manager: crds: {enabled: true}): their types imported without a synth, and merged into the values of its Helm. After revision",
+            "type": "object"
           }
         },
         "required": [

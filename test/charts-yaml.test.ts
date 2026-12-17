@@ -16,6 +16,9 @@ helmCharts:
   - repo: oci://quay.io/jetstack/charts
     name: cert-manager
     revision: v1.21.2
+    crdValues:
+      crds:
+        enabled: true
   - repo: https://helm.cilium.io
     name: cilium
     revision: 1.19.4
@@ -86,6 +89,21 @@ describe("chartsConfigErrors", () => {
     ]);
     expect(chartsConfigErrors({ k8sApiVersion: "latest" })).toEqual([
       "k8sApiVersion must be a Kubernetes version (1.37.0): latest"
+    ]);
+  });
+
+  test("crdValues: a mapping, after the revision (the Renovate preset reads them in a row)", () => {
+    expect(errors((c) => (c.helmCharts[0].crdValues = "crds.enabled=true"))).toEqual([
+      'helmCharts[0] (cert-manager): "crdValues" must be a mapping of values'
+    ]);
+    expect(
+      errors((c) => {
+        const { revision, crdValues } = c.helmCharts[0];
+        c.helmCharts[0] = { repo: c.helmCharts[0].repo, name: "cert-manager", crdValues, revision };
+      })
+    ).toEqual([
+      'helmCharts[0] (cert-manager): "crdValues" must come after "revision" (Renovate reads ' +
+        "repo, name and revision in a row)"
     ]);
   });
 

@@ -212,7 +212,7 @@ export class ${t.names.className} extends Chart {
       releaseName: "${t.names.name}",
       namespace: NAMESPACES.${t.names.namespaceKey},
       values: {
-        // crds: { enabled: true } // if the chart ships CRDs
+        // its values (its CRDs: crdValues of charts.yaml, merged)
       }
     });
   }

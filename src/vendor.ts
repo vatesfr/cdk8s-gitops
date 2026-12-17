@@ -6,7 +6,10 @@ import { ProjectConfig, projectPath } from "./config";
 import { withTempDir } from "./files";
 import { generateHelmValuesTypes } from "./helm-values-types";
 import { errorMessage } from "./util";
+import { writeCrds } from "./source-crds";
 import {
+  crdsDirOf,
+  crdSources,
   gitRepositoryEntries,
   readRecordedUrl,
   undeclaredVendorPaths,
@@ -196,6 +199,20 @@ export async function vendor(config: ProjectConfig, force = false): Promise<void
   for (const file of undeclaredVendorPaths(cfg, config.vendorDir, config.root)) {
     removeVendored(at(config.vendorDir), at(file));
     console.log(`Removed ${file} (not in ${config.chartsFile})`);
+  }
+
+  // the CRDs of the charts and of the manifests, for update-imports: rendered again each time
+  // (crdValues, the k8sApiVersion may have changed)
+  for (const source of crdSources(cfg, config.vendorDir)) {
+    const { files, error } = writeCrds(source, config.root, cfg.k8sApiVersion);
+    if (error !== undefined) {
+      console.warn(
+        `WARN: ${source.what}: helm template fails with its default values and crdValues, ` +
+          `its CRDs are imported after a synth (set the values it requires in crdValues):\n  ${error}`
+      );
+    } else if (files.size > 0) {
+      console.log(`${crdsDirOf(source.path)}: ${files.size} CRD(s)`);
+    }
   }
 
   await generateHelmValuesTypes(

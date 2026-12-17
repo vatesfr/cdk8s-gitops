@@ -30,6 +30,9 @@ helmCharts:
   - repo: oci://quay.io/jetstack/charts
     name: cert-manager
     revision: 1.21.2
+    crdValues:        # what the chart needs to render its CRDs (below)
+      crds:
+        enabled: true
 manifests:
   - name: gateway-api
     url: https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml
@@ -41,7 +44,7 @@ rules: []           # Prometheus rule files or PrometheusRules
 
 | Section | Entries | Vendored into |
 | --- | --- | --- |
-| `helmCharts` | `repo` (an HTTP repository or `oci://...`), `name`, `revision` | a chart directory |
+| `helmCharts` | `repo` (an HTTP repository or `oci://...`), `name`, `revision`, and `crdValues` (below) | a chart directory |
 | `gitRepositories` | `url`, `revision`, and `paths` (plain files) or `charts` (a path in the repository → the name of the vendored chart) | the files or charts |
 | `manifests` | `name`, `url`: plain YAML to deploy (e.g. the CRDs of a release) | `manifests/` |
 | `crdImports` | `name`, `url`: CRDs an operator creates at runtime, imported for their types only | `crds/` |
@@ -70,6 +73,27 @@ section.
 `k8sApiVersion` is the single source of the Kubernetes version: the types of the API, the
 `--kube-version` of Helm and the schemas of `kubeconform` all follow it.
 
+### The CRDs of the charts
+
+`vendor` renders the CRDs of each vendored chart (`helm template --include-crds`, with its
+default values) and of each file of `manifests`, one file each, next to the source:
+`vendor/quay.io/jetstack/charts/cert-manager@1.21.2.crds/certificates.cert-manager.io.yaml`.
+`update-imports` imports them: the classes of the custom resources exist before any synth, and
+the code can use them as soon as the chart is in `charts.yaml`. A bump of the chart shows the
+changes of its CRDs in the diff; `check-vendor` fails when they are not those the chart renders.
+
+Most charts render their CRDs with their default values. Some only when asked, such as
+cert-manager (`crds.enabled`): `crdValues` gives these values, after `revision` (the Renovate
+preset reads `repo`, `name` and `revision` on lines in a row). `Helm` merges them into the values
+of the chart, under those of the app: the CRDs deployed are the ones imported, declared once.
+
+A chart that does not render with its default values (a value it requires) gets a warning from
+`vendor`: give the value in `crdValues`. Otherwise its CRDs are imported from the synth, as are
+CRDs written in the code (`<app>-crds/`, below): `mise import` after the synth.
+
+The CRDs of a chart's `crds/` directory are imported, but the synth only deploys them with
+`helmFlags: ["--include-crds"]`: `helm template` leaves them out otherwise.
+
 ## Building blocks
 
 | Export | |
@@ -94,7 +118,8 @@ export class CertManager extends Chart {
     const helm = new Helm<DeepPartial<CertManagerValues>>(this, "cert-manager", {
       chart: CERT_MANAGER_CHART_DIR,
       namespace: "cert-manager",
-      values: { crds: { enabled: true } }
+      // its CRDs: the crdValues of charts.yaml, merged
+      values: { replicaCount: 2 }
     });
     applyChartNamespace(helm, "cert-manager");
   }
@@ -153,11 +178,11 @@ The scripts of `package.json`:
 After a change of `charts.yaml`, run:
 
 ```bash
-npm run vendor && npm run synth && npm run update-imports && npm run synth
+npm run vendor && npm run update-imports && npm run synth
 ```
 
-The first synth writes the CRDs of a new chart, `update-imports` turns them into types, and the
-second synth uses them. The CI then runs the [checks](commands.md#checks), for example with
+`vendor` writes the CRDs of the charts, `update-imports` turns them into types, and the synth
+uses them. The CI then runs the [checks](commands.md#checks), for example with
 [`cdk8s-gitops ci`](commands.md#ci).
 
 ## Cluster API providers from git
