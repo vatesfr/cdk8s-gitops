@@ -12,6 +12,7 @@
 - `Helm` renders the CRDs of the `crds/` directory of a chart (`--include-crds`), as `helm install` installs them: `helm template` left them out, without a warning (traefik, velero, kube-prometheus-stack: their CRDs were not deployed). `CustomApp` moves them to `<app>-crds/`. `includeCrds: false` leaves them out (another project installs them). In an existing project, the synth adds `<app>-crds/` for these charts: check it is wanted, or set `includeCrds: false`
 - kubeconform validates the custom resources against the CRDs `vendor` renders too, deployed by the project or not
 - In an existing project: after `upgrade`, `mise regenerate` writes the CRDs next to the charts and points `cdk8s.yaml` at them (the generated types are the same). For a chart whose CRDs are behind a value (cert-manager), move the value from the code to `crdValues`
+- `update-imports` imports two CRDs of the same plural in two groups (`clusters` of CloudNativePG and of Cluster API): it kept the first one only, without a warning, and the other had no types. The generated files were already distinct (`clusters-postgresql.cnpg.io.ts`, `clusters-cluster.x-k8s.io.ts`)
 
 ## 0.31.0
 

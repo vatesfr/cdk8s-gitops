@@ -54,9 +54,10 @@ export function importDirectory(config: ProjectConfig, cdk8s = readCdk8sYaml(con
   return path.join(path.dirname(config.cdk8sFile), cdk8s?.importDirectory ?? "imports");
 }
 
-const CRD_FILE = /^.+-crds\/CustomResourceDefinition\.([^.]*)\..+\.k8s\.yaml$/;
-// <source>.crds/<plural>.<group>.yaml (source-crds.ts)
-const SOURCE_CRD_FILE = /\.crds\/([^./]+)\.[^/]+\.yaml$/;
+// The name of the CRD (<plural>.<group>) of a file of <app>-crds/, or of <source>.crds/
+// (source-crds.ts)
+const CRD_FILE = /^.+-crds\/CustomResourceDefinition\.([^/]+)\.k8s\.yaml$/;
+const SOURCE_CRD_FILE = /\.crds\/([^/]+)\.yaml$/;
 
 // The files of `dirs`, sorted per directory. Paths relative to `root`, unless absolute
 function filesOf(dirs: readonly string[], root: string): string[] {
@@ -68,7 +69,8 @@ function filesOf(dirs: readonly string[], root: string): string[] {
 }
 
 // `<plural>:=<file>` for each CRD of the <source>.crds/ directories of `sourceDirs`, then of the
-// <app>-crds/ directories of `dists` (the environments), once each: the first one found. The
+// <app>-crds/ directories of `dists` (the environments), once each (by its name: two groups have
+// CRDs of the same plural, `clusters` of CloudNativePG and of Cluster API): the first one found. The
 // paths of `dists`, `sourceDirs` and of the files are relative to `root` (the project:
 // cdk8s.yaml), unless absolute
 export function collectLocalCrds(
@@ -83,13 +85,14 @@ export function collectLocalCrds(
     ...filesOf(typeof dists === "string" ? [dists] : dists, root)
   ];
   for (const file of files) {
-    const match = CRD_FILE.exec(file) ?? SOURCE_CRD_FILE.exec(file);
+    const name = (CRD_FILE.exec(file) ?? SOURCE_CRD_FILE.exec(file))?.[1];
     // A CRD can be rendered by more than one app: keep the first one
-    if (!match || seen.has(match[1])) {
+    if (name === undefined || seen.has(name)) {
       continue;
     }
-    seen.add(match[1]);
-    imports.push(`${match[1]}:=${file}`);
+    seen.add(name);
+    // the alias: its plural (`cdk8s import` adds the group to the names of the files)
+    imports.push(`${name.split(".")[0]}:=${file}`);
   }
   return imports;
 }
