@@ -15,6 +15,7 @@ import {
 } from "./secrets-check";
 import { KEBAB } from "./new-secret";
 import { sopsDecrypt, sopsEncrypt, SopsType } from "./sops";
+import { checkSopsConfig } from "./sops-config";
 import { CustomApp } from "./app";
 
 // Secrets are written as cdk8s code in secretsDir (gitignored), never committed in clear.
@@ -37,7 +38,7 @@ export interface SecretsEnvironment {
 }
 
 // The directory of the project, relative to the repository root ("" at the root)
-function projectDir(config: ProjectConfig, root: string): string {
+export function projectDir(config: ProjectConfig, root: string): string {
   return path
     .relative(fs.realpathSync(root), fs.realpathSync(config.root))
     .split(path.sep)
@@ -74,8 +75,13 @@ function isJunk(file: string): boolean {
 // -----------------------
 // Check (no key needed): every tracked file, or the staged ones
 // -----------------------
-// Every tracked file: the problems found, and the number of files checked
-export function checkSecrets(config: ProjectConfig): { errors: string[]; files: number } {
+// Every tracked file: the problems found, and the number of files checked; the warnings of
+// .sops.yaml (a classic key, a key no rule uses)
+export function checkSecrets(config: ProjectConfig): {
+  errors: string[];
+  warnings: string[];
+  files: number;
+} {
   const root = repositoryRoot(config.root);
   const layout = secretsLayout(config, projectDir(config, root));
   const sopsConfig = fs.readFileSync(sopsConfigFile(root), "utf8");
@@ -84,13 +90,15 @@ export function checkSecrets(config: ProjectConfig): { errors: string[]; files: 
     fs.lstatSync(path.join(root, f), { throwIfNoEntry: false })?.isFile()
   );
 
+  const keys = checkSopsConfig(sopsConfig, layout);
   const errors = [
     ...validateSopsConfig(sopsConfigFile(root), root, layout),
+    ...keys.errors,
     ...files.flatMap((f) =>
       checkFile(layout, f, fs.readFileSync(path.join(root, f), "utf8"), sopsConfig)
     )
   ];
-  return { errors, files: files.length };
+  return { errors, warnings: keys.warnings, files: files.length };
 }
 
 // The staged content (index), not the working tree: that is what gets committed. Same for
@@ -130,6 +138,7 @@ export function checkStagedSecrets(config: ProjectConfig): string[] {
       fs.writeFileSync(config, content);
       errors.push(...validateSopsConfig(config, root, layout));
     });
+    errors.push(...checkSopsConfig(content, layout).errors);
   }
 
   errors.push(

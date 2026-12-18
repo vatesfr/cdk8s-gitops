@@ -23,7 +23,7 @@ An error is printed on stderr as `ERROR: <message>`.
 | `new <name>` | Scaffolds an app (see [below](#new)) |
 | `upgrade [--check]` | Brings the tasks of `mise.toml`, the preset of `renovate.json` and the automerge job up to date with this version (see [below](#upgrade)) |
 | `pin-images [--init] [--refresh]` | Pins the images by digest (see [below](#pin-images)) |
-| `secrets` | `new` starts the secrets of an app, `encrypt` and `decrypt` them, `check` (see [Secrets](secrets.md#commands), and its [workflow](secrets.md#workflow)) |
+| `secrets` | `new` starts the secrets of an app, `encrypt` and `decrypt` them, `check`; `age` manages the keys of `.sops.yaml`, `reencrypt` encrypts the files for them (see [Secrets](secrets.md#commands), its [workflow](secrets.md#workflow) and its [keys](secrets.md#managing-the-keys)) |
 
 ## Checks
 
@@ -281,7 +281,7 @@ repository up to date with the installed version: the tasks `init` writes are re
 version writes them, those missing added at the end. The rest is kept as written: the tools and
 their versions, `task_config`, the tasks of the project itself (e.g. a `cilium-preflight`), the
 comments. The tasks follow the options of the repository, as `init` chose them: `sops`,
-`secret-*`, `unsops` with a `.sops.yaml`, `pre-commit` with `.githooks/pre-commit`.
+`secret-*`, `unsops`, `age-*` with a `.sops.yaml`, `pre-commit` with `.githooks/pre-commit`.
 
 A task of `init` changed by hand is overwritten: give it another name to keep it.
 

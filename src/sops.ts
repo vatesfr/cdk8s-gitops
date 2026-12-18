@@ -63,3 +63,66 @@ export function sopsErrorMessage(err: unknown): string {
   const stderr = String((err as { stderr?: Buffer }).stderr ?? err).trim();
   return /msg="(.*)"/.exec(stderr)?.[1] ?? stderr.split("\n")[0];
 }
+
+// The error of `sops updatekeys` or `sops rotate`, its stderr piped: of its logs and of the keys
+// it lists, the error only
+function sopsFailed(err: unknown): Error {
+  const stderr = String((err as { stderr?: Buffer }).stderr ?? "");
+  const message =
+    /msg="(.*)"/.exec(stderr)?.[1] ??
+    stderr
+      .split("\n")
+      .filter(
+        (l) =>
+          l.trim() &&
+          !/^(\d{4}\/\d\d\/\d\d |The following changes|Group \d|\s|\+\+\+ |--- )/.test(l)
+      )
+      .join(" ");
+  return new Error(
+    `${message || sopsErrorMessage(err)} (your age private key must be one of its recipients: ` +
+      `~/.config/sops/age/keys.txt or SOPS_AGE_KEY_FILE)`,
+    { cause: err }
+  );
+}
+
+// `file` encrypted for the recipients .sops.yaml (`config`) gives it, with the same data key:
+// its values unchanged, only its recipients (needs the private key of one of them)
+export function sopsUpdateKeys(file: string, type: SopsType, config: string): void {
+  try {
+    execFileSync(
+      "sops",
+      ["--config", config, "updatekeys", "--yes", "--input-type", type, file],
+      // its stderr lists the keys: shown only if it fails
+      { stdio: ["ignore", "ignore", "pipe"], maxBuffer: MAX_BUFFER }
+    );
+  } catch (err) {
+    throw sopsFailed(err);
+  }
+}
+
+// `file` encrypted again with a new data key, for its recipients with `add` and without `rm`:
+// a recipient removed cannot decrypt what is encrypted with it from now on, even with the old
+// data key (the git history)
+export function sopsRotate(
+  file: string,
+  type: SopsType,
+  add: readonly string[],
+  rm: readonly string[]
+): void {
+  try {
+    execFileSync(
+      "sops",
+      [
+        "rotate",
+        "--in-place",
+        ...typeArgs(type),
+        ...(add.length > 0 ? ["--add-age", add.join(",")] : []),
+        ...(rm.length > 0 ? ["--rm-age", rm.join(",")] : []),
+        file
+      ],
+      { stdio: ["ignore", "ignore", "pipe"], maxBuffer: MAX_BUFFER }
+    );
+  } catch (err) {
+    throw sopsFailed(err);
+  }
+}

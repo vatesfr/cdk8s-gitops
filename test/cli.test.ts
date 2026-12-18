@@ -43,8 +43,18 @@ test.each([[[]], [["help"]], [["--help"]]])("%j: the usage on stdout, exit 0", a
 
 test.each([
   [["deploy"], 'unknown command "deploy"'],
-  [["secrets"], "secrets: missing command (new, encrypt, decrypt, remove, list, check)"],
+  [
+    ["secrets"],
+    "secrets: missing command (new, encrypt, decrypt, remove, list, check, reencrypt, age)"
+  ],
   [["secrets", "show"], 'secrets: unknown command "show"'],
+  [["secrets", "age"], "secrets age: missing command (list, add, remove, rename)"],
+  [["secrets", "age", "show"], 'secrets age: unknown command "show"'],
+  [["secrets", "age", "add"], "missing argument"],
+  [["secrets", "age", "add", "a", "b", "c"], "<name>=<key>... or <name> <key>"],
+  [["secrets", "age", "add", "a=age1x", "--replace"], "--replace: the key of a cluster only"],
+  [["secrets", "age", "add", "--cluster", "prod", "a=age1x"], "--cluster <env> <key>"],
+  [["secrets", "age", "rename", "a"], "missing argument"],
   [["vendor", "--frce"], 'unknown argument "--frce"'],
   [["secrets", "check", "--stagd"], 'unknown argument "--stagd"'],
   [["ci", "--skip"], "--skip: a value is needed"],

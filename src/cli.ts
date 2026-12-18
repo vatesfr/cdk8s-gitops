@@ -21,6 +21,16 @@ import {
   removeSecrets,
   secretsTable
 } from "./secrets";
+import {
+  addAge,
+  addAgeCluster,
+  ageTable,
+  listAge,
+  reencryptSecrets,
+  removeAge,
+  renameAge
+} from "./secrets-age";
+import { parseNamedKey } from "./sops-config";
 import { upgrade } from "./upgrade";
 import { CommandArgs, errorMessage, parseCommandArgs, UsageError } from "./util";
 import { vendor } from "./vendor";
@@ -316,11 +326,103 @@ export const COMMANDS: readonly Command[] = [
           "Commit refused: encrypt with 'cdk8s-gitops secrets encrypt' and stage the encrypted files."
         );
       }
-      const { errors, files } = checkSecrets(config);
+      const { errors, warnings, files } = checkSecrets(config);
+      warnings.forEach((w) => console.warn(`WARNING: ${w}`));
       return report(errors, `Secrets OK: nothing in clear (${files} files)`);
+    }
+  },
+  {
+    name: "secrets reencrypt",
+    help:
+      "encrypt the encrypted files again for the age keys of .sops.yaml, after 'secrets age': " +
+      "the same data key for a key added (only the recipients change), a new one for a key " +
+      "removed; nothing in clear on the disk (a key of .sops.yaml needed)",
+    run: () => {
+      reencryptSecrets(loadConfig()).forEach((line) => console.log(line));
+      return 0;
+    }
+  },
+  {
+    name: "secrets age list",
+    help:
+      "the age keys of .sops.yaml: the people and the clusters, what they decrypt, the files " +
+      "not encrypted for them yet (no key needed)",
+    run: () => {
+      console.log(ageTable(listAge(loadConfig())));
+      return 0;
+    }
+  },
+  {
+    name: "secrets age add",
+    args: "<name>=<key>... | <name> <key> | --cluster <env> <key> [--replace] [--allow-classic]",
+    help:
+      "add people to .sops.yaml, each in every rule, or with --cluster the key of the cluster " +
+      "of an environment, in its rule only (--replace: a new key); post-quantum keys only " +
+      "(age-keygen -pq), unless --allow-classic. .sops.yaml only: then 'secrets reencrypt'",
+    options: { cluster: withValue, replace: flag, "allow-classic": flag },
+    positionals: [1, Infinity],
+    run: ({ values, positionals }) => {
+      const allowClassic = values["allow-classic"] === true;
+      const lines =
+        values.cluster === undefined
+          ? addAge(loadConfig(), namedKeys(positionals, values.replace), { allowClassic })
+          : addAgeCluster(loadConfig(), values.cluster as string, clusterKey(positionals), {
+              replace: values.replace === true,
+              allowClassic
+            });
+      lines.forEach((line) => console.log(line));
+      return 0;
+    }
+  },
+  {
+    name: "secrets age remove",
+    args: "<name>...",
+    help:
+      "remove keys from .sops.yaml (a person, or fluxcd_<env>), and print what they could " +
+      "decrypt, the values to change; .sops.yaml only: then 'secrets reencrypt'",
+    positionals: [1, Infinity],
+    run: ({ positionals }) => {
+      removeAge(loadConfig(), positionals).forEach((line) => console.log(line));
+      return 0;
+    }
+  },
+  {
+    name: "secrets age rename",
+    args: "<name> <new-name>",
+    help: "rename a person in .sops.yaml (its anchor), e.g. recipient_1 of init",
+    positionals: [2, 2],
+    run: ({ positionals: [from, to] }) => {
+      renameAge(loadConfig(), from, to).forEach((line) => console.log(line));
+      return 0;
     }
   }
 ];
+
+// The people of `secrets age add`: <name>=<key>..., or <name> <key> (an ssh key has a space)
+function namedKeys(
+  positionals: readonly string[],
+  replace: unknown
+): Array<{ name: string; key: string }> {
+  if (replace !== undefined) {
+    throw new UsageError("--replace: the key of a cluster only (--cluster <env>)");
+  }
+  const named = positionals.map(parseNamedKey);
+  if (named.every((n) => n !== undefined)) {
+    return named as Array<{ name: string; key: string }>;
+  }
+  if (positionals.length === 2) {
+    return [{ name: positionals[0], key: positionals[1] }];
+  }
+  throw new UsageError("<name>=<key>... or <name> <key>");
+}
+
+// The key of `secrets age add --cluster <env> <key>`
+function clusterKey(positionals: readonly string[]): string {
+  if (positionals.length !== 1 || parseNamedKey(positionals[0]) !== undefined) {
+    throw new UsageError("--cluster <env> <key>: its key only");
+  }
+  return positionals[0];
+}
 
 // The column of the help of a command in USAGE, and the width of its lines
 const HELP_COLUMN = 20;
@@ -385,23 +487,36 @@ function report(errors: readonly string[], ok?: string, hint?: string): number {
   return 0;
 }
 
-// The command of `argv` (its words) and its arguments, else a UsageError
+// The command of `argv` (its words, the longest one) and its arguments, else a UsageError
 function findCommand(argv: readonly string[]): { command: Command; args: string[] } {
-  const [first, second] = argv;
-  const command =
-    COMMANDS.find((c) => c.name === `${first} ${second}`) ?? COMMANDS.find((c) => c.name === first);
+  const words = (c: Command): string[] => c.name.split(" ");
+  const startsWith = (c: Command, n: number): boolean =>
+    n <= argv.length &&
+    words(c)
+      .slice(0, n)
+      .every((w, i) => w === argv[i]);
+  const command = COMMANDS.filter((c) => startsWith(c, words(c).length)).sort(
+    (a, b) => words(b).length - words(a).length
+  )[0];
   if (command !== undefined) {
-    return { command, args: argv.slice(command.name.split(" ").length) };
+    return { command, args: argv.slice(words(command).length) };
   }
-  // `secrets <subcommand>`
-  const subcommands = COMMANDS.filter((c) => c.name.startsWith(`${first} `)).map((c) =>
-    c.name.slice(first.length + 1)
-  );
-  if (subcommands.length === 0) {
-    throw new UsageError(`unknown command "${first}"`);
+  // `secrets <subcommand>`, `secrets age <subcommand>`: the longest group of commands of argv
+  let n = 0;
+  while (COMMANDS.some((c) => words(c).length > n + 1 && startsWith(c, n + 1))) {
+    n++;
   }
+  if (n === 0) {
+    throw new UsageError(`unknown command "${argv[0]}"`);
+  }
+  const subcommands = [
+    ...new Set(
+      COMMANDS.filter((c) => words(c).length > n && startsWith(c, n)).map((c) => words(c)[n])
+    )
+  ];
+  const group = argv.slice(0, n).join(" ");
   throw new UsageError(
-    `${first}: ${second === undefined ? "missing command" : `unknown command "${second}"`} ` +
+    `${group}: ${argv[n] === undefined ? "missing command" : `unknown command "${argv[n]}"`} ` +
       `(${subcommands.join(", ")})`
   );
 }

@@ -1,6 +1,6 @@
 import { DEFAULT_CONFIG } from "../config";
 import { InitOptions, PROJECT_DIR } from "./options";
-import { HOOKS_DIR } from "./repository";
+import { HOOKS_DIR, SOPS_FILE } from "./repository";
 import { MISE_TOOLS, SOPS_TOOLS } from "./versions";
 
 // The mise.toml of init: the tools of the repository and its tasks, those `upgrade` brings up to
@@ -39,6 +39,10 @@ export function miseTasks(o: Pick<InitOptions, "sops" | "hooks">): MiseTask[] {
   const completeApps =
     `complete "name" run="cd {{config_root}}/${PROJECT_DIR} && ls ${DEFAULT_CONFIG.encryptedSecretsDir} ` +
     `${DEFAULT_CONFIG.secretsDir} 2>/dev/null | sed -n 's/[.]ts[.]sops$//p; s/[.]ts$//p' | sort -u"`;
+  // the keys of .sops.yaml, for the completion: the anchors of its keys (- &<name>)
+  const completeKeys =
+    `complete "name" run="grep -o '^ *- &[A-Za-z0-9_-]*' {{config_root}}/${SOPS_FILE} ` +
+    `2>/dev/null | sed 's/.*&//'"`;
   return [
     // skipped while node_modules is newer than the lock file: npm writes
     // node_modules/.package-lock.json at each install
@@ -132,6 +136,28 @@ outputs = ["node_modules/.package-lock.json"]
               'flag "--force" help="Overwrite the local changes"',
               completeApps
             ]
+          ),
+          task(
+            "secret-reencrypt",
+            "Encrypt the secrets again for the age keys of .sops.yaml, after age-add or age-rm (a key of .sops.yaml needed, nothing in clear on the disk)",
+            "npx cdk8s-gitops secrets reencrypt"
+          ),
+          task(
+            "age-ls",
+            "The age keys of .sops.yaml: the people and the clusters, what they decrypt, the files not encrypted for them yet",
+            "npx cdk8s-gitops secrets age list"
+          ),
+          task(
+            "age-add",
+            "Add people to .sops.yaml (<name>=<age1pq1...>...), or the key of a cluster (--cluster <env> <age1pq1...>, --replace), then secret-reencrypt",
+            "npx cdk8s-gitops secrets age add"
+          ),
+          task(
+            "age-rm",
+            "Remove a key from .sops.yaml <name> (a person, or fluxcd_<env>), print what it could decrypt, then secret-reencrypt",
+            'npx cdk8s-gitops secrets age remove "$usage_name"',
+            true,
+            ['arg "<name>" help="The person, or fluxcd_<env>"', completeKeys]
           )
         ]
       : []),

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `secrets age` manages the age keys of `.sops.yaml`, until now edited by hand: `list` (the people and the clusters, what they decrypt, the files not encrypted for them yet, the key of this workstation), `add <name>=<key>...` (a person, in every rule), `add --cluster <env> <key>` (the key of a cluster, in the rule of its environment only, the rule added for a new environment; `--replace`), `remove <name>...` (and what they could decrypt: the values to change), `rename <name> <new-name>`. They write `.sops.yaml` only, where it changes (its comments and layout kept), once sops loads it, and need no key: a newcomer adds their own key in a pull request. Post-quantum keys only, unless `--allow-classic`. A `.sops.yaml` not written as `init` writes it (a recipient instead of an alias, a rule for several environments, PGP or KMS keys) is refused, left to edit by hand
+- `secrets reencrypt`: the encrypted files encrypted again for the keys of `.sops.yaml`, once for all the changes of `secrets age`, by someone whose key decrypts them, nothing in clear on the disk. A key added: the same data key (`sops updatekeys`), only the recipients change in the diff; a key removed: a new data key (`sops rotate`), which the key removed never had. `secrets check` now points to it for a file encrypted for other recipients
+- `secrets check` fails on a `.sops.yaml` written as `secrets age` writes it with a person missing from a rule, or the key of a cluster in another rule than the one of its environment; it warns about a classic key and a key in no rule
+- `init --age-recipient <name>=<key>`: the anchor of the key in `.sops.yaml`, `recipient_<n>` by default (`secrets age rename` names one afterwards)
+- The tasks `age-ls`, `age-add`, `age-rm` (its argument completed with the keys of `.sops.yaml`) and `secret-reencrypt` of `mise.toml` (`upgrade` adds them)
+
 ## 0.32.0
 
 - The types of the CRDs of a chart come from the vendored chart, no longer from a synth: `vendor` renders the CRDs of each Helm chart (`helm template --include-crds`, its default values) and of each file of `manifests`, one file each, next to the source (`<chart dir>.crds/<name>.yaml`, committed: a bump shows the changes of the CRDs), and `update-imports` imports them first, those of `<app>-crds/` after (a chart that does not render with its defaults, CRDs written in the code). A custom resource can be written as soon as its chart is in `charts.yaml`: the first synth failed on its missing types, which made `regenerate` run the synth twice. `mise regenerate` is vendor, import, synth, pin-images (`upgrade` updates the task). `check-vendor` fails on CRDs that are not those the source renders

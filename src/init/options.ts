@@ -2,6 +2,7 @@ import * as path from "path";
 import { ParseArgsOptionsConfig } from "util";
 import { isPlatform, Platform, PLATFORMS } from "../forge";
 import { gitLine } from "../git";
+import { parseNamedKey, validatePersonName } from "../sops-config";
 import { CommandArgs, parseCommandArgs } from "../util";
 
 // The options of `init` (InitOptions): its arguments, their defaults (from the repository it
@@ -31,7 +32,8 @@ export interface InitOptions {
   // The Kubernetes version of the cluster, x.y or x.y.z: the kubectl of mise.toml, and its
   // minor the k8sApiVersion of charts.yaml (x.y.0: `cdk8s import` has the types of a minor)
   readonly k8sVersion: string;
-  // The recipients of .sops.yaml (age1... or ssh-ed25519 ...), with sops
+  // The recipients of .sops.yaml (age1... or ssh-ed25519 ...), with sops, each <name>=<key>
+  // or the key only (recipient_<n>)
   readonly ageRecipients: readonly string[];
   readonly mise: boolean;
   // The workflows of the CI (and of Renovate, with it), for the Actions of `platform`
@@ -216,9 +218,27 @@ export function validateInitOptions(options: InitOptions): void {
       throw new Error(`invalid bot email "${options.botEmail}" (--bot-email)`);
     }
   }
-  for (const recipient of options.ageRecipients) {
-    if (!/^(age1[0-9a-z]+|ssh-(ed25519|rsa) \S+)$/.test(recipient)) {
-      throw new Error(`invalid age recipient "${recipient}": age1... or ssh-ed25519 <key>`);
+  ageRecipientKeys(options.ageRecipients);
+}
+
+// The keys of .sops.yaml of --age-recipient, [<name>=]<key> each: its anchor <name>, else
+// recipient_<n>; an error if one is invalid
+export function ageRecipientKeys(
+  recipients: readonly string[]
+): Array<{ readonly name: string; readonly key: string }> {
+  const keys = recipients.map((r, i) => parseNamedKey(r) ?? { name: `recipient_${i + 1}`, key: r });
+  for (const { name, key } of keys) {
+    if (!/^(age1[0-9a-z]+|ssh-(ed25519|rsa) \S+)$/.test(key)) {
+      throw new Error(
+        `invalid age recipient "${key}": [<name>=]age1pq1..., age1... or ssh-ed25519 <key>`
+      );
     }
+    validatePersonName(name);
   }
+  const names = keys.map((k) => k.name);
+  const twice = names.find((n, i) => names.indexOf(n) !== i);
+  if (twice !== undefined) {
+    throw new Error(`age recipients: the name ${twice} twice (--age-recipient)`);
+  }
+  return keys;
 }

@@ -57,6 +57,18 @@ export {
   secretsTable
 } from "./secrets";
 export { checkFile, SecretsLayout, secretsLayout } from "./secrets-check";
+export {
+  addAge,
+  addAgeCluster,
+  AgeList,
+  AgeRecipient,
+  ageTable,
+  listAge,
+  reencryptSecrets,
+  removeAge,
+  renameAge
+} from "./secrets-age";
+export { AgeKey, AgeRule, checkSopsConfig, SopsConfig, UnmanagedSopsConfig } from "./sops-config";
 export { automerge, AutomergeOptions, AutomergeResult, protectedPaths } from "./automerge";
 export {
   ChangedFile,
