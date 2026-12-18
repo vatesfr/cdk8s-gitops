@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The `README.md` of `init`: the public key of a cluster added with `mise age-add --cluster`, then `mise secret-reencrypt`
+- `secrets new` (`mise secret-new`) adds the name of the Secret to the `SECRETS` object of `src/config.ts` (`registry: "registry"`), and the Secret it writes is named from it (`name: SECRETS.registry`): the charts use it at once, a typo is a compile error. A project without `SECRETS` (`init` without sops, or older) keeps the name as a string
 
 ## 0.33.0
 
