@@ -181,9 +181,52 @@ fluxcd-config`: the pods read their environment when they start,
 
 ## In a team
 
-- A teammate decrypts what they change, `mise unsops <app>`, if their key is in `.sops.yaml`.
-- Adding a person: their key in `.sops.yaml`, then `mise sops`: it encrypts every file again
-  for the new recipients, decrypting what is not in clear.
+A teammate decrypts what they change, `mise unsops <app>`, if their key is in `.sops.yaml`.
+Add one, with a key made for the exercise (theirs: the public key they send you):
+
+```bash
+age-keygen -pq -o ~/training/teammate.agekey
+mise age-add teammate="$(grep -o 'age1pq1[0-9a-z]*' ~/training/teammate.agekey | head -n 1)"
+mise age-ls
+```
+
+```
+NAME          TYPE      KEY                   ACCESS       TO ENCRYPT
+me (you)      person    age1pq1...            prod, code   -
+fluxcd_prod   cluster   age1pq1...            prod         -
+teammate      person    age1pq1...            prod, code   2 files
+```
+
+`age-add` only changes `.sops.yaml`, no key needed: a newcomer adds their own key in a pull
+request. The files are encrypted for it by someone who can already decrypt them, you:
+
+```bash
+mise secret-reencrypt
+```
+
+```
+Encrypted again cdk8s/secrets/podinfo.ts.sops (a key added)
+Encrypted again cdk8s-secrets/prod/podinfo/Secret.podinfo.k8s.yaml (a key added)
+2 files encrypted again: commit them with .sops.yaml
+```
+
+Nothing in clear on the disk, and the values are the same in `git diff`: only the recipients
+changed. Remove them:
+
+```bash
+mise age-rm teammate
+```
+
+```
+Removed teammate from .sops.yaml
+What they could decrypt, which the git history keeps: change these values once encrypted again
+  the code of the secrets: podinfo
+  the Secrets of prod: podinfo/podinfo
+```
+
+`mise secret-reencrypt` would now encrypt the files with a new data key; the values they knew
+are to change. It was an exercise: `git restore .sops.yaml cdk8s/secrets cdk8s-secrets`.
+
 - No copy in clear, so no old copy after a pull. With `mise sops --keep` (to change it again
   right away), `mise unsops` after a pull: an old copy in clear would be encrypted again, its
   old values back.

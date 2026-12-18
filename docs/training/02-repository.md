@@ -12,14 +12,15 @@ git remote add origin http://training:training@localhost:3000/training/demo.git
 ## `init`
 
 ```bash
-npx --yes @vates/cdk8s-gitops@0.32.0 init \
-  --age-recipient "$(grep -o 'age1pq1[0-9a-z]*' ~/.config/sops/age/keys.txt | head -n 1)" \
+npx --yes @vates/cdk8s-gitops@0.33.0 init \
+  --age-recipient "me=$(grep -o 'age1pq1[0-9a-z]*' ~/.config/sops/age/keys.txt | head -n 1)" \
   --k8s-version 1.37.0 \
   --git-url http://gitea-http.gitea.svc.cluster.local:3000/training/demo.git \
   --no-ci --no-renovate
 ```
 
-- `--age-recipient`: your public key, the secrets are encrypted for it.
+- `--age-recipient`: your public key, the secrets are encrypted for it; `me=`, its name in
+  `.sops.yaml`.
 - `--k8s-version`: the version of the cluster, for the types of the API, `helm template` and
   kubeconform.
 - `--git-url`: the URL **Flux** follows, the address of Gitea *in* the cluster, not

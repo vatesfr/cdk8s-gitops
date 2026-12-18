@@ -156,7 +156,7 @@ else
 fi
 
 ok npx --yes "@vates/cdk8s-gitops@$version" init \
-  --age-recipient "$(grep -o 'age1pq1[0-9a-z]*' ~/.config/sops/age/keys.txt | head -n 1)" \
+  --age-recipient "me=$(grep -o 'age1pq1[0-9a-z]*' ~/.config/sops/age/keys.txt | head -n 1)" \
   --k8s-version 1.37.0 \
   --git-url http://gitea-http.gitea.svc.cluster.local:3000/training/demo.git \
   --no-ci --no-renovate
@@ -196,13 +196,13 @@ if $cluster; then
   ok kubectl -n flux-system create secret generic sops-age \
     --from-file=age.agekey="$training/cluster.agekey"
 fi
-replace .sops.yaml "keys:
-" "keys:
-  - &fluxcd_prod $cluster_key
-"
-replace .sops.yaml "    encrypted_regex: ^(data|stringData)\$
-    age: [*recipient_1]" "    encrypted_regex: ^(data|stringData)\$
-    age: [*recipient_1, *fluxcd_prod]"
+ok mise age-add --cluster prod "$cluster_key"
+has "Added the key of the cluster prod in .sops.yaml (fluxcd_prod, the rule of cdk8s-secrets/prod/). Its private key: the Secret sops-age of flux-system (age.agekey), never committed"
+contains .sops.yaml "  - &fluxcd_prod $cluster_key" "    age: [*me, *fluxcd_prod]" \
+  "  - path_regex: cdk8s/secrets/.*\.sops\$
+    age: [*me]"
+ok mise secret-reencrypt
+has "Every file is encrypted for the keys of .sops.yaml"
 ok git commit -am "chore(sops): the key of the cluster"
 ok git push
 
@@ -439,6 +439,32 @@ if $cluster; then
   ok kubectl -n podinfo rollout restart deployment podinfo
 fi
 served podinfo podinfo 9898 '"message": "A message changed, nothing left in clear"'
+
+step "In a team"
+age-keygen -pq -o "$training/teammate.agekey" 2>/dev/null
+ok mise age-add teammate="$(grep -o 'age1pq1[0-9a-z]*' "$training/teammate.agekey" | head -n 1)"
+ok mise age-ls
+has "NAME          TYPE      KEY" "me (you)      person    age1pq1" \
+  "fluxcd_prod   cluster   age1pq1" "teammate      person    age1pq1"
+grep -qE '^teammate +person +age1pq1\S+ +prod, code +2 files$' <<<"$out" || {
+  printf '%s\n' "$out"
+  fail "teammate: not 2 files to encrypt"
+}
+secret=cdk8s-secrets/prod/podinfo/Secret.podinfo.k8s.yaml
+value=$(grep 'message: ENC' $secret)
+ok mise secret-reencrypt
+has "Encrypted again cdk8s/secrets/podinfo.ts.sops (a key added)" \
+  "Encrypted again cdk8s-secrets/prod/podinfo/Secret.podinfo.k8s.yaml (a key added)" \
+  "2 files encrypted again: commit them with .sops.yaml"
+[[ $(grep 'message: ENC' $secret) == "$value" ]] || fail "the value changed: a key added keeps it"
+SOPS_AGE_KEY_FILE="$training/teammate.agekey" ok mise exec -- sops decrypt $secret
+has "message: A message changed, nothing left in clear"
+ok mise age-rm teammate
+has "Removed teammate from .sops.yaml" \
+  "What they could decrypt, which the git history keeps: change these values once encrypted again" \
+  "  the code of the secrets: podinfo" "  the Secrets of prod: podinfo/podinfo"
+ok git restore .sops.yaml cdk8s/secrets cdk8s-secrets
+test -z "$(git status --porcelain)" || fail "not restored: $(git status --porcelain)"
 
 # ---------------------------------------------------------------------------------------------
 module "7. Custom resources"
