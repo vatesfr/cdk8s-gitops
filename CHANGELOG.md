@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.32.0
 
 - The types of the CRDs of a chart come from the vendored chart, no longer from a synth: `vendor` renders the CRDs of each Helm chart (`helm template --include-crds`, its default values) and of each file of `manifests`, one file each, next to the source (`<chart dir>.crds/<name>.yaml`, committed: a bump shows the changes of the CRDs), and `update-imports` imports them first, those of `<app>-crds/` after (a chart that does not render with its defaults, CRDs written in the code). A custom resource can be written as soon as its chart is in `charts.yaml`: the first synth failed on its missing types, which made `regenerate` run the synth twice. `mise regenerate` is vendor, import, synth, pin-images (`upgrade` updates the task). `check-vendor` fails on CRDs that are not those the source renders
 - `crdValues` of a chart in `charts.yaml` (after `revision`): the values the chart needs to render its CRDs, such as cert-manager's `crds: { enabled: true }`. `vendor` renders the CRDs with them, and `Helm` merges them into the values of the chart, under those of the app: the CRDs deployed are the ones imported, declared once. `vendor` warns on a chart that does not render with its defaults and `crdValues`
