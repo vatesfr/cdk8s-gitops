@@ -87,6 +87,9 @@ by object. Look at:
   `sops-age`;
 - `Namespace.flux-system.k8s.yaml`: the labels `pod-security.kubernetes.io/*: restricted`.
 
+Open the repository in the editor, `code .`: the completion needs `node_modules` and the types
+of the import, it works from now on.
+
 ## The CI, locally
 
 ```bash
