@@ -3,7 +3,7 @@ import { ApiObject, Testing } from "cdk8s";
 import { Chart, CustomApp } from "../src/app";
 import { applyChartNamespace } from "../src/chart-namespace";
 import { Helm } from "../src/helm";
-import { tmpDir } from "./helpers";
+import { tmpDir, writeFiles } from "./helpers";
 
 const PROJECT = path.resolve(__dirname, "fixtures/project");
 const projectApp = () => new CustomApp({ outdir: tmpDir("helm-test-"), projectDir: PROJECT });
@@ -53,7 +53,9 @@ describe("applyChartNamespace: the scope of each kind", () => {
       Widget: undefined,
       Gadget: "demo",
       // its CRD is not in the app
-      ClusterIssuer: "demo"
+      ClusterIssuer: "demo",
+      Role: "kube-system",
+      GatewayClass: undefined
     });
   });
 
@@ -74,5 +76,50 @@ describe("applyChartNamespace: the scope of each kind", () => {
     const configMap = helm.apiObjects.find((o) => o.kind === "ConfigMap")!;
     expect(configMap.toJson().metadata.namespace).toBe("demo");
     expect((configMap as unknown as { patches: unknown[] }).patches.length).toBe(1);
+  });
+});
+
+describe("Helm applies its namespace", () => {
+  const SCOPED = path.resolve(__dirname, "fixtures/scoped-chart");
+  const namespaces = (app: CustomApp, props: { applyNamespace?: boolean } = {}) => {
+    const chart = new Chart(app, "chart");
+    new Helm(chart, "s", { chart: SCOPED, namespace: "demo", ...props });
+    return Object.fromEntries(Testing.synth(chart).map((o) => [o.kind, o.metadata.namespace]));
+  };
+
+  test("without applyChartNamespace, as helm install; applyNamespace: false, none", () => {
+    expect(namespaces(projectApp()).ConfigMap).toBe("demo");
+    expect(namespaces(projectApp()).IngressClass).toBeUndefined();
+    expect(namespaces(projectApp(), { applyNamespace: false }).ConfigMap).toBeUndefined();
+  });
+
+  // a project with cert-manager vendored (its CRDs rendered by vendor), a CRD of another project
+  function project(packageJson: object = {}): CustomApp {
+    const root = tmpDir("chart-namespace-test-");
+    writeFiles(root, {
+      "package.json": JSON.stringify(packageJson),
+      "charts.yaml":
+        "k8sApiVersion: 1.37.0\nhelmCharts:\n  - repo: oci://quay.io/jetstack/charts\n" +
+        "    name: cert-manager\n    revision: 1.21.3\n",
+      "vendor/quay.io/jetstack/charts/cert-manager@1.21.3.crds/clusterissuers.cert-manager.io.yaml":
+        JSON.stringify({
+          apiVersion: "apiextensions.k8s.io/v1",
+          kind: "CustomResourceDefinition",
+          metadata: { name: "clusterissuers.cert-manager.io" },
+          spec: { group: "cert-manager.io", scope: "Cluster", names: { kind: "ClusterIssuer" } }
+        })
+    });
+    return new CustomApp({ outdir: tmpDir("helm-test-"), projectDir: root });
+  }
+
+  test("the CRDs of the project: those vendor renders from the other charts", () => {
+    expect(namespaces(projectApp()).ClusterIssuer).toBe("demo");
+    expect(namespaces(project()).ClusterIssuer).toBeUndefined();
+  });
+
+  test("clusterScopedKinds of the configuration", () => {
+    expect(namespaces(project()).Gadget).toBe("demo");
+    const app = project({ "cdk8s-gitops": { clusterScopedKinds: ["Gadget"] } });
+    expect(namespaces(app).Gadget).toBeUndefined();
   });
 });

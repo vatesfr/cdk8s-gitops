@@ -141,7 +141,7 @@ export const COMMANDS: readonly Command[] = [
       report(
         checkNamespaces(loadConfig()),
         "Namespaces OK: every namespaced object has one",
-        "A chart: applyChartNamespace(helm, <namespace>). The code: its metadata.namespace. A " +
+        "A chart: the namespace of its Helm. The code: its metadata.namespace. A " +
           'kind cluster-scoped whose CRD another project installs: "clusterScopedKinds" of ' +
           "the cdk8s-gitops field of package.json."
       )

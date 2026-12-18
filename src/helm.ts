@@ -1,9 +1,10 @@
 import * as path from "path";
 import { Construct } from "constructs";
 import { ApiObject, Helm as BaseHelm, HelmProps } from "cdk8s";
-import { ChartsConfig, kubeMinorVersion, loadChartsYaml } from "./charts-yaml";
+import { applyChartNamespace } from "./chart-namespace";
+import { kubeMinorVersion } from "./charts-yaml";
 import { projectPath } from "./config";
-import { projectContext } from "./project";
+import { projectCharts, projectContext } from "./project";
 import { vendorPaths } from "./vendor-layout";
 
 // The Helm charts of an app: `helm template` with what it cannot ask a cluster (its APIs, its
@@ -31,18 +32,11 @@ export const HELM_API_VERSIONS: readonly string[] = [
   "batch/v1/CronJob"
 ];
 
-// The charts.yaml of the project of `scope`, read once per app (project.ts)
-function chartsOf(scope: Construct): ChartsConfig {
-  const project = projectContext(scope);
-  project.charts ??= loadChartsYaml(projectPath(project.config, project.config.chartsFile));
-  return project.charts;
-}
-
 // The crdValues of charts.yaml for the vendored chart at `chart`, undefined for another chart
 function crdValuesOf(scope: Construct, chart: string): Record<string, unknown> | undefined {
   const { config } = projectContext(scope);
   const at = path.resolve(chart);
-  return (chartsOf(scope).helmCharts ?? []).find(
+  return (projectCharts(scope).helmCharts ?? []).find(
     (c) => path.resolve(projectPath(config, vendorPaths(config.vendorDir).helmChart(c))) === at
   )?.crdValues;
 }
@@ -79,11 +73,14 @@ export interface TypedHelmProps<V extends object> extends Omit<HelmProps, "value
   // The CRDs of the crds/ directory of the chart, as `helm install` installs them (default
   // true): false when another project installs them
   readonly includeCrds?: boolean;
+  // `namespace` set on its namespaced objects, which `helm template` leaves to the templates
+  // (applyChartNamespace; default true when `namespace` is set)
+  readonly applyNamespace?: boolean;
 }
 
 export class Helm<V extends object = Record<string, unknown>> extends BaseHelm {
   constructor(scope: Construct, id: string, props: TypedHelmProps<V>) {
-    const { includeCrds = true, ...helmProps } = props;
+    const { includeCrds = true, applyNamespace = true, ...helmProps } = props;
     const helmFlags: string[] = [];
 
     for (const v of HELM_API_VERSIONS) {
@@ -91,7 +88,7 @@ export class Helm<V extends object = Record<string, unknown>> extends BaseHelm {
     }
 
     // Same Kubernetes version as the imported k8s types (charts.yaml `k8sApiVersion`)
-    helmFlags.push("--kube-version", kubeMinorVersion(chartsOf(scope).k8sApiVersion));
+    helmFlags.push("--kube-version", kubeMinorVersion(projectCharts(scope).k8sApiVersion));
 
     // The Pods of `helm test` (hook `test`): never deployed, and often named at random, which
     // would make every synth differ (check-synth)
@@ -120,6 +117,11 @@ export class Helm<V extends object = Record<string, unknown>> extends BaseHelm {
       helmFlags,
       releaseName: props.releaseName ?? id
     });
+
+    // as `helm install`: the namespace of the release on the objects of the chart
+    if (props.namespace && applyNamespace) {
+      applyChartNamespace(this, props.namespace);
+    }
   }
 }
 
