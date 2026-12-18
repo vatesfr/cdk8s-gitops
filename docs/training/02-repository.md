@@ -115,7 +115,8 @@ git commit -m "feat: the project"     # the pre-commit hook checks the secrets
 git push -u origin main               # Gitea creates the repository training/demo (private)
 ```
 
-Open <http://localhost:3000/training/demo>: `cdk8s-dist/` is in the repository.
+Open <http://localhost:3000/training/demo>, signed in as `training` (password `training`): the
+repository is private, Flux will need credentials too (module 3). `cdk8s-dist/` is in it.
 
 > `git commit` refuses without an identity: `git config user.name "..."` and
 > `git config user.email "..."`.
