@@ -38,7 +38,17 @@ New files:
 
 ## What the CI catches (exercises, 10 min)
 
-Make each mistake, see it fail, undo it.
+Commit the app first, without pushing: each exercise starts from this commit.
+
+```bash
+git add -A && git commit -m "feat(hello): the app"
+```
+
+Make each mistake, see it fail, then go back to the commit, the code and `cdk8s-dist/` together:
+
+```bash
+git restore --staged --worktree .
+```
 
 **a. A typo.** In `hello.ts`, `replica: 1` instead of `replicas: 1`, then `mise synth`:
 
@@ -85,13 +95,13 @@ Flux would apply it in the namespace of its Kustomization, not in `hello`: the s
 check fails. It knows which kinds are namespaced, from the Kubernetes API and the CRDs of the
 project.
 
-Keep `replicas: 2`, the rest fixed.
-
 ## Deploy
+
+Back to the commit, set `replicas: 2`, then:
 
 ```bash
 mise synth && git add -A && mise ci
-git commit -m "feat(hello): the app" && git push
+git commit -m "feat(hello): two replicas" && git push
 flux reconcile source git fluxcd-config
 flux get kustomizations              # hello: Ready
 kubectl -n hello get pods

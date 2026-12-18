@@ -230,12 +230,20 @@ for f in hello/Deployment.hello hello/Service.hello namespaces/Namespace.hello \
 done
 
 hello=cdk8s/src/charts/hello.ts
+ok git add -A
+ok git commit -m "feat(hello): the app"
+# each exercise starts from the commit
+back() {
+  ok git restore --staged --worktree .
+  test -z "$(git status --porcelain)" || fail "not restored: $(git status --porcelain)"
+}
+
 step "a. A typo"
 replace $hello "replicas: 1," "replica: 1,"
 ko mise synth
 has "error TS2561: Object literal may only specify known properties" \
   "'replica' does not exist in type 'DeploymentSpec'. Did you mean to write 'replicas'?"
-replace $hello "replica: 1," "replicas: 1,"
+back
 
 step "b. A Pod Security violation"
 replace $hello '                  capabilities: { drop: ["ALL"] }
@@ -245,15 +253,14 @@ ok mise synth
 ok git add -A
 ko mise ci
 has 'hello/Deployment/hello (restricted): hello: capabilities drop != ALL' "ERROR: CI failed: test"
-replace $hello "allowPrivilegeEscalation: false" 'allowPrivilegeEscalation: false,
-                  capabilities: { drop: ["ALL"] }'
+back
 
 step "c. No synth"
-ok mise synth
 replace $hello "replicas: 1," "replicas: 2,"
 ok git add -A
 ko mise ci
 has "ERROR: ../cdk8s-dist is out of date: synth, then stage (git add) and commit the result."
+back
 
 step "d. A missing namespace"
 replace $hello 'new k8s.KubeService(this, "service", {
@@ -263,14 +270,14 @@ ok mise synth
 ok git add -A
 ko mise ci
 has "cdk8s-dist/prod/hello/Service.hello.k8s.yaml: Service hello has no metadata.namespace"
-replace $hello 'new k8s.KubeService(this, "service", {
-      metadata: { name: id },' 'new k8s.KubeService(this, "service", {
-      metadata: { name: id, namespace },'
+back
 
+step "Deploy"
+replace $hello "replicas: 1," "replicas: 2,"
 ok mise synth
 ok git add -A
 ok mise ci
-commit_push "feat(hello): the app"
+commit_push "feat(hello): two replicas"
 deployed hello
 served hello hello 80 "nginx"
 
