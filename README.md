@@ -49,20 +49,19 @@ types of its values. Use them in a chart:
 
 ```ts
 import { Construct } from "constructs";
-import { applyChartNamespace, Chart, DeepPartial, Helm } from "@vates/cdk8s-gitops";
+import { Chart, DeepPartial, Helm } from "@vates/cdk8s-gitops";
 import { CERT_MANAGER_CHART_DIR } from "../config-vendor";
 import { CertManagerValues } from "../imports/helm-values/cert-manager";
 
 export class CertManager extends Chart {
   constructor(scope: Construct, id: string) {
     super(scope, id);
-    const helm = new Helm<DeepPartial<CertManagerValues>>(this, "cert-manager", {
+    new Helm<DeepPartial<CertManagerValues>>(this, "cert-manager", {
       chart: CERT_MANAGER_CHART_DIR,
+      // set on its namespaced objects, as helm install does
       namespace: "cert-manager",
-      values: { crds: { enabled: true }, replicaCount: 2 } // typed: a wrong key does not compile
+      values: { replicaCount: 2 } // typed: a wrong key does not compile
     });
-    // helm template leaves the namespace out of the objects: set it
-    applyChartNamespace(helm, "cert-manager");
   }
 }
 ```

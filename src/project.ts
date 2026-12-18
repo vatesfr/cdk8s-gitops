@@ -1,6 +1,6 @@
 import { Construct } from "constructs";
-import type { ChartsConfig } from "./charts-yaml";
-import { loadConfig, ProjectConfig } from "./config";
+import { ChartsConfig, loadChartsYaml } from "./charts-yaml";
+import { loadConfig, ProjectConfig, projectPath } from "./config";
 import type { ImageLock } from "./image-lock";
 
 // What the constructs of an app read of its cdk8s project, once per app: its configuration
@@ -13,6 +13,8 @@ export interface ProjectContext {
   readonly imageLock?: ImageLock;
   // its charts.yaml, read at the first Helm chart
   charts?: ChartsConfig;
+  // the scope of the kinds of its CRDs, read at the first chart applying its namespace
+  crdScopes?: ReadonlyMap<string, boolean>;
 }
 
 const PROJECTS = new WeakMap<Construct, ProjectContext>();
@@ -26,6 +28,13 @@ export function projectContext(scope: Construct): ProjectContext {
     PROJECTS.set(app, project);
   }
   return project;
+}
+
+// The charts.yaml of the project of `scope`, read once per app
+export function projectCharts(scope: Construct): ChartsConfig {
+  const project = projectContext(scope);
+  project.charts ??= loadChartsYaml(projectPath(project.config, project.config.chartsFile));
+  return project.charts;
 }
 
 // The project of `app`, before any of its constructs reads it

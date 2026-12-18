@@ -195,8 +195,9 @@ fails on each object without a namespace whose kind is namespaced:
 ERROR: ../cdk8s-dist/prod/podinfo/ServiceAccount.podinfo.k8s.yaml: ServiceAccount podinfo has no metadata.namespace
 ```
 
-The fix: `applyChartNamespace(helm, <namespace>)` for a chart, `metadata.namespace` in the code
-otherwise. The scope of a kind comes from the APIs of Kubernetes and from the CRDs of the project:
+`Helm` sets its `namespace` on the namespaced objects of the chart: the fix is the `namespace` of
+the `Helm` (or `applyChartNamespace(helm, <namespace>)` for a `cdk8s.Helm`), `metadata.namespace`
+in the code otherwise. The scope of a kind comes from the APIs of Kubernetes and from the CRDs of the project:
 those its apps deploy (`<app>-crds/`), those `vendor` renders from the charts, `crdImports`,
 `capiComponents`. A custom resource of a CRD installed by another project, without a namespace,
 fails too, its scope unknown: if cluster-scoped, add its kind to `clusterScopedKinds`

@@ -102,30 +102,30 @@ types are still imported, and kubeconform still validates the custom resources a
 
 | Export | |
 | --- | --- |
-| `Helm<Values>` | `cdk8s.Helm` with typed values. It renders with the `--kube-version` of `charts.yaml` and the `--api-versions` of a real cluster (`HELM_API_VERSIONS`), since `helm template` has no cluster to ask, with the CRDs of `crds/` (`--include-crds`, as `helm install`; `includeCrds: false` leaves them out), the `crdValues` of `charts.yaml` under the values, and without the Pods of `helm test` (`--skip-tests`: never deployed, and often named at random) |
+| `Helm<Values>` | `cdk8s.Helm` with typed values. It renders with the `--kube-version` of `charts.yaml` and the `--api-versions` of a real cluster (`HELM_API_VERSIONS`), since `helm template` has no cluster to ask, with the CRDs of `crds/` (`--include-crds`, as `helm install`; `includeCrds: false` leaves them out), the `crdValues` of `charts.yaml` under the values, its `namespace` set on its namespaced objects (`applyChartNamespace`, as `helm install`; `applyNamespace: false` leaves them as rendered), and without the Pods of `helm test` (`--skip-tests`: never deployed, and often named at random) |
 | `Chart` | a chart whose objects keep stable names |
 | `CustomApp` | an app writing one file per object, `<Kind>.<name>.k8s.yaml` (`<Kind>.<namespace>.<name>` when two namespaces have an object with the same name). It moves the CRDs of the app to `<app>-crds/`, which Flux applies first and never prunes. It reads the project (its `package.json`, the `k8sApiVersion` of `charts.yaml` for its Helm charts, the lock of the images) once, from `projectDir`: by default the working directory, e.g. `path.join(__dirname, "..")` to synthesize from anywhere |
-| `applyChartNamespace` | sets the namespace that `helm template` leaves out of the namespaced objects. Cluster-scoped: the kinds of the APIs of Kubernetes (webhooks, `APIService`, `IngressClass`...), the custom resources whose CRD the app renders (its `scope`, read at the synth, wherever the CRD is in the app), and the kinds of `clusterScoped` (`applyChartNamespace(helm, "ns", { clusterScoped: ["ClusterIssuer"] })`: a CRD installed by another project) |
+| `applyChartNamespace` | sets the namespace that `helm template` leaves out of the namespaced objects; `Helm` calls it with its `namespace`. Cluster-scoped: the kinds of the APIs of Kubernetes (webhooks, `APIService`, `IngressClass`...), the custom resources whose CRD the app renders or the project has (its `scope`: the CRDs `vendor` renders from the charts, `crdImports`, `capiComponents`), the kinds of `clusterScopedKinds` of the configuration and of `clusterScoped` (`applyChartNamespace(helm, "ns", { clusterScoped: ["ClusterIssuer"] })`): a CRD installed by another project. Any other kind is namespaced |
 | `helmObject` | returns an object of a chart, to patch it. It fails if a new chart version no longer renders the object, instead of silently patching nothing |
 
 ## A chart
 
 ```ts
 import { Construct } from "constructs";
-import { applyChartNamespace, Chart, DeepPartial, Helm } from "@vates/cdk8s-gitops";
+import { Chart, DeepPartial, Helm } from "@vates/cdk8s-gitops";
 import { CERT_MANAGER_CHART_DIR } from "../config-vendor";
 import { CertManagerValues } from "../imports/helm-values/cert-manager";
 
 export class CertManager extends Chart {
   constructor(scope: Construct, id: string) {
     super(scope, id);
-    const helm = new Helm<DeepPartial<CertManagerValues>>(this, "cert-manager", {
+    new Helm<DeepPartial<CertManagerValues>>(this, "cert-manager", {
       chart: CERT_MANAGER_CHART_DIR,
+      // set on its namespaced objects, as helm install does
       namespace: "cert-manager",
       // its CRDs: the crdValues of charts.yaml, merged
       values: { replicaCount: 2 }
     });
-    applyChartNamespace(helm, "cert-manager");
   }
 }
 ```

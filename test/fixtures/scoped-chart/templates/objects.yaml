@@ -34,3 +34,17 @@ metadata:
   name: {{ .Release.Name }}
 spec:
   selfSigned: {}
+---
+# a namespace set by the template (cert-manager's leader election): kept
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Release.Name }}
+  namespace: kube-system
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  controllerName: example.com/gateway
