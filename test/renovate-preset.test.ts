@@ -183,6 +183,7 @@ test("every post-upgrade command of the preset is allowed by the workflows of in
       renovate: true,
       sops: false,
       hooks: false,
+      vscode: false,
       giteaUrl: platform === "gitea" ? "https://git.example.com" : undefined,
       bot: "renovate-bot",
       botEmail: "renovate@example.com"

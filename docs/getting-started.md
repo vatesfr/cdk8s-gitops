@@ -132,6 +132,11 @@ It writes:
   key of the cluster once it exists, `mise age-add --cluster prod <key>`), `cdk8s-secrets/prod/`,
   and an example secret.
 - `.githooks/`: the pre-commit hook that refuses a secret in clear.
+- `.vscode/`: the extensions VS Code proposes when it opens the repository (Prettier, ESLint,
+  YAML for the schema of `charts.yaml`), Prettier on save, ESLint in `cdk8s/`, the TypeScript of
+  the project, and the generated files read-only (`cdk8s-dist/`, `cdk8s/src/imports/`,
+  `cdk8s/vendor/`, the encrypted secrets). TypeScript itself needs nothing: completion,
+  documentation on hover and errors come with VS Code.
 
 Nothing is downloaded, and no file is overwritten: if a file exists, `init` fails and writes
 nothing. Then run what it prints: `mise dependances`, `mise run import`, `mise synth`,
@@ -156,6 +161,7 @@ writes).
 | `--no-renovate` | | no Renovate |
 | `--no-sops` | | no secrets |
 | `--no-hooks` | | no git hooks |
+| `--no-vscode` | | no `.vscode/` |
 
 ### Several clusters
 

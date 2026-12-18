@@ -12,14 +12,16 @@ import {
   SOPS_FILE,
   sopsYaml
 } from "./init/repository";
+import { vscodeFiles } from "./init/vscode";
 import { ciWorkflow, ciWorkflowFile, renovateWorkflow, WORKFLOWS_DIR } from "./init/workflows";
 
 // `cdk8s-gitops init`: the files of a new repository, run at its root. The cdk8s project in
 // cdk8s/ (the default layout of ProjectConfig: a Namespaces app, the Flux Kustomizations
 // applying cdk8s-dist/prod/, the tests of the Pod Security levels), and around it what each
 // part brings, every one optional: mise (the tools and the tasks), the CI and Renovate of
-// Gitea or GitHub Actions, the secrets (sops), the git hooks. Every file is computed before any is
-// written, and none is overwritten: an existing file fails, the repository left as it was.
+// Gitea or GitHub Actions, the secrets (sops), the git hooks, the settings of VS Code. Every file
+// is computed before any is written, and none is overwritten: an existing file fails, the
+// repository left as it was.
 // Nothing is downloaded: the next steps it prints install, import and synthesize.
 //
 // The options are in init/options.ts, each file in the module of its part (init/), the text of
@@ -53,6 +55,11 @@ export function initFiles(options: InitOptions): Map<string, string> {
     files.set("renovate.json", renovateJson());
     if (options.ci) {
       files.set(`${WORKFLOWS_DIR[options.platform]}/renovate.yaml`, renovateWorkflow(options));
+    }
+  }
+  if (options.vscode) {
+    for (const [file, content] of vscodeFiles(options)) {
+      files.set(file, content);
     }
   }
   for (const [file, content] of projectFiles(options)) {

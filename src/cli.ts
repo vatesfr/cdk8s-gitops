@@ -61,11 +61,13 @@ export const COMMANDS: readonly Command[] = [
     args:
       "[--name <name>] [--git-url <url>] [--k8s-version <x.y.z>] [--age-recipient <r>]... " +
       "[--cluster <name>]... [--platform gitea|github] [--gitea-url <url>] [--bot <login>] " +
-      "[--bot-email <email>] [--no-mise] [--no-ci] [--no-renovate] [--no-sops] [--no-hooks]",
+      "[--bot-email <email>] [--no-mise] [--no-ci] [--no-renovate] [--no-sops] [--no-hooks] " +
+      "[--no-vscode]",
     help:
       "at the root of a new repository: the files of a minimal project (cdk8s/, its Flux), with " +
       "mise, the CI and Renovate of Gitea or GitHub Actions (GitHub: --bot and --bot-email), " +
-      "sops, the git hooks (each optional); nothing overwritten. --no-gitea: an alias of --no-ci",
+      "sops, the git hooks, the settings of VS Code (each optional); nothing overwritten. " +
+      "--no-gitea: an alias of --no-ci",
     options: INIT_ARGS,
     // no loadConfig: there is no project yet
     run: ({ values }) => {

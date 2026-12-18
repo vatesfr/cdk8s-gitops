@@ -4,6 +4,7 @@
 
 - The `README.md` of `init`: the public key of a cluster added with `mise age-add --cluster`, then `mise secret-reencrypt`
 - `secrets new` (`mise secret-new`) adds the name of the Secret to the `SECRETS` object of `src/config.ts` (`registry: "registry"`), and the Secret it writes is named from it (`name: SECRETS.registry`): the charts use it at once, a typo is a compile error. A project without `SECRETS` (`init` without sops, or older) keeps the name as a string
+- `init` writes `.vscode/`: the extensions VS Code proposes (Prettier, ESLint, YAML for the schema of `charts.yaml`), Prettier on save for TypeScript, ESLint in `cdk8s/`, the TypeScript of the project, and the generated files read-only (`cdk8s-dist/`, `cdk8s/src/imports/`, `cdk8s/vendor/`, the encrypted secrets). `--no-vscode` leaves it out
 
 ## 0.33.0
 
