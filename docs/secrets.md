@@ -154,6 +154,11 @@ npx cdk8s-gitops secrets remove <app>               # the secrets of an app, enc
 npx cdk8s-gitops secrets list [--names]             # each app, in clear or not, its Secrets (--names: the apps only, no key needed)
 npx cdk8s-gitops secrets check                      # in the CI: nothing in clear (no key needed)
 npx cdk8s-gitops secrets check --staged             # in the pre-commit hook: the same, on the staged files, and none left out
+npx cdk8s-gitops secrets age list                   # the age keys of .sops.yaml, what they decrypt (no key needed)
+npx cdk8s-gitops secrets age add <name>=<key>...    # people, in every rule (--cluster <env> <key>: the key of a cluster); .sops.yaml only
+npx cdk8s-gitops secrets age remove <name>...       # keys removed, what they could decrypt printed; .sops.yaml only
+npx cdk8s-gitops secrets age rename <name> <new>    # a person renamed (its anchor)
+npx cdk8s-gitops secrets reencrypt                  # the encrypted files encrypted again for the keys of .sops.yaml
 ```
 
 `encrypt` re-encrypts only what changed. sops is not deterministic, so this keeps the diffs
@@ -170,23 +175,69 @@ nothing; the plain manifests only exist in a private temporary directory.
 
 ```yaml
 keys:
-  - &cluster_prod age1...   # its private key: the sops-age Secret of the cluster, created by hand
-  - &team age1...
+  - &joseph age1pq1...
+  - &alice age1pq1...
+  - &fluxcd_prod age1pq1...   # its private key: the sops-age Secret of the cluster, created by hand
 creation_rules:
   - path_regex: cdk8s-secrets/prod/.*\.yaml$
     encrypted_regex: ^(data|stringData)$
-    age: [*cluster_prod, *team]
+    age: [*joseph, *alice, *fluxcd_prod]
   - path_regex: cdk8s/secrets/.*\.sops$
-    age: [*team]
+    age: [*joseph, *alice]
 ```
 
 Use post-quantum keys (`age-keygen -pq`, see [Getting started](getting-started.md#2-create-your-age-key)).
-After a change of the recipients, `secrets encrypt` re-encrypts every file.
+The anchors are the names of the keys: a person by their name, `fluxcd_<env>` the cluster of an
+environment. A person is in every rule (the code of an app has the values of every environment),
+a cluster in the rule of its environment only.
 
-**Add a person** (or a cluster): someone who can already decrypt adds the public key to the
-rules of `.sops.yaml`, then `mise unsops && mise sops` and commits. **Remove one**: the same.
-The files are then encrypted for the others only, but the person removed still has the old
-versions in the git history: change the values they knew.
+### Managing the keys
+
+The keys are changed with `secrets age` (mise: `age-ls`, `age-add`, `age-rm`), which writes
+`.sops.yaml` only, as these rules want it, its comments and layout kept, and checks that sops
+loads it. No key is needed: a newcomer adds their own key in a pull request. The files are then
+encrypted again once, for all the changes, by someone who can already decrypt them:
+`secrets reencrypt` (`mise secret-reencrypt`).
+
+```bash
+mise age-ls                                    # the keys, what they decrypt, the files to encrypt again
+mise age-add alice=age1pq1... bob=age1pq1...   # people
+mise age-add --cluster staging age1pq1...      # the key of a cluster (--replace: a new one)
+mise age-rm alice                              # a person, or fluxcd_<env>
+mise secret-reencrypt                          # then commit .sops.yaml and the encrypted files
+```
+
+```
+NAME           TYPE      KEY                   ACCESS                TO ENCRYPT
+joseph (you)   person    age1pq1a3eeg…wky4nl   prod, staging, code   -
+alice          person    age1pq1gk3s9…qqz8qs   prod, staging, code   12 files
+fluxcd_prod    cluster   age1pq1wwgyd…0l88dc   prod                  -
+```
+
+**Add a person**: they create their key, then `mise age-add <name>=<public key>` and open a pull
+request. Its CI fails until the files are encrypted for them ("encrypted for other age
+recipients than .sops.yaml"): someone whose key is in `.sops.yaml` runs `mise secret-reencrypt`
+on the branch and pushes. Nothing is decrypted on the disk: the files keep their data key, only
+their recipients change in the diff (`sops updatekeys`).
+
+**Remove one**: `mise age-rm <name>` prints what they could decrypt, then `mise
+secret-reencrypt` encrypts the files with a new data key (`sops rotate`): the values change in
+the diff, and the old data key decrypts nothing written from now on. The person removed still
+has the old versions in the git history: change the values they knew (`mise unsops`, change,
+`mise sops`). `age-rm` refuses to remove the last person of a rule, who alone could decrypt its
+files.
+
+**The key of a cluster**: `mise age-add --cluster <env> <public key>` adds it to the rule of the
+Secrets of `<env>`, the rule added for a new environment (its directory in `cdk8s-secrets/`, or
+in `ENVIRONMENTS`). A new key for a cluster (the `sops-age` Secret replaced): `--replace`.
+
+**A key of `init`** is named `recipient_<n>` (unless `--age-recipient <name>=<key>`):
+`secrets age rename recipient_1 joseph` names it, nothing to encrypt again.
+
+Post-quantum keys only: a classic key (`age1...`, `ssh-ed25519`) needs `--allow-classic`, and
+`secrets check` warns about it. `secrets age` manages a `.sops.yaml` written as `init` writes it:
+it refuses another one (a rule for several environments, a recipient instead of an alias, PGP or
+KMS keys), which stays to edit by hand.
 
 ## Checks
 
@@ -200,7 +251,9 @@ versions in the git history: change the values they knew.
 - a `KubeSecret`, `SharedSecret` or `RegistryPullSecret` in the code outside `src/secrets/`,
   `src/secrets.example/` (examples with fake values) and `src/imports/`: it would be synthesized
   in clear;
-- a `.sops.yaml` that sops cannot load.
+- a `.sops.yaml` that sops cannot load; written as `secrets age` writes it, a person missing
+  from a rule, or the key of a cluster in another rule than the one of its environment (a
+  warning: a classic key, a key in no rule).
 
 The pre-commit hook runs it on the staged files, for example in `.githooks/pre-commit`
 (enabled by `git config core.hooksPath .githooks`). When the commit has an encrypted file, it

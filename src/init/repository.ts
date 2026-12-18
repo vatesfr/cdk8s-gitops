@@ -1,6 +1,6 @@
 import { PACKAGE_REPOSITORY_URL, packageVersion, RENOVATE_PRESET } from "../renovate-preset";
 import { fillTemplate, readTemplate } from "../templates";
-import { GIT_SECRET, InitOptions, PROJECT_DIR } from "./options";
+import { ageRecipientKeys, GIT_SECRET, InitOptions, PROJECT_DIR } from "./options";
 
 // The files of init at the root of the repository, around the cdk8s project: the README, the
 // sops configuration, the git hooks, the configuration of Renovate.
@@ -57,10 +57,10 @@ export function readme(o: InitOptions): string {
 }
 
 export function sopsYaml(o: InitOptions): string {
-  const anchors = o.ageRecipients.map((_, i) => `recipient_${i + 1}`);
-  const recipients = anchors.map((a) => `*${a}`).join(", ");
+  const keys = ageRecipientKeys(o.ageRecipients);
+  const recipients = keys.map((k) => `*${k.name}`).join(", ");
   return fillTemplate(readTemplate("init/sops.yaml"), {
-    keys: o.ageRecipients.map((r, i) => `  - &${anchors[i]} ${r}\n`).join(""),
+    keys: keys.map((k) => `  - &${k.name} ${k.key}\n`).join(""),
     clusterRules: o.clusters
       .map(
         (c) =>

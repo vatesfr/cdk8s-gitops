@@ -16,6 +16,7 @@ import {
 } from "../src/init/options";
 import { newAppChanges } from "../src/new-app";
 import { packageVersion, RENOVATE_PRESET } from "../src/renovate-preset";
+import { SopsConfig } from "../src/sops-config";
 import { tmpDir, writeFile } from "./helpers";
 
 const RECIPIENT = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p";
@@ -225,6 +226,15 @@ describe("initFiles", () => {
       'run = "npx cdk8s-gitops secrets decrypt ${usage_name:+\\"$usage_name\\"} ${usage_force:+--force}"'
     );
     expect(toml).toContain("[tasks.secret-ls]\n");
+    // the keys of .sops.yaml: the anchors of its keys
+    expect(usage("age-rm")).toContain(
+      `complete "name" run="grep -o '^ *- &[A-Za-z0-9_-]*' {{config_root}}/.sops.yaml ` +
+        `2>/dev/null | sed 's/.*&//'"\n`
+    );
+    expect(usage("age-rm")).not.toContain("\\");
+    for (const task of ["age-ls", "age-add", "secret-reencrypt"]) {
+      expect(toml).toContain(`[tasks.${task}]\n`);
+    }
   });
 
   // after a pull changing the lock file (a bump of this package), a task runs with the new
@@ -276,6 +286,41 @@ describe("initFiles", () => {
     );
     expect(() => initFiles({ ...OPTIONS, k8sVersion: "latest" })).toThrow("x.y or x.y.z");
     expect(() => initFiles({ ...OPTIONS, name: "My Cluster" })).toThrow("invalid name");
+  });
+
+  test("the age recipients: named <name>=<key>, else recipient_<n>, as secrets age manages them", () => {
+    const text = initFiles({
+      ...OPTIONS,
+      clusters: ["kubernetes-1", "kubernetes-2"],
+      ageRecipients: [`joseph=${RECIPIENT}`, "ssh-ed25519 AAAAC3Nza"]
+    }).get(".sops.yaml")!;
+    expect(text).toContain(`  - &joseph ${RECIPIENT}\n  - &recipient_2 ssh-ed25519 AAAAC3Nza\n`);
+    const config = SopsConfig.parse(text, {
+      encryptedSources: "cdk8s/secrets/",
+      encryptedManifests: "cdk8s-secrets/"
+    });
+    expect(config.rules).toEqual([
+      {
+        pathRegex: "cdk8s-secrets/kubernetes-1/.*\\.yaml$",
+        env: "kubernetes-1",
+        keys: ["joseph", "recipient_2"]
+      },
+      {
+        pathRegex: "cdk8s-secrets/kubernetes-2/.*\\.yaml$",
+        env: "kubernetes-2",
+        keys: ["joseph", "recipient_2"]
+      },
+      { pathRegex: "cdk8s/secrets/.*\\.sops$", keys: ["joseph", "recipient_2"] }
+    ]);
+    expect(() => initFiles({ ...OPTIONS, ageRecipients: [`a.b=${RECIPIENT}`] })).toThrow(
+      'invalid name "a.b"'
+    );
+    expect(() => initFiles({ ...OPTIONS, ageRecipients: [`fluxcd_prod=${RECIPIENT}`] })).toThrow(
+      "the key of a cluster"
+    );
+    expect(() =>
+      initFiles({ ...OPTIONS, ageRecipients: [`a=${RECIPIENT}`, `a=${RECIPIENT}`] })
+    ).toThrow("the name a twice");
   });
 
   // the templates (templates/init/) are checked filled only: their {{keys}} are not code

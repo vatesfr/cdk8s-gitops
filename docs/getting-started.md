@@ -129,7 +129,8 @@ It writes:
   [automerge](renovate.md#automerge-of-what-deploys-nothing). `renovate.json` extends the
   preset at the installed version.
 - [sops](secrets.md): `.sops.yaml` for the `--age-recipient` keys (one flag per person; add the
-  key of the cluster once it exists), `cdk8s-secrets/prod/`, and an example secret.
+  key of the cluster once it exists, `mise age-add --cluster prod <key>`), `cdk8s-secrets/prod/`,
+  and an example secret.
 - `.githooks/`: the pre-commit hook that refuses a secret in clear.
 
 Nothing is downloaded, and no file is overwritten: if a file exists, `init` fails and writes
@@ -144,7 +145,7 @@ writes).
 | `--name <name>` | the directory | the name of the project |
 | `--git-url <url>` | `origin` | the repository Flux follows |
 | `--k8s-version <x.y.z>` | `1.37` | the Kubernetes version of the cluster |
-| `--age-recipient <key>` | | an age or `ssh-ed25519` public key of `.sops.yaml`, once per person (required with sops) |
+| `--age-recipient [<name>=]<key>` | | an age or `ssh-ed25519` public key of `.sops.yaml`, once per person (required with sops), its anchor `<name>` (default `recipient_<n>`) |
 | `--cluster <name>` | `prod` | a cluster, once per cluster (see below) |
 | `--platform <gitea\|github>` | `github` for a `github.com` URL, else `gitea` | the Actions the workflows are written for, and the API of the automerge (a GitHub Enterprise Server: `--platform github`) |
 | `--gitea-url <url>` | the host of `--git-url` | on Gitea, the instance Renovate talks to |

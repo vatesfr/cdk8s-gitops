@@ -136,7 +136,7 @@ export function checkRecipients(
   }
   const actual = fileRecipients(content);
   if (expected.join(",") !== actual.join(",")) {
-    return "encrypted for other age recipients than .sops.yaml (run 'cdk8s-gitops secrets encrypt')";
+    return "encrypted for other age recipients than .sops.yaml (run 'cdk8s-gitops secrets reencrypt')";
   }
   return undefined;
 }
