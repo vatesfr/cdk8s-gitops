@@ -84,6 +84,19 @@ test("collectLocalCrds: the CRDs of the vendored sources first, then those of th
   ]);
 });
 
+test("collectLocalCrds: two CRDs of the same plural in two groups, both", () => {
+  const dir = tmpdir();
+  writeFile(path.join(dir, "vendor/cnpg@1.0.0.crds/clusters.postgresql.cnpg.io.yaml"), "");
+  writeFile(
+    path.join(dir, "dist/capi-crds/CustomResourceDefinition.clusters.cluster.x-k8s.io.k8s.yaml"),
+    ""
+  );
+  expect(collectLocalCrds("dist", dir, ["vendor/cnpg@1.0.0.crds"])).toEqual([
+    "clusters:=vendor/cnpg@1.0.0.crds/clusters.postgresql.cnpg.io.yaml",
+    "clusters:=dist/capi-crds/CustomResourceDefinition.clusters.cluster.x-k8s.io.k8s.yaml"
+  ]);
+});
+
 test("cdk8sImports: k8s at the version of charts.yaml first, then the CRDs", () => {
   const dir = tmpdir();
   fs.writeFileSync(path.join(dir, "charts.yaml"), "k8sApiVersion: 1.37.0\n");
