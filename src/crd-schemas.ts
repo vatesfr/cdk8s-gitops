@@ -1,12 +1,15 @@
 import * as fs from "fs";
 import * as path from "path";
 import { parseAllDocuments } from "yaml";
+import { loadChartsYaml } from "./charts-yaml";
 import { crdSourceDirs, ProjectConfig, projectPath } from "./config";
 import { walkFiles } from "./files";
 import { errorMessage } from "./util";
+import { crdsDirOf, crdSources } from "./vendor-layout";
 
 // JSON schemas of the custom resources for kubeconform, from the CRDs of the project itself:
-// the CRDs its charts deploy (<crdSourceDir>/<app>-crds/) and the ones vendored for import
+// the CRDs `vendor` renders from its charts and manifests (<source>.crds/), the CRDs its apps
+// deploy (<crdSourceDir>/<app>-crds/) and the ones vendored for import
 // (<vendor>/capi/, <vendor>/crds/: Cluster API providers, CRDs created by an operator). They
 // are the versions the cluster runs, unlike the CRDs-catalog (latest upstream, and only the
 // popular projects): kubeconform tries them first.
@@ -103,10 +106,13 @@ export function crdSchemas(yamlText: string): CrdSchema[] {
 const yamlFiles = (dir: string, enter: (name: string) => boolean = () => false): string[] =>
   walkFiles(dir, { ext: ".yaml", enter: (name, depth) => depth === 0 && enter(name) });
 
-// The files holding the CRDs of the project
+// The files holding the CRDs of the project: those of the vendored charts and manifests too,
+// even when the project does not deploy them (installed by another project)
 export function crdFiles(config: ProjectConfig): string[] {
   const at = (file: string) => projectPath(config, file);
+  const charts = fs.existsSync(at(config.chartsFile)) ? loadChartsYaml(at(config.chartsFile)) : {};
   return [
+    ...crdSources(charts, config.vendorDir).flatMap((s) => yamlFiles(at(crdsDirOf(s.path)))),
     ...crdSourceDirs(config).flatMap((dir) => yamlFiles(at(dir), (name) => name.endsWith("-crds"))),
     ...yamlFiles(at(path.join(config.vendorDir, "capi"))),
     ...yamlFiles(at(path.join(config.vendorDir, "crds")))
