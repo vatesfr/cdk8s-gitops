@@ -42,6 +42,8 @@ export interface InitOptions {
   readonly renovate: boolean;
   readonly sops: boolean;
   readonly hooks: boolean;
+  // The settings of VS Code (.vscode/)
+  readonly vscode: boolean;
   // With the CI and Renovate: on Gitea, the instance Renovate talks to (its API, git over
   // https); the account of the bot (its token: the Actions secret RENOVATE_TOKEN) and the git
   // email of its commits (the automerge merges a PR of these commits only)
@@ -71,7 +73,8 @@ export const INIT_ARGS: ParseArgsOptionsConfig = {
   "no-gitea": { type: "boolean" },
   "no-renovate": { type: "boolean" },
   "no-sops": { type: "boolean" },
-  "no-hooks": { type: "boolean" }
+  "no-hooks": { type: "boolean" },
+  "no-vscode": { type: "boolean" }
 };
 
 // The options of `init <args>`, run in `root`: the name of the directory and the origin of
@@ -109,6 +112,7 @@ export function initOptions(args: CommandArgs["values"], root: string): InitOpti
     renovate,
     sops: !disabled("sops"),
     hooks: !disabled("hooks"),
+    vscode: !disabled("vscode"),
     giteaUrl,
     bot,
     // on Gitea, a default from the host of the instance, if it is a URL (else

@@ -33,6 +33,7 @@ const OPTIONS: InitOptions = {
   renovate: true,
   sops: true,
   hooks: true,
+  vscode: true,
   giteaUrl: "https://git.example.com",
   bot: "renovate-bot",
   botEmail: "renovate@git.example.com"
@@ -83,6 +84,34 @@ describe("initFiles", () => {
       "src/secrets/",
       ""
     ]);
+  });
+
+  test("VS Code: its extensions, the settings of the project, the generated files read-only", () => {
+    const files = initFiles(OPTIONS);
+    expect(JSON.parse(files.get(".vscode/extensions.json")!).recommendations).toEqual([
+      "esbenp.prettier-vscode",
+      "dbaeumer.vscode-eslint",
+      "redhat.vscode-yaml"
+    ]);
+    const settings = JSON.parse(files.get(".vscode/settings.json")!);
+    expect(settings["typescript.tsdk"]).toBe("cdk8s/node_modules/typescript/lib");
+    expect(settings["eslint.workingDirectories"]).toEqual(["cdk8s"]);
+    expect(settings["files.readonlyInclude"]).toEqual({
+      "cdk8s-dist/**": true,
+      "cdk8s/src/imports/**": true,
+      "cdk8s/vendor/**": true,
+      "cdk8s-secrets/**": true,
+      "cdk8s/secrets/**": true
+    });
+    // without sops, no secrets to protect
+    expect(
+      Object.keys(
+        JSON.parse(initFiles(MINIMAL).get(".vscode/settings.json")!)["files.readonlyInclude"]
+      )
+    ).toEqual(["cdk8s-dist/**", "cdk8s/src/imports/**", "cdk8s/vendor/**"]);
+    expect([...initFiles({ ...OPTIONS, vscode: false }).keys()]).not.toContain(
+      ".vscode/settings.json"
+    );
   });
 
   test("the CI merges the Renovate PRs that deploy nothing, without Renovate it does not", () => {
@@ -420,6 +449,9 @@ describe("parseInitArgs", () => {
         dir
       )
     ).toMatchObject({ name: "x", gitUrl: "u", mise: false, ci: false, sops: false, hooks: true });
+    expect(
+      parseInitArgs(["--git-url", OPTIONS.gitUrl, "--no-sops", "--no-vscode"], dir).vscode
+    ).toBe(false);
     expect(
       parseInitArgs(
         ["--git-url", OPTIONS.gitUrl, "--no-sops", "--cluster", "a", "--cluster", "b"],

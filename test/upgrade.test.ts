@@ -23,6 +23,7 @@ const OPTIONS: InitOptions = {
   renovate: true,
   sops: true,
   hooks: true,
+  vscode: true,
   giteaUrl: "https://git.example.com",
   bot: "renovate-bot",
   botEmail: "renovate@git.example.com"
