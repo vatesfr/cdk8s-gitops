@@ -7,7 +7,7 @@ import { ApiObject, Helm as BaseHelm, JsonPatch } from "cdk8s";
 // The kinds of the cluster-scoped objects of the APIs of Kubernetes (`kubectl api-resources
 // --namespaced=false`), and ClusterPolicy (Kyverno, the NVIDIA GPU operator), whose CRD is
 // often outside the project. A custom resource is known from its CRD (crdScopes).
-const CLUSTER_SCOPED_KINDS = new Set([
+export const CLUSTER_SCOPED_KINDS: ReadonlySet<string> = new Set([
   // core, rbac.authorization, apiextensions, apiregistration
   "Namespace",
   "Node",
@@ -49,7 +49,8 @@ const CLUSTER_SCOPED_KINDS = new Set([
 ]);
 
 // The API group of an apiVersion: "" for the core group (v1)
-const groupOf = (apiVersion: string) => (apiVersion.includes("/") ? apiVersion.split("/")[0] : "");
+export const groupOf = (apiVersion: string): string =>
+  apiVersion.includes("/") ? apiVersion.split("/")[0] : "";
 
 // The scope of each custom resource whose CRD the app renders, by "<group>/<kind>": true if
 // cluster-scoped

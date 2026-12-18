@@ -36,6 +36,7 @@ export {
   PinImagesResult,
   ProjectImagesCheck
 } from "./pin-images";
+export { checkNamespaces } from "./check-namespaces";
 export { checkVendor } from "./check-vendor";
 export { checkVersions } from "./check-versions";
 export { CI_COMMANDS, CiResult, ciSummary, runCi } from "./ci";

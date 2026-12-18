@@ -37,6 +37,7 @@ The synth cannot see everything. These checks are meant for the CI:
 | `check-vendor` | `vendor/` or `src/config-vendor.ts` is not what `charts.yaml` declares |
 | `check-versions` | a version set in code is not updated by Renovate, or `kubectl` does not target the cluster |
 | `secrets check` | a secret is committed in clear (see [Secrets](secrets.md#checks)) |
+| `check-namespaces` | a namespaced object of the manifests has no `metadata.namespace` (see below) |
 
 ### check-synth
 
@@ -183,6 +184,24 @@ It also checks that the `renovate.json` extends the preset at the installed vers
 package, and that the `kubectl` of `mise.toml` (if pinned) targets the minor of
 `k8sApiVersion`.
 
+### check-namespaces
+
+`helm template` leaves `metadata.namespace` to the templates of a chart, and some forget it (the
+ServiceAccount of podinfo): such an object is not created in the namespace of its app, and
+nothing else fails. `check-namespaces` reads the manifests of `distDir` (the CRDs apart) and
+fails on each object without a namespace whose kind is namespaced:
+
+```
+ERROR: ../cdk8s-dist/prod/podinfo/ServiceAccount.podinfo.k8s.yaml: ServiceAccount podinfo has no metadata.namespace
+```
+
+The fix: `applyChartNamespace(helm, <namespace>)` for a chart, `metadata.namespace` in the code
+otherwise. The scope of a kind comes from the APIs of Kubernetes and from the CRDs of the project:
+those its apps deploy (`<app>-crds/`), those `vendor` renders from the charts, `crdImports`,
+`capiComponents`. A custom resource of a CRD installed by another project, without a namespace,
+fails too, its scope unknown: if cluster-scoped, add its kind to `clusterScopedKinds`
+(`{ "cdk8s-gitops": { "clusterScopedKinds": ["ClusterIssuer"] } }` in `package.json`).
+
 ## ci
 
 `cdk8s-gitops ci` runs the steps of `ciSteps` in order. It runs every step, even after a
@@ -193,9 +212,9 @@ one per runner. In GitHub or Gitea Actions, each step is a group of the log.
 private registry.
 
 A step is a command of `cdk8s-gitops` (`check-vendor`, `check-versions`, `check-synth`,
-`kubeconform`, `check-images`, `check-secrets`), or `{ "name", "run" }`, a shell command of the
-project. By default: Prettier on `src/` and `test/`, `npm run lint`, `npm test`, then the six
-commands. To add a check of your own, list them all:
+`kubeconform`, `check-images`, `check-secrets`, `check-namespaces`), or `{ "name", "run" }`, a
+shell command of the project. By default: Prettier on `src/` and `test/`, `npm run lint`,
+`npm test`, then the seven commands. To add a check of your own, list them all:
 
 ```json
 {
@@ -210,7 +229,8 @@ commands. To add a check of your own, list them all:
       "kubeconform",
       "check-images",
       { "name": "check-gateway-api", "run": "npm run build && node lib/tools/check-gateway-api.js" },
-      "check-secrets"
+      "check-secrets",
+      "check-namespaces"
     ]
   }
 }

@@ -83,7 +83,7 @@ outputs = ["node_modules/.package-lock.json"]
     task("test", "Run the Jest tests", "npm test"),
     task(
       "ci",
-      "Run the checks of the CI (ciSteps): format, lint, test, vendor, versions, synth, kubeconform, images, secrets. --skip <step>[,<step>]",
+      "Run the checks of the CI (ciSteps): format, lint, test, vendor, versions, synth, kubeconform, images, secrets, namespaces. --skip <step>[,<step>]",
       "npx cdk8s-gitops ci"
     ),
     task(

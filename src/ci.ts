@@ -13,7 +13,8 @@ export const CI_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   "check-synth": ["check-synth"],
   kubeconform: ["kubeconform"],
   "check-images": ["check-images"],
-  "check-secrets": ["secrets", "check"]
+  "check-secrets": ["secrets", "check"],
+  "check-namespaces": ["check-namespaces"]
 };
 
 // A step of ciSteps, checked: a command of cdk8s-gitops (its arguments), or a shell command
