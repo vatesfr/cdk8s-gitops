@@ -50,10 +50,25 @@ It:
 
 The cluster can stay up until the session. `./down.sh` deletes it.
 
-## 4. Check
+## 4. An editor
+
+The code of the training is typed: an editor shows the Kubernetes API as you type. With
+[VS Code](https://code.visualstudio.com) and its extensions for the repository:
+
+```bash
+code --install-extension esbenp.prettier-vscode    # formats as the CI checks
+code --install-extension dbaeumer.vscode-eslint    # the lint of the CI, as you type
+code --install-extension redhat.vscode-yaml        # completes and checks charts.yaml
+```
+
+TypeScript needs nothing: completion, documentation on hover and errors come with VS Code.
+Another editor with a TypeScript language server does the same.
+
+## 5. Check
 
 ```bash
 kubectl --context kind-training get nodes                     # Ready
 curl -s localhost:3000/api/healthz | grep -q pass && echo Gitea OK
 flux check
+code --version
 ```
