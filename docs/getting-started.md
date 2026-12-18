@@ -88,7 +88,7 @@ CI.
 
 Follow the `README.md` that `init` wrote, section Flux: install Flux, create by hand the Secrets
 `git-credentials` and `sops-age` in `flux-system` (they are never committed), add the public key
-of the cluster to `.sops.yaml`, then run `kubectl apply -f cdk8s-dist/prod/fluxcd-git/` once.
+of the cluster to `.sops.yaml` (`mise age-add --cluster prod <public key>`), then run `kubectl apply -f cdk8s-dist/prod/fluxcd-git/` once.
 From then on, every merge into `main` is deployed.
 
 ## Next steps

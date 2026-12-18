@@ -29,24 +29,45 @@ kubectl -n flux-system create secret generic sops-age \
 grep -o 'age1pq1[0-9a-z]*' ~/training/cluster.agekey | head -n 1   # its public key
 ```
 
-Add the public key to `.sops.yaml`: an anchor in `keys`, used in the rule of
-`cdk8s-secrets/prod/`, and **only** there.
+Add the public key to `.sops.yaml`, in the rule of `cdk8s-secrets/prod/` and **only** there:
 
-```yaml
-keys:
-  - &fluxcd_prod age1pq1...         # the cluster
-  - &recipient_1 age1pq1...         # you
-creation_rules:
-  - path_regex: cdk8s-secrets/prod/.*\.yaml$
-    encrypted_regex: ^(data|stringData)$
-    age: [*recipient_1, *fluxcd_prod]   # the deployed Secrets: you and the cluster
-  - path_regex: cdk8s/secrets/.*\.sops$
-    age: [*recipient_1]                  # the code of the secrets: people only
+```bash
+mise age-add --cluster prod "$(grep -o 'age1pq1[0-9a-z]*' ~/training/cluster.agekey | head -n 1)"
 ```
 
-With several clusters, each has its rule and its key: a cluster can only decrypt its own
-Secrets. There is no secret to encrypt again yet (otherwise: `mise sops`, which decrypts what it
-encrypts again).
+```
+Added the key of the cluster prod in .sops.yaml (fluxcd_prod, the rule of cdk8s-secrets/prod/). Its private key: the Secret sops-age of flux-system (age.agekey), never committed
+```
+
+```bash
+git diff .sops.yaml
+```
+
+```diff
+   - &me age1pq1...
++  - &fluxcd_prod age1pq1...
+ creation_rules:
+...
+   - path_regex: cdk8s-secrets/prod/.*\.yaml$
+     encrypted_regex: ^(data|stringData)$
+-    age: [*me]
++    age: [*me, *fluxcd_prod]
+```
+
+The deployed Secrets: you and the cluster; the code of the secrets (`cdk8s/secrets/`): people
+only. With several clusters, each has its rule and its key: a cluster can only decrypt its own
+Secrets. `mise age-ls` lists the keys and what they decrypt.
+
+A change of the keys is followed by `mise secret-reencrypt`, which encrypts the files again for
+them. There is no secret yet:
+
+```bash
+mise secret-reencrypt
+```
+
+```
+Every file is encrypted for the keys of .sops.yaml
+```
 
 ```bash
 git commit -am "chore(sops): the key of the cluster" && git push
