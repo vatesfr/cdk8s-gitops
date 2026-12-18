@@ -52,9 +52,17 @@ With its defaults, the chart breaks the level `restricted`: seen **before** depl
 
 ## Exercise: typed values
 
-Fill in the values. The chart passes `podSecurityContext` and `securityContext` through without
-listing their keys (`{}` in its `values.yaml`): they are typed with the ones of the Kubernetes
-API.
+Fill in the values. Two of them need their own types first:
+
+1. `PodinfoValues` comes from the `values.yaml` of the chart. A key with sub-keys accepts these
+   only, but `podSecurityContext: {}` and `securityContext: {}` list none: they are typed
+   `{ [k: string]: unknown }`, **any** key.
+2. The chart copies them as they are into the pod: their real types are the ones of the
+   Kubernetes API, `PodSecurityContext` and `SecurityContext` (`imports/k8s.ts`).
+3. `Omit<..., "podSecurityContext" | "securityContext">` removes the two keys from the values of
+   the chart, `& { ... }` adds them back with the types of the API.
+
+Without `Omit`, the `{ [k: string]: unknown }` would stay in the type, and any key along with it.
 
 ```ts
 import { Construct } from "constructs";
@@ -64,9 +72,9 @@ import { PODINFO_CHART_DIR } from "../config-vendor";
 import { PodinfoValues } from "../imports/helm-values/podinfo";
 import { PodSecurityContext, SecurityContext } from "../imports/k8s";
 
-// The chart passes its security contexts through without listing their keys (`{}` in its
-// values.yaml): typed here with the ones of the Kubernetes API
-type Values = DeepPartial<PodinfoValues> & {
+// The security contexts of the chart, `{}` in its values.yaml (any key): replaced with the types
+// of the Kubernetes API, that the chart copies into the pod
+type Values = Omit<DeepPartial<PodinfoValues>, "podSecurityContext" | "securityContext"> & {
   podSecurityContext?: PodSecurityContext;
   securityContext?: SecurityContext;
 };
@@ -100,6 +108,10 @@ export class Podinfo extends Chart {
 }
 ```
 
+In the editor, `Ctrl+Space` in `values: { ... }`: the keys of the chart (`replicaCount`, `ui`,
+`podSecurityContext`...); in `podSecurityContext: { ... }`: the ones of the API, the type
+given above.
+
 Try `replicas: 2` instead of `replicaCount: 2`:
 
 ```
@@ -107,7 +119,15 @@ src/charts/podinfo.ts(24,9): error TS2353: Object literal may only specify known
 and 'replicas' does not exist in type 'Values'.
 ```
 
-`helm install` would have ignored it.
+`helm install` would have ignored it. Then `runAsNonRot: true` instead of `runAsNonRoot: true`:
+
+```
+src/charts/podinfo.ts(28,11): error TS2561: Object literal may only specify known properties,
+but 'runAsNonRot' does not exist in type 'PodSecurityContext'. Did you mean to write 'runAsNonRoot'?
+```
+
+Without the types, only the test of Pod Security would have failed, `runAsNonRoot != true`: the
+compiler points at the typo itself.
 
 ```bash
 mise synth && git add -A && mise ci      # CI OK; check-images checks that the image exists
