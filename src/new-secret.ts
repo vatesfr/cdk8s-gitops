@@ -2,14 +2,14 @@ import * as fs from "fs";
 import * as path from "path";
 import { ProjectConfig, projectPath } from "./config";
 import { importDirectory } from "./imports";
-import { hasObjectKey, modulePath, newAppNames, writeChanges } from "./new-app";
+import { addObjectEntry, hasObjectKey, modulePath, newAppNames, writeChanges } from "./new-app";
 import { errorMessage } from "./util";
 
 // `cdk8s-gitops secrets new [<type>] <name>`: the file of the secrets of an app in secretsDir,
 // to fill in, then encrypt. Its example (<secretsDir>.example/<name>.ts, fake values, committed)
 // when there is one, else a Secret of `type` (the ones of `kubectl create secret`) written to
-// both: the example, and the copy to fill in. Nothing written if the app already has secrets, in
-// clear or encrypted.
+// both: the example, and the copy to fill in, its name added to the SECRETS object of the
+// project when it has one. Nothing written if the app already has secrets, in clear or encrypted.
 
 export const KEBAB = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
@@ -36,29 +36,33 @@ export interface SecretTemplate {
   readonly type: SecretType;
   // the module of the k8s imports, from the file
   readonly k8s: string;
-  // the module of NAMESPACES and the key of the app there, when it has one
-  readonly namespace?: { readonly module: string; readonly key: string };
+  // the module of NAMESPACES and SECRETS (the namespaces file)
+  readonly config: string;
+  // the key of the app in NAMESPACES, when it has one
+  readonly namespaceKey?: string;
+  // the key of the Secret in SECRETS, when the project has it
+  readonly secretKey?: string;
 }
 
-// The construct of each type, `namespace` its namespace expression
-function secretConstruct(t: SecretTemplate, namespace: string): string {
+// The construct of each type, `namespace` its namespace expression, `name` its name one
+function secretConstruct(t: SecretTemplate, namespace: string, name: string): string {
   switch (t.type) {
     case "generic":
       return `new k8s.KubeSecret(this, "${t.name}", {
-      metadata: { name: "${t.name}", namespace: ${namespace} },
+      metadata: { name: ${name}, namespace: ${namespace} },
       stringData: { password: "change-me" }
     });`;
     case "docker-registry":
-      return `// imagePullSecrets: [{ name: "${t.name}" }] in the pods (or their ServiceAccount)
+      return `// imagePullSecrets: [{ name: ${name} }] in the pods (or their ServiceAccount)
     new RegistryPullSecret(this, "${t.name}", {
-      name: "${t.name}",
+      name: ${name},
       namespaces: [${namespace}],
       // read-only access is enough to pull
       credentials: [{ registry: "registry.example.com", username: "change-me", password: "change-me" }]
     });`;
     case "tls":
       return `new k8s.KubeSecret(this, "${t.name}", {
-      metadata: { name: "${t.name}", namespace: ${namespace} },
+      metadata: { name: ${name}, namespace: ${namespace} },
       type: "kubernetes.io/tls",
       // PEM: the certificate followed by its intermediates, and its private key
       stringData: { "tls.crt": "change-me", "tls.key": "change-me" }
@@ -67,39 +71,54 @@ function secretConstruct(t: SecretTemplate, namespace: string): string {
 }
 
 export function secretSource(t: SecretTemplate): string {
-  const namespace = t.namespace
-    ? `NAMESPACES.${t.namespace.key}`
+  const namespace = t.namespaceKey
+    ? `NAMESPACES.${t.namespaceKey}`
     : // a Secret in a missing namespace blocks the reconciliation of the whole Kustomization
       `"default"`;
+  const name = t.secretKey ? `SECRETS.${t.secretKey}` : JSON.stringify(t.name);
+  const objects = [t.namespaceKey && "NAMESPACES", t.secretKey && "SECRETS"].filter(Boolean);
+  const configImport = objects.length
+    ? `import { ${objects.join(", ")} } from "${t.config}";\n`
+    : "";
   const lib = t.type === "docker-registry" ? "Chart, RegistryPullSecret" : "Chart";
   return `// The Secrets of ${t.name}: an app of cdk8s-secrets/<env>/, synthesized for every environment
 // (its third argument). The example (src/secrets.example/, fake values) is committed; its copy
 // in src/secrets/ (gitignored) has the real values, encrypted by \`secrets encrypt\` (mise sops).
 import { Construct } from "constructs";
 import { ${lib} } from "@vates/cdk8s-gitops";
-${t.namespace ? `import { NAMESPACES } from "${t.namespace.module}";\n` : ""}${t.type === "docker-registry" ? "" : `import * as k8s from "${t.k8s}";\n`}
+${configImport}${t.type === "docker-registry" ? "" : `import * as k8s from "${t.k8s}";\n`}
 export default class ${t.className} extends Chart {
   constructor(scope: Construct, id: string) {
     super(scope, id);
-${t.namespace ? "" : "\n    // default: the namespace of the app instead"}
-    ${secretConstruct(t, namespace)}
+${t.namespaceKey ? "" : "\n    // default: the namespace of the app instead"}
+    ${secretConstruct(t, namespace, name)}
   }
 }
 `;
 }
 
-// The key of the app `name` in the NAMESPACES object of namespacesFile, if it has one (none
-// without the file). A file that cannot be read, or without NAMESPACES, fails: else the Secret
-// would be in the namespace "default", silently
-function namespaceKey(config: ProjectConfig, name: string): string | undefined {
+// The key of the app `name` in the NAMESPACES object of namespacesFile, if it has one, and
+// whether the file has a SECRETS object, with the file changed when `name` is to be added to it
+// (none without the file). A file that cannot be read, or without NAMESPACES, fails: else the
+// Secret would be in the namespace "default", silently
+function configKeys(
+  config: ProjectConfig,
+  name: string
+): { namespace?: string; secrets?: { added?: string } } {
   const namespacesFile = projectPath(config, config.namespacesFile);
   if (!fs.existsSync(namespacesFile)) {
-    return undefined;
+    return {};
   }
   const key = newAppNames(name).namespaceKey;
   const source = fs.readFileSync(namespacesFile, "utf8");
   try {
-    return hasObjectKey(source, "NAMESPACES", key) ? key : undefined;
+    return {
+      namespace: hasObjectKey(source, "NAMESPACES", key) ? key : undefined,
+      // a project of an older init has no SECRETS: the name stays a string
+      secrets: /\bconst SECRETS\b[^=]*=\s*\{/.test(source)
+        ? { added: addObjectEntry(source, "SECRETS", key, name) }
+        : undefined
+    };
   } catch (err) {
     throw new Error(`${config.namespacesFile}: ${errorMessage(err)}`, { cause: err });
   }
@@ -143,21 +162,26 @@ export function newSecretChanges(
     files.set(plainFile, fs.readFileSync(at(exampleFile), "utf8"));
     messages.push(`Created ${plainFile}, from ${exampleFile}`);
   } else {
-    const key = namespaceKey(config, name);
+    const keys = configKeys(config, name);
     // the example and the secrets: the same depth, the same module paths
     const source = secretSource({
       name,
       className: `${newAppNames(name).className}Secrets`,
       type: type ?? "generic",
       k8s: modulePath(config.secretsDir, path.join(importDirectory(config), "k8s")),
-      namespace:
-        key === undefined
-          ? undefined
-          : { module: modulePath(config.secretsDir, config.namespacesFile), key }
+      config: modulePath(config.secretsDir, config.namespacesFile),
+      namespaceKey: keys.namespace,
+      secretKey: keys.secrets && newAppNames(name).namespaceKey
     });
     files.set(exampleFile, source);
     files.set(plainFile, source);
     messages.push(`Created ${exampleFile} (commit it) and ${plainFile}: ${type ?? "generic"}`);
+    if (keys.secrets?.added !== undefined) {
+      files.set(config.namespacesFile, keys.secrets.added);
+      messages.push(
+        `Added SECRETS.${newAppNames(name).namespaceKey} to ${config.namespacesFile}, for the charts`
+      );
+    }
   }
   messages.push(
     `Set the values in ${plainFile}, then encrypt: cdk8s-gitops secrets encrypt (it deletes ` +

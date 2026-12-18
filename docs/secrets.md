@@ -109,7 +109,8 @@ export default class DatabaseSecrets extends Chart {
 `npx cdk8s-gitops secrets new [<type>] <app>` (`mise secret-new [<type>] <app>`) starts the
 file of an app: a copy of its example `src/secrets.example/<app>.ts` (fake values, committed)
 when there is one, else a Secret in the namespace of the app (its key in `NAMESPACES`), written
-to both. Its type, as `kubectl create secret <type>`:
+to both, its name added to `SECRETS` (`src/config.ts`) for the charts that use it:
+`secretKeyRef: { name: SECRETS.<app>, ... }`. Its type, as `kubectl create secret <type>`:
 
 - `generic` (the default): values, a `KubeSecret`;
 - `docker-registry`: image pull credentials, a `RegistryPullSecret`;

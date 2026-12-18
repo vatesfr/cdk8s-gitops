@@ -65,6 +65,42 @@ describe("secrets new", () => {
     ).toContain('namespace: "default"');
   });
 
+  test("a SECRETS object: the name added to it, and the Secret named from it", () => {
+    write(
+      "src/config.ts",
+      'export const NAMESPACES = {\n  certManager: "cert-manager"\n};\n\n' +
+        "export const SECRETS = {};\n"
+    );
+    const { files, messages } = newSecretChanges(config, "cert-manager", "docker-registry");
+    expect(files.get("src/config.ts")).toContain(
+      'export const SECRETS = {\n  certManager: "cert-manager",}'
+    );
+    expect(messages).toContain("Added SECRETS.certManager to src/config.ts, for the charts");
+    const source = files.get("src/secrets/cert-manager.ts");
+    expect(source).toContain('import { NAMESPACES, SECRETS } from "../config";');
+    expect(source).toContain("// imagePullSecrets: [{ name: SECRETS.certManager }]");
+    expect(source).toContain("name: SECRETS.certManager,");
+    // already there: the file unchanged; an app without namespace: SECRETS only
+    write(
+      "src/config.ts",
+      'export const NAMESPACES = {};\nexport const SECRETS = { canary: "c" };\n'
+    );
+    const canary = newSecretChanges(config, "canary");
+    expect(canary.files.has("src/config.ts")).toBe(false);
+    expect(canary.files.get("src/secrets/canary.ts")).toContain(
+      'import { SECRETS } from "../config";'
+    );
+    expect(canary.files.get("src/secrets/canary.ts")).toContain(
+      'metadata: { name: SECRETS.canary, namespace: "default" }'
+    );
+  });
+
+  test("no SECRETS object (an older init): the name a string, the file unchanged", () => {
+    const { files } = newSecretChanges(config, "cert-manager", "docker-registry");
+    expect(files.has("src/config.ts")).toBe(false);
+    expect(files.get("src/secrets/cert-manager.ts")).toContain('name: "cert-manager",');
+  });
+
   // the types of kubectl create secret
   test("docker-registry: a RegistryPullSecret, without the k8s imports", () => {
     const source = newSecretChanges(config, "cert-manager", "docker-registry").files.get(
