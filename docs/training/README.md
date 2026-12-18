@@ -55,8 +55,9 @@ Each participant works on their own kind cluster ([`cluster/`](cluster/)), with:
 - **The cluster part was not tested end to end**: the scripts of `cluster/`, the bootstrap of
   Flux (module 3) and the checks in the cluster (`kubectl`, `flux`, the deployment of
   cert-manager, the Secrets of bonus a and b) were never run. Go through them once before the
-  session. What was run, with `@vates/cdk8s-gitops` 0.28.0 to 0.31.0
-  (the latest for what changed since: the secrets, the dependencies on them), on a real project:
+  session. What was run, with `@vates/cdk8s-gitops` 0.28.0 to 0.32.0
+  (the latest for what changed since: the CRDs at the vendor, the namespaces, the dependencies),
+  on a real project:
   - every command on the workstation (`init`, `synth`, `new`, `regenerate`, `sops`, `ci`, the
     hook, `pin-images`, the CRDs of cert-manager and their types, the secrets of the bonus),
     with the outputs and errors quoted in the modules;

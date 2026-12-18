@@ -21,7 +21,7 @@ ERROR: src/config-vendor.ts: PODINFO_CHART_DIR is not "vendor/ghcr.io/stefanprod
 ## Regenerate
 
 ```bash
-mise regenerate        # vendor, synth, import the CRDs, synth, pin the images
+mise regenerate        # vendor (the chart, its CRDs), import the CRDs, synth, pin the images
 git add -A
 git diff --cached -- cdk8s-dist cdk8s/src
 ```

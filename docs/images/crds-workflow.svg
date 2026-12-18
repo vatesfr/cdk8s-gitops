@@ -45,53 +45,50 @@
   <!-- the code -->
   <rect class="file" x="36" y="64" width="230" height="72" rx="6"/>
   <text class="text" x="151" y="92" font-size="15" font-weight="600" text-anchor="middle">cdk8s/charts.yaml</text>
-  <text class="muted" x="151" y="114" font-size="12.5" text-anchor="middle">cert-manager 1.21.3</text>
+  <text class="muted" x="151" y="114" font-size="12.5" text-anchor="middle">cert-manager, its crdValues</text>
 
   <rect class="file" x="36" y="174" width="230" height="72" rx="6"/>
-  <text class="text" x="151" y="202" font-size="15" font-weight="600" text-anchor="middle">src/charts/cert-manager.ts</text>
-  <text class="muted" x="151" y="224" font-size="12.5" text-anchor="middle">crds: { enabled: true }</text>
+  <text class="text" x="151" y="202" font-size="15" font-weight="600" text-anchor="middle">src/charts/podinfo.ts</text>
+  <text class="muted" x="151" y="224" font-size="12.5" text-anchor="middle">new Certificate(...)</text>
 
   <rect class="file" x="36" y="284" width="230" height="72" rx="6"/>
-  <text class="text" x="151" y="312" font-size="15" font-weight="600" text-anchor="middle">src/charts/podinfo.ts</text>
-  <text class="muted" x="151" y="334" font-size="12.5" text-anchor="middle">new Certificate(...)</text>
+  <text class="text" x="151" y="312" font-size="15" font-weight="600" text-anchor="middle">src/charts/cert-manager.ts</text>
+  <text class="muted" x="151" y="334" font-size="12.5" text-anchor="middle">new Helm: + crdValues</text>
 
   <!-- generated -->
   <rect class="file" x="371" y="64" width="270" height="72" rx="6"/>
   <text class="text" x="506" y="92" font-size="15" font-weight="600" text-anchor="middle">vendor/.../cert-manager@1.21.3</text>
-  <text class="muted" x="506" y="114" font-size="12.5" text-anchor="middle">the chart, vendored</text>
+  <text class="muted" x="506" y="114" font-size="12.5" text-anchor="middle">the chart, its CRDs rendered in .crds/</text>
 
   <rect class="crd" x="371" y="174" width="270" height="72" rx="6"/>
-  <text class="text" x="506" y="202" font-size="15" font-weight="600" text-anchor="middle">cert-manager-crds/</text>
-  <text class="muted" x="506" y="224" font-size="12.5" text-anchor="middle">in cdk8s-dist/prod/: the CRDs, apart</text>
+  <text class="text" x="506" y="202" font-size="15" font-weight="600" text-anchor="middle">src/imports/*cert-manager.io.ts</text>
+  <text class="muted" x="506" y="224" font-size="12.5" text-anchor="middle">a class per CRD: Certificate...</text>
 
   <rect class="crd" x="371" y="284" width="270" height="72" rx="6"/>
-  <text class="text" x="506" y="312" font-size="15" font-weight="600" text-anchor="middle">src/imports/*cert-manager.io.ts</text>
-  <text class="muted" x="506" y="334" font-size="12.5" text-anchor="middle">a class per CRD: Certificate...</text>
+  <text class="text" x="506" y="312" font-size="15" font-weight="600" text-anchor="middle">cert-manager-crds/</text>
+  <text class="muted" x="506" y="334" font-size="12.5" text-anchor="middle">in cdk8s-dist/prod/: the CRDs, apart</text>
 
   <rect class="file" x="371" y="394" width="270" height="72" rx="6"/>
   <text class="text" x="506" y="422" font-size="15" font-weight="600" text-anchor="middle">Certificate.podinfo.k8s.yaml</text>
   <text class="muted" x="506" y="444" font-size="12.5" text-anchor="middle">in cdk8s-dist/prod/podinfo/</text>
 
-  <!-- 1 vendor -->
+  <!-- 1 vendor: the chart and its CRDs -->
   <path class="line" d="M266,100 L367,100" marker-end="url(#arrow)"/>
   <text class="cmd" x="316" y="90" text-anchor="middle">1 vendor</text>
 
-  <!-- 2 synth: the chart and its values render the CRDs -->
-  <path class="line" d="M266,210 L367,210" marker-end="url(#arrow)"/>
-  <text class="cmd" x="316" y="200" text-anchor="middle">2 synth</text>
+  <!-- 2 import: the types of the CRDs, before any synth -->
   <path class="line" d="M506,136 L506,170" marker-end="url(#arrow)"/>
-
-  <!-- 3 import: the types of the CRDs -->
-  <path class="line" d="M506,246 L506,280" marker-end="url(#arrow)"/>
-  <text class="cmd" x="516" y="268">3 import</text>
+  <text class="cmd" x="516" y="158">2 import</text>
 
   <!-- the types, used by the code -->
-  <path class="dashed" d="M371,320 L270,320" marker-end="url(#arrow)"/>
-  <text class="muted" x="320" y="310" font-size="12" text-anchor="middle">types</text>
+  <path class="dashed" d="M371,210 L270,210" marker-end="url(#arrow)"/>
+  <text class="muted" x="320" y="200" font-size="12" text-anchor="middle">types</text>
 
-  <!-- 4 synth: the custom resource -->
-  <path class="line" d="M200,356 C220,410 300,430 367,430" marker-end="url(#arrow)"/>
-  <text class="cmd" x="262" y="440" text-anchor="middle">4 synth</text>
+  <!-- 3 synth: the CRDs of the app, the custom resource -->
+  <path class="line" d="M266,320 L367,320" marker-end="url(#arrow)"/>
+  <text class="cmd" x="316" y="310" text-anchor="middle">3 synth</text>
+  <path class="line" d="M36,226 C18,236 18,430 64,430 L367,430" marker-end="url(#arrow)"/>
+  <text class="cmd" x="216" y="420" text-anchor="middle">3 synth</text>
 
   <!-- Flux -->
   <rect class="cluster" x="718" y="174" width="154" height="72" rx="6"/>
@@ -106,11 +103,12 @@
   <text class="text" x="795" y="422" font-size="15" font-weight="600" text-anchor="middle">podinfo</text>
   <text class="muted" x="795" y="444" font-size="12.5" text-anchor="middle">its Certificate</text>
 
-  <path class="line" d="M641,210 L714,210" marker-end="url(#arrow)"/>
+  <path class="line" d="M641,320 C680,320 676,210 714,210" marker-end="url(#arrow)"/>
   <path class="line" d="M641,430 L714,430" marker-end="url(#arrow)"/>
   <path class="line" d="M795,246 L795,280" marker-end="url(#arrow)"/>
   <path class="line" d="M795,356 L795,390" marker-end="url(#arrow)"/>
-  <text class="muted" x="803" y="372" font-size="12">dependsOn</text>
+  <text class="muted" x="803" y="372" font-size="12">dependsOn,</text>
+  <text class="muted" x="803" y="386" font-size="12">inferred</text>
 
   <!-- the checks -->
   <text class="cmd" x="30" y="510">mise ci</text>

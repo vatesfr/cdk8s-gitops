@@ -62,30 +62,11 @@ Deleted the code in clear: src/secrets/registry.ts
 The Secret of podinfo, not in clear, is decrypted for the synth only.
 
 One code, two Secrets of type `kubernetes.io/dockerconfigjson`: a password changed once is
-changed in every namespace. Then `mise synth`:
-
-```
-Error: Secrets used that nothing creates (neither ../cdk8s-secrets/prod, nor a Secret or a Certificate of ../cdk8s-dist/prod, nor externalSecrets):
-  podinfo: ServiceAccount default/podinfo uses default/registry
-```
-
-`default`? The ServiceAccount template of the chart has no `metadata.namespace` (`helm template`
-leaves it to `helm install`): Flux would not create it in `podinfo`, and the pods of podinfo,
-which use it, would not start. The Secret is there; the ServiceAccount is in the wrong place.
-In `podinfo.ts`, keep the `Helm` and set the namespace of its objects (module 5):
-
-```ts
-import { applyChartNamespace, Chart, DeepPartial, Helm } from "@vates/cdk8s-gitops";
-// ...
-const helm = new Helm<Values>(this, "podinfo", {
-  // ...
-});
-// its ServiceAccount has no metadata.namespace
-applyChartNamespace(helm, NAMESPACES.podinfo);
-```
-
-`mise synth` again. hello uses a Secret of `cdk8s-secrets/` now: its Kustomization waits for
-them, nothing to declare.
+changed in every namespace. Then `mise synth`: it checks that each Secret used exists, in the
+namespace of its user. The ServiceAccount template of the chart has no `metadata.namespace`
+(`helm template` leaves it to `helm install`): `Helm` sets it to `podinfo` (module 5), where the
+Secret is. hello uses a Secret of `cdk8s-secrets/` now: its Kustomization waits for them,
+nothing to declare.
 
 ```diff
 --- a/cdk8s-dist/prod/fluxcd-git/Kustomization.hello.k8s.yaml
@@ -205,7 +186,7 @@ at the installed version (`check-versions` checks it). The one of `init` also ha
 ```json
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", "github>vatesfr/cdk8s-gitops:renovate-preset#v0.31.0"],
+  "extends": ["config:recommended", "github>vatesfr/cdk8s-gitops:renovate-preset#v0.32.0"],
   "labels": ["dependencies"],
   "customManagers": [],
   "packageRules": []

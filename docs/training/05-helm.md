@@ -116,9 +116,9 @@ mise synth && git add -A && mise ci      # CI OK; check-images checks that the i
 Open `cdk8s-dist/prod/podinfo/Deployment.podinfo.k8s.yaml`: the output of `helm template`. No
 Helm release, no `sh.helm.release` Secret in the cluster: Flux applies this YAML as is.
 
-> Some charts leave `metadata.namespace` out of their objects:
-> `applyChartNamespace(helm, NAMESPACES.podinfo)` after the `new Helm(...)` sets it. podinfo does
-> not need it yet: only its ServiceAccount has none, and it is off until bonus a.
+> Some charts leave `metadata.namespace` out of their templates (`helm install` sets it): `Helm`
+> sets it too, `namespace` on each namespaced object without one. The ServiceAccount of podinfo
+> (bonus a) is one of them.
 
 ## Deploy
 

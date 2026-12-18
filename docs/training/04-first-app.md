@@ -73,6 +73,18 @@ ERROR: ../cdk8s-dist is out of date: synth, then stage (git add) and commit the 
 
 `cdk8s-dist/` is always the render of the code: the promise of module 1 holds.
 
+**d. A missing namespace.** In the `KubeService`, `metadata: { name: id }` without `namespace`,
+then `mise synth && git add -A && mise ci`:
+
+```
+=== check-namespaces: cdk8s-gitops check-namespaces
+cdk8s-dist/prod/hello/Service.hello.k8s.yaml: Service hello has no metadata.namespace
+```
+
+Flux would apply it in the namespace of its Kustomization, not in `hello`: the synth passes, the
+check fails. It knows which kinds are namespaced, from the Kubernetes API and the CRDs of the
+project.
+
 Keep `replicas: 2`, the rest fixed.
 
 ## Deploy
