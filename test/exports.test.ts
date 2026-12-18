@@ -69,6 +69,7 @@ test("the exports of @vates/cdk8s-gitops/tooling", () => {
     "chartsConfigErrors",
     "checkFile",
     "checkImages",
+    "checkNamespaces",
     "checkPinned",
     "checkProjectImages",
     "checkSecrets",

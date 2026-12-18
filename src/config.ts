@@ -65,6 +65,9 @@ export interface ProjectConfig {
   readonly appRegistrations: readonly AppRegistration[];
   // The steps of `ci`, in order
   readonly ciSteps: readonly CiStep[];
+  // Kinds of cluster-scoped custom resources whose CRD is not in the project (installed by
+  // another project), for check-namespaces
+  readonly clusterScopedKinds: readonly string[];
 }
 
 // A step of `ci`: a command of cdk8s-gitops (CI_COMMANDS: check-vendor, check-secrets, ...),
@@ -118,8 +121,10 @@ export const DEFAULT_CONFIG: ProjectConfig = {
     "check-synth",
     "kubeconform",
     "check-images",
-    "check-secrets"
-  ]
+    "check-secrets",
+    "check-namespaces"
+  ],
+  clusterScopedKinds: []
 };
 
 // crdSourceDir, as a list
@@ -175,7 +180,8 @@ const KEY_SHAPES: Record<
   ciSteps: [
     (v) => isArrayOf(v, (s) => isString(s) || hasStrings(s, ["name", "run"])),
     "an array of commands of cdk8s-gitops and { name, run } (strings)"
-  ]
+  ],
+  clusterScopedKinds: [(v) => isArrayOf(v, isString), "an array of strings"]
 };
 
 // `root` is not one: the directory of loadConfig

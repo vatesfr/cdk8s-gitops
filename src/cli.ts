@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { ParseArgsOptionsConfig } from "util";
+import { checkNamespaces } from "./check-namespaces";
 import { checkVendor } from "./check-vendor";
 import { checkVersions } from "./check-versions";
 import { checkSynth, kubeconform, safeSynth } from "./checks";
@@ -130,6 +131,20 @@ export const COMMANDS: readonly Command[] = [
         "Check the image name and version."
       );
     }
+  },
+  {
+    name: "check-namespaces",
+    help:
+      "fail if a namespaced object of the synthesized manifests has no metadata.namespace " +
+      "(helm template leaves it out: applyChartNamespace)",
+    run: () =>
+      report(
+        checkNamespaces(loadConfig()),
+        "Namespaces OK: every namespaced object has one",
+        "A chart: applyChartNamespace(helm, <namespace>). The code: its metadata.namespace. A " +
+          'kind cluster-scoped whose CRD another project installs: "clusterScopedKinds" of ' +
+          "the cdk8s-gitops field of package.json."
+      )
   },
   {
     name: "pin-images",

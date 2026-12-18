@@ -33,3 +33,4 @@ or a value of another type (a number for a path), fails, so a typo is not silent
 | `namespacesFile` | `src/config.ts` | its `NAMESPACES` object (`new`) |
 | `appRegistrations` | `APPS` of `src/main.ts` | where `new` adds an app (see [new](commands.md#new)) |
 | `ciSteps` | format, lint, test, the checks | the steps of `ci` (see [ci](commands.md#ci)) |
+| `clusterScopedKinds` | `[]` | the kinds of cluster-scoped custom resources whose CRD another project installs (see [check-namespaces](commands.md#check-namespaces)) |

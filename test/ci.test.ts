@@ -89,6 +89,7 @@ test("the default steps are known", () => {
     "check-synth",
     "kubeconform",
     "check-images",
-    "check-secrets"
+    "check-secrets",
+    "check-namespaces"
   ]);
 });
