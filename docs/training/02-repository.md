@@ -12,7 +12,7 @@ git remote add origin http://training:training@localhost:3000/training/demo.git
 ## `init`
 
 ```bash
-npx --yes @vates/cdk8s-gitops@0.31.0 init \
+npx --yes @vates/cdk8s-gitops@0.32.0 init \
   --age-recipient "$(grep -o 'age1pq1[0-9a-z]*' ~/.config/sops/age/keys.txt | head -n 1)" \
   --k8s-version 1.37.0 \
   --git-url http://gitea-http.gitea.svc.cluster.local:3000/training/demo.git \
@@ -99,8 +99,10 @@ mise ci
 Summary: 5 resources found in 5 files - Valid: 5, Invalid: 0, Errors: 0, Skipped: 0
 === check-secrets: cdk8s-gitops secrets check
 Secrets OK: nothing in clear (29 files)
+=== check-namespaces: cdk8s-gitops check-namespaces
+Namespaces OK: every namespaced object has one
 
-CI OK: 9 steps
+CI OK: 10 steps
 ```
 
 The same steps as the CI of a real repository. Offline: `mise ci -- --skip check-images`.

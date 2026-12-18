@@ -180,7 +180,8 @@ contains cdk8s-dist/prod/namespaces/Namespace.flux-system.k8s.yaml \
 
 ok git add -A
 ok mise ci
-has "Valid: 5, Invalid: 0, Errors: 0" "Secrets OK: nothing in clear" "CI OK: 9 steps"
+has "Valid: 5, Invalid: 0, Errors: 0" "Secrets OK: nothing in clear" \
+  "Namespaces OK: every namespaced object has one" "CI OK: 10 steps"
 ok git commit -m "feat: the project"
 ok git push -u origin main
 
@@ -253,6 +254,18 @@ replace $hello "replicas: 1," "replicas: 2,"
 ok git add -A
 ko mise ci
 has "ERROR: ../cdk8s-dist is out of date: synth, then stage (git add) and commit the result."
+
+step "d. A missing namespace"
+replace $hello 'new k8s.KubeService(this, "service", {
+      metadata: { name: id, namespace },' 'new k8s.KubeService(this, "service", {
+      metadata: { name: id },'
+ok mise synth
+ok git add -A
+ko mise ci
+has "cdk8s-dist/prod/hello/Service.hello.k8s.yaml: Service hello has no metadata.namespace"
+replace $hello 'new k8s.KubeService(this, "service", {
+      metadata: { name: id },' 'new k8s.KubeService(this, "service", {
+      metadata: { name: id, namespace },'
 
 ok mise synth
 ok git add -A
@@ -433,16 +446,17 @@ module "7. Custom resources"
 replace cdk8s/charts.yaml "    revision: 6.16.0" "    revision: 6.16.0
   - repo: oci://quay.io/jetstack/charts
     name: cert-manager
-    revision: 1.21.3"
+    revision: 1.21.3
+    crdValues:
+      crds:
+        enabled: true"
 ok mise regenerate
+ok git status --short
+has "?? cdk8s/src/imports/certificates-cert-manager.io.ts" \
+  "?? cdk8s/src/imports/clusterissuers-cert-manager.io.ts"
 ok mise new cert-manager
 has "Added NAMESPACES.certManager"
-replace cdk8s/src/charts/cert-manager.ts "      values: {
-        // crds: { enabled: true } // if the chart ships CRDs
-      }" "      values: {
-        crds: { enabled: true }
-      }"
-ok mise regenerate
+ok mise synth
 ok git status --short
 has "?? cdk8s-dist/prod/cert-manager-crds/" "?? cdk8s-dist/prod/cert-manager/" \
   "?? cdk8s-dist/prod/fluxcd-git/Kustomization.cert-manager-crds.k8s.yaml" \
@@ -483,15 +497,10 @@ has "error TS2561: Object literal may only specify known properties" \
   "'secretname' does not exist in type 'CertificateSpec'. Did you mean to write 'secretName'?"
 replace $podinfo 'secretname: "podinfo-tls",' 'secretName: "podinfo-tls",'
 
-replace cdk8s/src/main.ts '{ dir: "podinfo", name: "podinfo", build: (app, name) => new Podinfo(app, name) }' \
-  '{
-    dir: "podinfo",
-    name: "podinfo",
-    build: (app, name) => new Podinfo(app, name),
-    dependsOn: ["cert-manager"]
-  }'
 ok mise format
 ok mise synth
+ok git diff -- cdk8s-dist/prod/fluxcd-git/Kustomization.podinfo.k8s.yaml
+has "+    - name: cert-manager"
 ok git add -A
 ok mise ci
 has "6 schemas from the CRDs of the project" "Invalid: 0, Errors: 0"
@@ -553,22 +562,6 @@ has "Decrypted for the synth, deleted after: src/secrets/podinfo.ts" \
   "Encrypted ../cdk8s-secrets/prod/registry/Secret.hello.registry.k8s.yaml" \
   "Encrypted ../cdk8s-secrets/prod/registry/Secret.podinfo.registry.k8s.yaml" \
   "Deleted the code in clear: src/secrets/registry.ts"
-ko mise synth
-has "  podinfo: ServiceAccount default/podinfo uses default/registry"
-
-replace $podinfo 'import { Chart, DeepPartial, Helm } from "@vates/cdk8s-gitops";' \
-  'import { applyChartNamespace, Chart, DeepPartial, Helm } from "@vates/cdk8s-gitops";'
-replace $podinfo '    new Helm<Values>(this, "podinfo", {' '    const helm = new Helm<Values>(this, "podinfo", {'
-replace $podinfo "      }
-    });
-
-    // a CA of its own" "      }
-    });
-    // its ServiceAccount has no metadata.namespace
-    applyChartNamespace(helm, NAMESPACES.podinfo);
-
-    // a CA of its own"
-ok mise format
 ok mise synth
 ok git diff -- cdk8s-dist/prod/fluxcd-git/Kustomization.hello.k8s.yaml
 has "+    - name: secrets"

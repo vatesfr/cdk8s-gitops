@@ -30,7 +30,7 @@ You review the final YAML, not an intent.
 ![The layout of a repository: you write cdk8s/charts.yaml, the apps in cdk8s/src/*.ts and the secrets in clear in cdk8s/src/secrets/*.ts (gitignored); mise regenerate vendors the charts and generates their types into vendor/ and src/imports/, mise synth renders the manifests into cdk8s-dist/<env>/<app>/, mise sops encrypts the Secrets into cdk8s-secrets/<env>/<app>/, all committed and reviewed; after the merge, Flux decrypts and applies them as is; mise ci checks that the generated files are exactly the output of the code](../images/repository-layout.svg)
 
 - **`mise ci`** runs locally the checks of the CI: format, lint, tests, vendoring, synth up to
-  date, kubeconform, images, secrets.
+  date, kubeconform, images, secrets, namespaces.
 - **Renovate** (not set up today) opens the upgrade pull requests, which already contain the
   re-vendored chart, the new types and the new manifests. Module 8 does it by hand.
 
