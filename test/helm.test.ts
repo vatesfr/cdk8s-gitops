@@ -101,9 +101,18 @@ describe("Helm", () => {
         .filter((o) => o.kind === "CustomResourceDefinition")
         .map((o) => o.metadata.name);
     };
-    // crds/ alone without the crdValues: Helm skips it without --include-crds
-    expect(crds()).toEqual(["gadgets.example.com"]);
-    expect(crds({ crds: { enabled: false } })).toEqual([]);
+    // and those of crds/, as `helm install` installs them
+    expect(crds()).toEqual(["widgets.example.com", "gadgets.example.com"]);
+    expect(crds({ crds: { enabled: false } })).toEqual(["widgets.example.com"]);
+  });
+
+  test("includeCrds: false, the CRDs of crds/ left out (installed by another project)", () => {
+    const chart = new Chart(projectApp(), "chart");
+    new Helm(chart, "crds", { chart: CRDS_CHART, includeCrds: false });
+    expect(Testing.synth(chart).map((o) => o.kind)).toEqual(["ConfigMap"]);
+    const all = new Chart(projectApp(), "chart");
+    new Helm(all, "crds", { chart: CRDS_CHART });
+    expect(Testing.synth(all).map((o) => o.kind)).toContain("CustomResourceDefinition");
   });
 
   test("helmObject throws when the chart does not render it", () => {

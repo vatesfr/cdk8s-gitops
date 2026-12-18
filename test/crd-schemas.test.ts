@@ -75,6 +75,29 @@ test("writeCrdSchemas: the CRDs of <app>-crds/ and of the vendor directory, once
   expect(fs.existsSync(path.join(out, "c.example/c_v1beta1.json"))).toBe(true);
 });
 
+test("writeCrdSchemas: the CRDs vendor renders from a chart, deployed by the project or not", () => {
+  const dir = tmpDir("crd-schemas-test-");
+  fs.writeFileSync(
+    path.join(dir, "charts.yaml"),
+    "helmCharts:\n  - repo: https://example.com/charts\n    name: app\n    revision: 1.0.0\n"
+  );
+  const crds = path.join(dir, "vendor/example.com/charts/app@1.0.0.crds");
+  fs.mkdirSync(crds, { recursive: true });
+  fs.writeFileSync(
+    path.join(crds, "ds.d.example.yaml"),
+    stringify(crd("d.example", "D", { v1: {} }))
+  );
+  const config = {
+    ...DEFAULT_CONFIG,
+    chartsFile: path.join(dir, "charts.yaml"),
+    crdSourceDir: path.join(dir, "missing"),
+    vendorDir: path.join(dir, "vendor")
+  };
+  const out = path.join(dir, "schemas");
+  expect(writeCrdSchemas(config, out)).toBe(1);
+  expect(fs.existsSync(path.join(out, "d.example/d_v1.json"))).toBe(true);
+});
+
 test("writeCrdSchemas: the CRDs of every environment of crdSourceDir", () => {
   const dir = tmpDir("crd-schemas-envs-");
   for (const [env, group, kind] of [

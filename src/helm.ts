@@ -76,10 +76,14 @@ export type DeepPartial<T> = {
 
 export interface TypedHelmProps<V extends object> extends Omit<HelmProps, "values"> {
   readonly values?: V;
+  // The CRDs of the crds/ directory of the chart, as `helm install` installs them (default
+  // true): false when another project installs them
+  readonly includeCrds?: boolean;
 }
 
 export class Helm<V extends object = Record<string, unknown>> extends BaseHelm {
   constructor(scope: Construct, id: string, props: TypedHelmProps<V>) {
+    const { includeCrds = true, ...helmProps } = props;
     const helmFlags: string[] = [];
 
     for (const v of HELM_API_VERSIONS) {
@@ -93,6 +97,12 @@ export class Helm<V extends object = Record<string, unknown>> extends BaseHelm {
     // would make every synth differ (check-synth)
     helmFlags.push("--skip-tests");
 
+    // The CRDs of crds/, which `helm template` leaves out (`helm install` installs them):
+    // CustomApp moves them to <app>-crds/, as those of templates/
+    if (includeCrds) {
+      helmFlags.push("--include-crds");
+    }
+
     if (props.helmFlags) {
       helmFlags.push(...props.helmFlags);
     }
@@ -105,7 +115,7 @@ export class Helm<V extends object = Record<string, unknown>> extends BaseHelm {
       : props.values;
 
     super(scope, id, {
-      ...props,
+      ...helmProps,
       values: values as HelmProps["values"],
       helmFlags,
       releaseName: props.releaseName ?? id
