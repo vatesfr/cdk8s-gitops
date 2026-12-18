@@ -389,7 +389,9 @@ export const COMMANDS: readonly Command[] = [
   {
     name: "secrets age rename",
     args: "<name> <new-name>",
-    help: "rename a person in .sops.yaml (its anchor), e.g. recipient_1 of init",
+    help:
+      "rename a key of .sops.yaml (its anchor), e.g. recipient_1 of init; the key of a cluster " +
+      "keeps the prefix fluxcd_",
     positionals: [2, 2],
     run: ({ positionals: [from, to] }) => {
       renameAge(loadConfig(), from, to).forEach((line) => console.log(line));

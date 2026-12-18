@@ -17,10 +17,11 @@ import { escapeRegExp } from "./util";
 //       age: [*joseph]
 //
 // A person is in every rule: the code of an app has the values of every environment. A cluster
-// is in the rule of its environment only. The file is changed where it changes, as text: its
+// (an anchor fluxcd_*) is in the rule of its environment only: its environment is that rule,
+// whatever its name (fluxcd_kubernetes_1 for prod). The file is changed where it changes, as text: its
 // comments and its layout stay as written.
 
-// The anchor of the key of the cluster of an environment: fluxcd_<env>
+// The anchors of the keys of the clusters: fluxcd_<env> for a new one
 export const CLUSTER_PREFIX = "fluxcd_";
 // The values of the Secrets only: their metadata stays readable in a diff
 export const ENCRYPTED_REGEX = "^(data|stringData)$";
@@ -53,11 +54,11 @@ export interface SopsPaths {
 
 // A key of `keys`
 export interface AgeKey {
-  // its anchor: the name of a person, fluxcd_<env> for a cluster
+  // its anchor: the name of a person, fluxcd_* for a cluster
   readonly name: string;
   // its public key: age1pq1..., age1..., ssh-ed25519 ...
   readonly key: string;
-  // the environment of the key of a cluster
+  // the environment of the key of a cluster: of its rule, else of its name (fluxcd_<env>)
   readonly cluster?: string;
 }
 
@@ -83,19 +84,17 @@ export class UnmanagedSopsConfig extends Error {
 
 export const isPostQuantum = (key: string): boolean => POST_QUANTUM_KEY.test(key);
 
-// The environment of the key `name` if it is the key of a cluster
-export function clusterOf(name: string): string | undefined {
-  return name.startsWith(CLUSTER_PREFIX) ? name.slice(CLUSTER_PREFIX.length) : undefined;
-}
+// Whether `name` is the anchor of the key of a cluster
+export const isClusterName = (name: string): boolean => name.startsWith(CLUSTER_PREFIX);
 
 // Fails if `name` cannot be the anchor of a person
 export function validatePersonName(name: string): void {
   if (!NAME.test(name)) {
     throw new Error(`invalid name "${name}": letters, digits, '_' and '-' only (an anchor)`);
   }
-  if (clusterOf(name) !== undefined) {
+  if (isClusterName(name)) {
     throw new Error(
-      `invalid name "${name}": ${CLUSTER_PREFIX}<env> is the key of a cluster (--cluster <env>)`
+      `invalid name "${name}": ${CLUSTER_PREFIX}* is the key of a cluster (--cluster <env>)`
     );
   }
 }
@@ -158,7 +157,10 @@ export class SopsConfig {
     private readonly aliases: readonly Alias[]
   ) {
     this.keys = [...keyNodes].map(([name, node]) => {
-      const cluster = clusterOf(name);
+      const cluster = isClusterName(name)
+        ? (ruleNodes.find((r) => r.env !== undefined && r.keys.includes(name))?.env ??
+          name.slice(CLUSTER_PREFIX.length))
+        : undefined;
       return { name, key: String(node.value), ...(cluster === undefined ? {} : { cluster }) };
     });
     this.rules = ruleNodes.map(({ pathRegex, env, keys }) => ({
@@ -239,11 +241,14 @@ export class SopsConfig {
     ]);
   }
 
-  // The key of the cluster of `env`, in the rule of its Secrets only: the rule added if there is
-  // none. A cluster with a key already: its key replaced, with `replace`.
+  // The key of the cluster of `env`, fluxcd_<env>, in the rule of its Secrets only: the rule added
+  // if there is none. A cluster with a key already (whatever its name): its key replaced, with
+  // `replace`.
   addCluster(env: string, key: string, replace = false): SopsConfig {
     validateEnv(env);
-    const name = `${CLUSTER_PREFIX}${env}`;
+    const name =
+      this.keys.find((k) => k.cluster === env && this.ruleOf(env)?.keys.includes(k.name))?.name ??
+      `${CLUSTER_PREFIX}${env}`;
     const current = this.keyNodes.get(name);
     if (current !== undefined) {
       if (!replace) {
@@ -270,7 +275,7 @@ export class SopsConfig {
   remove(name: string): SopsConfig {
     const node = this.keyNode(name);
     for (const rule of this.ruleNodes) {
-      if (rule.keys.includes(name) && !rule.keys.some((k) => k !== name && !clusterOf(k))) {
+      if (rule.keys.includes(name) && !rule.keys.some((k) => k !== name && !isClusterName(k))) {
         throw new Error(
           `${name}: the last person of the rule ${rule.pathRegex}, no one could decrypt its ` +
             `files: add another one first`
@@ -292,13 +297,17 @@ export class SopsConfig {
     ]);
   }
 
-  // The person `from` renamed `to`: its anchor and its aliases
+  // The key `from` renamed `to`: its anchor and its aliases. A person stays a person, a cluster a
+  // cluster (fluxcd_*).
   rename(from: string, to: string): SopsConfig {
     const node = this.keyNode(from);
-    if (clusterOf(from) !== undefined) {
-      throw new Error(`${from}: the key of a cluster is named after its environment`);
+    if (isClusterName(from)) {
+      if (!isClusterName(to) || !NAME.test(to)) {
+        throw new Error(`invalid name "${to}": the key of a cluster is ${CLUSTER_PREFIX}<env>`);
+      }
+    } else {
+      validatePersonName(to);
     }
-    validatePersonName(to);
     if (this.keyNodes.has(to)) {
       throw new Error(`${to}: already a key of .sops.yaml`);
     }

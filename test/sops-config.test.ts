@@ -136,11 +136,35 @@ describe("SopsConfig", () => {
 
   test("rename: its anchor and its aliases", () => {
     expect(parse().rename("joseph", "jl").text).toBe(SOPS_YAML.replace(/([&*])joseph/g, "$1jl"));
-    expect(() => parse().rename("fluxcd_prod", "prod")).toThrow("named after its environment");
+    expect(() => parse().rename("fluxcd_prod", "prod")).toThrow(
+      'invalid name "prod": the key of a cluster is fluxcd_<env>'
+    );
     expect(() => parse().rename("joseph", "fluxcd_prod")).toThrow("the key of a cluster");
     expect(() => parse().addPerson("alice", ALICE).rename("joseph", "alice")).toThrow(
       "alice: already a key"
     );
+  });
+
+  // as in a project older than secrets age: its cluster named after the cluster, not its
+  // environment
+  test("a cluster named otherwise: its environment from its rule", () => {
+    const named = SOPS_YAML.replace(/fluxcd_prod/g, "fluxcd_kubernetes_1");
+    const config = parse(named);
+    expect(config.keys[1]).toEqual({ name: "fluxcd_kubernetes_1", key: PROD, cluster: "prod" });
+    expect(config.people).toEqual(["joseph"]);
+    expect(checkSopsConfig(named, PATHS)).toEqual({ errors: [], warnings: [] });
+    expect(() => config.addCluster("prod", "age1pq1new")).toThrow(
+      "the cluster prod has a key (fluxcd_kubernetes_1): --replace"
+    );
+    expect(config.addCluster("prod", "age1pq1new", true).text).toBe(
+      named.replace(PROD, "age1pq1new")
+    );
+    expect(config.rename("fluxcd_kubernetes_1", "fluxcd_prod").text).toBe(SOPS_YAML);
+    expect(config.addPerson("alice", ALICE).rules[0].keys).toEqual([
+      "joseph",
+      "fluxcd_kubernetes_1",
+      "alice"
+    ]);
   });
 
   test.each([
