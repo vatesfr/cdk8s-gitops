@@ -188,7 +188,8 @@ creation_rules:
 
 Use post-quantum keys (`age-keygen -pq`, see [Getting started](getting-started.md#2-create-your-age-key)).
 The anchors are the names of the keys: a person by their name, `fluxcd_<env>` the cluster of an
-environment. A person is in every rule (the code of an app has the values of every environment),
+environment (any `fluxcd_*` anchor is a cluster, of the environment of its rule: an older
+`fluxcd_kubernetes_1` in the rule of `prod` is the cluster of `prod`). A person is in every rule (the code of an app has the values of every environment),
 a cluster in the rule of its environment only.
 
 ### Managing the keys
@@ -232,7 +233,8 @@ Secrets of `<env>`, the rule added for a new environment (its directory in `cdk8
 in `ENVIRONMENTS`). A new key for a cluster (the `sops-age` Secret replaced): `--replace`.
 
 **A key of `init`** is named `recipient_<n>` (unless `--age-recipient <name>=<key>`):
-`secrets age rename recipient_1 joseph` names it, nothing to encrypt again.
+`secrets age rename recipient_1 joseph` names it, nothing to encrypt again (a cluster too:
+`rename fluxcd_kubernetes_1 fluxcd_prod`).
 
 Post-quantum keys only: a classic key (`age1...`, `ssh-ed25519`) needs `--allow-classic`, and
 `secrets check` warns about it. `secrets age` manages a `.sops.yaml` written as `init` writes it:
