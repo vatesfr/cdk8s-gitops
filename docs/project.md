@@ -164,6 +164,15 @@ type StackValues = DeepPartial<VictoriaMetricsK8SStackValues> & {
 new Helm<StackValues>(this, "victoria-metrics", { chart: STACK_CHART_DIR, values: { ... } });
 ```
 
+A value that is `{}` in `values.yaml` is typed `{ [k: string]: unknown }` (`[]`: `unknown[]`):
+added to with `&`, it still accepts any key, a typo included. Replace it instead, with `Omit`:
+
+```ts
+type Values = Omit<DeepPartial<PodinfoValues>, "podSecurityContext"> & {
+  podSecurityContext?: PodSecurityContext;
+};
+```
+
 ## Scripts
 
 The scripts of `package.json`:

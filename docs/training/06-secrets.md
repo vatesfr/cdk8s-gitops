@@ -35,13 +35,17 @@ Both files hold a Secret `podinfo` with one key, `password: "change-me"`. Replac
 
 ## Read it in the app
 
-In `cdk8s/src/charts/podinfo.ts`, type `extraEnvs` with the `EnvVar` of the API, and replace
+In `cdk8s/src/charts/podinfo.ts`, type `extraEnvs` with the `EnvVar` of the API (`[]` in the
+`values.yaml` of the chart: any item), as the security contexts in module 5, and replace
 `ui.message` with an environment variable read from the Secret:
 
 ```ts
 import { EnvVar, PodSecurityContext, SecurityContext } from "../imports/k8s";
 
-type Values = DeepPartial<PodinfoValues> & {
+type Values = Omit<
+  DeepPartial<PodinfoValues>,
+  "podSecurityContext" | "securityContext" | "extraEnvs"
+> & {
   podSecurityContext?: PodSecurityContext;
   securityContext?: SecurityContext;
   extraEnvs?: EnvVar[];

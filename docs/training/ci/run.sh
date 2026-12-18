@@ -311,9 +311,9 @@ import { PODINFO_CHART_DIR } from "../config-vendor";
 import { PodinfoValues } from "../imports/helm-values/podinfo";
 import { PodSecurityContext, SecurityContext } from "../imports/k8s";
 
-// The chart passes its security contexts through without listing their keys (`{}` in its
-// values.yaml): typed here with the ones of the Kubernetes API
-type Values = DeepPartial<PodinfoValues> & {
+// The security contexts of the chart, `{}` in its values.yaml (any key): replaced with the types
+// of the Kubernetes API, that the chart copies into the pod
+type Values = Omit<DeepPartial<PodinfoValues>, "podSecurityContext" | "securityContext"> & {
   podSecurityContext?: PodSecurityContext;
   securityContext?: SecurityContext;
 };
@@ -353,6 +353,13 @@ has "error TS2353: Object literal may only specify known properties" \
   "'replicas' does not exist in type 'Values'."
 replace $podinfo "replicas: 2," "replicaCount: 2,"
 
+step "Try runAsNonRot instead of runAsNonRoot"
+replace $podinfo "runAsNonRoot: true," "runAsNonRot: true,"
+ko mise synth
+has "podinfo.ts(28,11): error TS2561: Object literal may only specify known properties" \
+  "'runAsNonRot' does not exist in type 'PodSecurityContext'. Did you mean to write 'runAsNonRoot'?"
+replace $podinfo "runAsNonRot: true," "runAsNonRoot: true,"
+
 ok mise synth
 ok git add -A
 ok mise ci
@@ -371,10 +378,17 @@ replace cdk8s/src/secrets.example/podinfo.ts 'password: "change-me"' 'message: "
 
 replace $podinfo 'import { PodSecurityContext, SecurityContext } from "../imports/k8s";' \
   'import { EnvVar, PodSecurityContext, SecurityContext } from "../imports/k8s";'
-replace $podinfo "  securityContext?: SecurityContext;
-};" "  securityContext?: SecurityContext;
+replace $podinfo 'type Values = Omit<DeepPartial<PodinfoValues>, "podSecurityContext" | "securityContext"> & {
+  podSecurityContext?: PodSecurityContext;
+  securityContext?: SecurityContext;
+};' 'type Values = Omit<
+  DeepPartial<PodinfoValues>,
+  "podSecurityContext" | "securityContext" | "extraEnvs"
+> & {
+  podSecurityContext?: PodSecurityContext;
+  securityContext?: SecurityContext;
   extraEnvs?: EnvVar[];
-};"
+};'
 replace $podinfo '        ui: { message: "Hello from cdk8s-gitops", color: "#34577c" },' \
   '        ui: { color: "#34577c" },
         // the message of the page, from the Secret podinfo (cdk8s/src/secrets/podinfo.ts)

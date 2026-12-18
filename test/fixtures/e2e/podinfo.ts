@@ -5,9 +5,9 @@ import { PODINFO_CHART_DIR } from "../config-vendor";
 import { PodinfoValues } from "../imports/helm-values/podinfo";
 import { PodSecurityContext, SecurityContext } from "../imports/k8s";
 
-// The chart passes its security contexts through without listing their keys (`{}` in its
-// values.yaml): typed here with the ones of the Kubernetes API
-type Values = DeepPartial<PodinfoValues> & {
+// The security contexts of the chart, `{}` in its values.yaml (any key): replaced with the types
+// of the Kubernetes API, that the chart copies into the pod
+type Values = Omit<DeepPartial<PodinfoValues>, "podSecurityContext" | "securityContext"> & {
   podSecurityContext?: PodSecurityContext;
   securityContext?: SecurityContext;
 };

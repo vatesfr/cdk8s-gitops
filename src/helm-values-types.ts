@@ -23,7 +23,9 @@ export function valuesTypeName(chartName: string): string {
 // an empty array or null accepts anything: the placeholders of free values (`resources: {}`,
 // `nodeSelector: {}`). The items of an array have the merged schema of its elements. Only the
 // keys of the defaults are known: a value the chart passes through (the spec of a CRD,
-// `extraArgs`) is completed where it is set, e.g. `Values & { agent?: { spec?: AgentSpec } }`.
+// `extraArgs`) is completed where it is set, e.g. `Values & { agent?: { spec?: AgentSpec } }`;
+// one that is `{}` replaced (`Omit<Values, "spec"> & { spec?: AgentSpec }`), else its index
+// signature still accepts any key.
 export function inferValuesSchema(value: unknown): JSONSchema {
   if (value === null || value === undefined) return {};
   if (Array.isArray(value)) {
