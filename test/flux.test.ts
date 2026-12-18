@@ -254,6 +254,64 @@ describe("fluxApps", () => {
   });
 });
 
+describe("the apps whose CRDs an app uses", () => {
+  const write = (file: string, object: object) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(object));
+  };
+  const crd = (group: string, kind: string) => ({
+    apiVersion: "apiextensions.k8s.io/v1",
+    kind: "CustomResourceDefinition",
+    metadata: { name: `${kind.toLowerCase()}s.${group}` },
+    spec: { group, names: { kind, plural: `${kind.toLowerCase()}s` } }
+  });
+
+  test("fluxApps: usesCrdsOf, the apps deploying the CRDs of its custom resources", () => {
+    const dist = tmpDir("flux-apps-crds-");
+    write(path.join(dist, "cert-manager-crds/a.yaml"), crd("cert-manager.io", "Certificate"));
+    write(path.join(dist, "cert-manager-crds/b.yaml"), crd("cert-manager.io", "ClusterIssuer"));
+    write(path.join(dist, "cert-manager/c.yaml"), {
+      apiVersion: "cert-manager.io/v1",
+      kind: "ClusterIssuer",
+      metadata: { name: "own" }
+    });
+    write(path.join(dist, "podinfo/a.yaml"), {
+      apiVersion: "cert-manager.io/v1",
+      kind: "Certificate",
+      metadata: { name: "podinfo" }
+    });
+    // the same kind name in another group
+    write(path.join(dist, "hello/a.yaml"), {
+      apiVersion: "example.com/v1",
+      kind: "Certificate",
+      metadata: { name: "x" }
+    });
+    expect(fluxApps(dist, [app("cert-manager"), app("podinfo"), app("hello")])).toEqual([
+      { dir: "cert-manager", hasCrds: true },
+      { dir: "podinfo", hasCrds: false, usesCrdsOf: ["cert-manager"] },
+      { dir: "hello", hasCrds: false }
+    ]);
+  });
+
+  test("FluxKustomizations: it waits for them, declared or not, once", () => {
+    const k = kustomizations([
+      app("cert-manager", { hasCrds: true }),
+      app("a", { usesCrdsOf: ["cert-manager"] }),
+      app("b", { usesCrdsOf: ["cert-manager"], dependsOn: ["cert-manager"] })
+    ]);
+    expect(deps(k.get("a"))).toEqual(["cert-manager"]);
+    expect(deps(k.get("b"))).toEqual(["cert-manager"]);
+  });
+
+  test("Kustomizations depending on each other: an error naming the cycle", () => {
+    expect(() =>
+      synth([app("a", { usesCrdsOf: ["b"] }), app("b", { dependsOn: ["a"] })], {
+        secretsPath: undefined
+      })
+    ).toThrow("Kustomizations depending on each other, never applied: a -> b -> a");
+  });
+});
+
 describe("FluxKustomizations and the Secrets an app uses", () => {
   test("an app using a Secret of secretsPath waits for them, declared or not, once", () => {
     const k = kustomizations([
