@@ -11,6 +11,7 @@ one `Kustomization` per directory of the synthesized manifests:
 namespaces    the app of the Namespaces                          (if there is one)
 secrets       the sops-encrypted Secrets, decrypted              after namespaces
 <dir>         an app                                             after namespaces, its CRDs, its dependsOn,
+                                                                 the apps whose CRDs it uses,
                                                                  secrets if it uses one of them
 ```
 
@@ -36,7 +37,7 @@ new FluxKustomizations(app, "flux", {
     [
       { dir: "namespaces", prune: false },
       { dir: "cert-manager" },
-      { dir: "grafana", dependsOn: ["cert-manager"] },
+      { dir: "grafana" },
       { dir: "cilium", prune: false, timeout: "15m0s" }
     ],
     // the local directory of secretsPath; the Secrets the apps use that nothing here creates
@@ -65,7 +66,15 @@ Secrets used that nothing creates (neither ../cdk8s-secrets/prod, nor a Secret o
   hello: Deployment hello/hello uses hello/registry
 ```
 
-A `dependsOn` that is not in the list fails the synth. The defaults: namespace `flux-system`,
+An app with a custom resource whose CRD another app deploys (in its `<dir>-crds/`) depends on that
+app, without declaring it: `fluxApps` sets `usesCrdsOf`. A `Certificate` of grafana waits for
+cert-manager, its CRDs and its webhook, which validates the `Certificate`. The kind is looked for
+in its group: a `Certificate` of another group is not one of cert-manager. A CRD installed by
+another project is not known: declare the dependency on its app, if it is one of the list.
+
+Kustomizations depending on each other, through a `dependsOn` or a custom resource, would never
+be applied, without an error of Flux: the synth fails, naming them
+(`a -> b -> a`). A `dependsOn` that is not in the list fails the synth too. The defaults: namespace `flux-system`,
 `namespacesDir` `namespaces`, `sopsSecret` `sops-age` (the Secret holding the age private key of
 the cluster), timeout `5m0s`.
 

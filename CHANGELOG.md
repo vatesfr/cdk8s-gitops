@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `fluxApps`: an app with a custom resource whose CRD another app of the environment deploys (its `<dir>-crds/`) depends on that app, without declaring it (`FluxApp.usesCrdsOf`): its CRDs, and its operator, whose webhook validates the resource. A `dependsOn: ["cert-manager"]` forgotten let the `Certificate` of an app be applied before cert-manager on a new cluster. The declared ones are kept, not duplicated
+- `FluxKustomizations` fails on Kustomizations depending on each other (`a -> b -> a`), through a `dependsOn` or a custom resource: Flux would never apply them, without an error
+
+## Unreleased
+
 - The types of the CRDs of a chart come from the vendored chart, no longer from a synth: `vendor` renders the CRDs of each Helm chart (`helm template --include-crds`, its default values) and of each file of `manifests`, one file each, next to the source (`<chart dir>.crds/<name>.yaml`, committed: a bump shows the changes of the CRDs), and `update-imports` imports them first, those of `<app>-crds/` after (a chart that does not render with its defaults, CRDs written in the code). A custom resource can be written as soon as its chart is in `charts.yaml`: the first synth failed on its missing types, which made `regenerate` run the synth twice. `mise regenerate` is vendor, import, synth, pin-images (`upgrade` updates the task). `check-vendor` fails on CRDs that are not those the source renders
 - `crdValues` of a chart in `charts.yaml` (after `revision`): the values the chart needs to render its CRDs, such as cert-manager's `crds: { enabled: true }`. `vendor` renders the CRDs with them, and `Helm` merges them into the values of the chart, under those of the app: the CRDs deployed are the ones imported, declared once. `vendor` warns on a chart that does not render with its defaults and `crdValues`
 - `Helm` renders the CRDs of the `crds/` directory of a chart (`--include-crds`), as `helm install` installs them: `helm template` left them out, without a warning (traefik, velero, kube-prometheus-stack: their CRDs were not deployed). `CustomApp` moves them to `<app>-crds/`. `includeCrds: false` leaves them out (another project installs them). In an existing project, the synth adds `<app>-crds/` for these charts: check it is wanted, or set `includeCrds: false`

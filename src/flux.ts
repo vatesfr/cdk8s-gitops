@@ -12,7 +12,8 @@ import { KubeObject, readYamlObjects, walkFiles } from "./files";
 //   namespaces    the Namespaces                        (when an app has this dir)
 //   secrets       the sops-encrypted Secrets            (after namespaces)
 //   <dir>         an app                                (after namespaces, its CRDs, its dependsOn,
-//                                                          secrets if it uses one of them)
+//                                                          the apps whose CRDs it uses, secrets if
+//                                                          it uses one of them)
 // All of them wait for their resources to be ready (wait: true), so a dependent app starts
 // only once, e.g., the cert-manager webhook answers.
 
@@ -27,6 +28,9 @@ export interface FluxApp {
   // Whether its objects use a Secret of secretsPath (see fluxApps): it then depends on
   // "secrets", declared or not
   readonly usesSecrets?: boolean;
+  // The apps whose CRDs its custom resources are of (see fluxApps): it then depends on them,
+  // declared or not (their CRDs, and their operator, whose webhook validates the resources)
+  readonly usesCrdsOf?: readonly string[];
   // Whether Flux deletes the resources removed from the directory (default true): false
   // for what must never be deleted by a mistake (the CNI, Flux itself, the Namespaces)
   readonly prune?: boolean;
@@ -134,10 +138,31 @@ export function fluxApps(
   apps: readonly FluxApp[],
   secrets?: FluxSecrets
 ): FluxApp[] {
-  const withCrds = apps.map((a) => ({
-    ...a,
-    hasCrds: fs.existsSync(path.join(distDir, `${a.dir}-crds`))
-  }));
+  // the app deploying the CRD of each kind (<group>/<kind>)
+  const crdApps = new Map(
+    apps.flatMap((a) =>
+      manifestsIn(path.join(distDir, `${a.dir}-crds`))
+        .filter((o) => o?.kind === "CustomResourceDefinition")
+        .map((o) => {
+          const spec = o.spec as { group?: string; names?: { kind?: string } } | undefined;
+          return [`${spec?.group}/${spec?.names?.kind}`, a.dir] as const;
+        })
+    )
+  );
+  const withCrds = apps.map((a) => {
+    const usesCrdsOf = [
+      ...new Set(
+        manifestsIn(path.join(distDir, a.dir))
+          .map((o) => crdApps.get(`${groupOf(o?.apiVersion)}/${o?.kind}`))
+          .filter((dir): dir is string => dir !== undefined && dir !== a.dir)
+      )
+    ].sort();
+    return {
+      ...a,
+      hasCrds: fs.existsSync(path.join(distDir, `${a.dir}-crds`)),
+      ...(usesCrdsOf.length > 0 && { usesCrdsOf })
+    };
+  });
   if (secrets === undefined) {
     return withCrds;
   }
@@ -177,6 +202,10 @@ export function fluxApps(
     usesSecrets: secretUses(objects.get(a.dir) ?? []).some((u) => sops.has(u.secret))
   }));
 }
+
+// "cert-manager.io/v1" -> "cert-manager.io", "v1" (the core group) -> ""
+const groupOf = (apiVersion: unknown): string =>
+  typeof apiVersion === "string" && apiVersion.includes("/") ? apiVersion.split("/")[0] : "";
 
 // The objects of the manifests of `dir`, none if it does not exist (an environment without
 // Secrets yet)
@@ -360,8 +389,10 @@ export class FluxKustomizations extends Chart {
       ...props.apps.flatMap((a) => (a.hasCrds ? [a.dir, `${a.dir}-crds`] : [a.dir]))
     ]);
     const kustomizations = new Map<string, ApiObject>();
+    const dependencies = new Map<string, readonly string[]>();
     const child = (name: string, c: ChildKustomization) => {
       const dependsOn = c.dependsOn ?? [];
+      dependencies.set(name, dependsOn);
       for (const dep of dependsOn) {
         if (!known.has(dep)) {
           throw new Error(`Kustomization ${name}: unknown dependsOn "${dep}"`);
@@ -397,6 +428,7 @@ export class FluxKustomizations extends Chart {
           ...(hasNamespaces && app.dir !== namespacesDir ? [namespacesDir] : []),
           ...(app.hasCrds ? [`${app.dir}-crds`] : []),
           ...(app.dependsOn ?? []),
+          ...(app.usesCrdsOf ?? []).filter((dir) => !app.dependsOn?.includes(dir)),
           ...(app.usesSecrets &&
           props.secretsPath &&
           !app.dependsOn?.includes(SECRETS_KUSTOMIZATION)
@@ -424,8 +456,49 @@ export class FluxKustomizations extends Chart {
         }
       });
     }
+
+    // Kustomizations waiting for each other are never applied, without an error of Flux: a
+    // dependsOn, or a dependency on the CRDs of an app, the other way round
+    const cycle = dependencyCycle(dependencies);
+    if (cycle !== undefined) {
+      throw new Error(
+        `Kustomizations depending on each other, never applied: ${cycle.join(" -> ")}\n` +
+          "(a dependsOn, a custom resource of an app whose CRD the other app deploys)"
+      );
+    }
     this.kustomizations = kustomizations;
   }
+}
+
+// A cycle of `dependsOn` (name -> its dependencies), from its first name back to it, undefined
+// without any
+export function dependencyCycle(
+  dependsOn: ReadonlyMap<string, readonly string[]>
+): string[] | undefined {
+  const done = new Set<string>();
+  const visit = (name: string, path: readonly string[]): string[] | undefined => {
+    if (path.includes(name)) {
+      return [...path.slice(path.indexOf(name)), name];
+    }
+    if (done.has(name)) {
+      return undefined;
+    }
+    for (const dep of dependsOn.get(name) ?? []) {
+      const cycle = visit(dep, [...path, name]);
+      if (cycle !== undefined) {
+        return cycle;
+      }
+    }
+    done.add(name);
+    return undefined;
+  };
+  for (const name of dependsOn.keys()) {
+    const cycle = visit(name, []);
+    if (cycle !== undefined) {
+      return cycle;
+    }
+  }
+  return undefined;
 }
 
 // A kind of object, by API group ("" for the core group: PersistentVolumeClaim) and kind: the
