@@ -25,6 +25,7 @@ const TOOLING = [
   "init/project",
   "init/repository",
   "init/versions",
+  "init/vscode",
   "init/workflows",
   "new-app",
   "new-secret",
