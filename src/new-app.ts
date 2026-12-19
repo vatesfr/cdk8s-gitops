@@ -5,7 +5,7 @@ import { toPascal, valuesTypeName } from "./helm-values-types";
 import { importDirectory } from "./imports";
 import { fillTemplate } from "./templates";
 import { addArrayEntry, addImport, addObjectEntry, modulePath } from "./source-edit";
-import { errorMessage, escapeRegExp } from "./util";
+import { errorMessage, escapeRegExp, KEBAB } from "./util";
 import { toKey } from "./vendor-layout";
 import { runProcess } from "./process";
 import { CONSOLE, Reporter } from "./report";
@@ -15,8 +15,6 @@ import { CONSOLE, Reporter } from "./report";
 // in the NAMESPACES object of namespacesFile, and its entries in the arrays of
 // appRegistrations (its CustomApp, its Flux Kustomization). Every change is computed before
 // any file is written: an error leaves the project as it was.
-
-const KEBAB = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
 export interface NewAppOptions {
   // kebab-case: the directory of the app, its namespace, its file in chartsDir

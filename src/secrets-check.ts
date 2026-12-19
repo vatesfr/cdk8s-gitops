@@ -3,7 +3,7 @@ import * as path from "path";
 import { parse, parseAllDocuments } from "yaml";
 import { ProjectConfig } from "./config";
 import { withTempDir } from "./files";
-import { sopsEncrypt, sopsErrorMessage, SopsType } from "./sops";
+import { SOPS, sopsErrorMessage, SopsType } from "./sops";
 
 // Rules that keep secrets out of git in clear, shared by `cdk8s-gitops secrets check` (CI,
 // every tracked file) and `cdk8s-gitops secrets check --staged` (pre-commit hook).
@@ -170,7 +170,7 @@ export function validateSopsConfig(
     fs.writeFileSync(input, "kind: Secret\nstringData:\n  check: dummy\n");
     return targets.flatMap(([target, type]) => {
       try {
-        sopsEncrypt(input, path.join(repoRoot, target), type, {
+        SOPS.encrypt(input, path.join(repoRoot, target), type, {
           config: configFile,
           stderr: "pipe"
         });

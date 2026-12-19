@@ -3,6 +3,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { parse } from "yaml";
 import { DEFAULT_CONFIG, ProjectConfig } from "../src/config";
+import { collectingReporter } from "../src/report";
 import { checkEncryptedManifest } from "../src/secrets-check";
 import {
   checkSecrets,
@@ -555,5 +556,34 @@ describe("planEncryption", () => {
       "secrets/lib/helper.ts.sops",
       "../cdk8s-secrets/dev/old/Secret.old.k8s.yaml"
     ]);
+  });
+});
+
+// The functions of the secrets with another sops (SecretsOptions.sops) and a reporter: no binary,
+// no key, what they say kept
+describe("the sops and the reporter of the options", () => {
+  test("decryptSecrets and listSecrets through a fake sops", () => {
+    const dir = tmpDir("secrets-port-");
+    const project: ProjectConfig = { ...DEFAULT_CONFIG, root: dir };
+    writeFile(path.join(dir, "secrets/db.ts.sops"), "encrypted");
+    const decrypted: string[] = [];
+    const sops = {
+      decrypt: (file: string) => {
+        decrypted.push(path.relative(dir, file));
+        return Buffer.from("export const password = 1;\n");
+      },
+      encrypt: () => Buffer.from(""),
+      updateKeys: () => undefined,
+      rotate: () => undefined
+    };
+    expect(listSecrets(project, { sops }).map((f) => f.clear)).toEqual(["encrypted"]);
+
+    const reporter = collectingReporter();
+    // no git repository: nothing to compare with, the deleted files not looked for
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    decryptSecrets(project, { sops, reporter });
+    expect(decrypted).toEqual(["secrets/db.ts.sops"]);
+    expect(reporter.lines).toEqual([`Decrypted ${path.join("src", "secrets", "db.ts")}`]);
+    expect(listSecrets(project, { sops })[0].clear).toBe("same");
   });
 });

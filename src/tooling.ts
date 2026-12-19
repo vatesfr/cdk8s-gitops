@@ -57,6 +57,7 @@ export {
   ListedSecret,
   removeSecrets,
   SecretClearState,
+  SecretsOptions,
   SecretsFile,
   secretsTable
 } from "./secrets";
@@ -73,6 +74,7 @@ export {
   renameAge
 } from "./secrets-age";
 export { AgeKey, AgeRule, checkSopsConfig, SopsConfig, UnmanagedSopsConfig } from "./sops-config";
+export { Sops, SopsEncryptOptions, SopsType } from "./sops";
 export { automerge, AutomergeOptions, AutomergeResult, protectedPaths } from "./automerge";
 export {
   ChangedFile,

@@ -13,7 +13,7 @@ import {
   validateSopsConfig
 } from "./secrets-check";
 import { AgeKey, isPostQuantum, SopsConfig, validateKey } from "./sops-config";
-import { sopsRotate, sopsUpdateKeys, SopsType } from "./sops";
+import { SOPS, Sops, SopsType } from "./sops";
 import { errorMessage } from "./util";
 import { processOutput } from "./process";
 
@@ -320,8 +320,11 @@ export function renameAge(project: ProjectConfig, from: string, to: string): str
 // the same data key (sops updatekeys), only the recipients change in the diff. A file with a
 // recipient removed: a new data key (sops rotate), its values encrypted again, so that the old
 // data key decrypts nothing new. Needs a private key among the recipients of each file. Returns
-// what it printed.
-export function reencryptSecrets(project: ProjectConfig): string[] {
+// what it printed. `sops`: the one of the machine by default.
+export function reencryptSecrets(
+  project: ProjectConfig,
+  { sops = SOPS }: { readonly sops?: Sops } = {}
+): string[] {
   const files = sopsFiles(project);
   const encrypted = encryptedFiles(files);
   const unmatched = encrypted.filter((f) => f.missing === undefined);
@@ -336,9 +339,9 @@ export function reencryptSecrets(project: ProjectConfig): string[] {
     const removed = f.extra!.length > 0;
     try {
       if (removed) {
-        sopsRotate(file, f.type, f.missing!, f.extra!);
+        sops.rotate(file, f.type, f.missing!, f.extra!);
       } else {
-        sopsUpdateKeys(file, f.type, files.file);
+        sops.updateKeys(file, f.type, files.file);
       }
     } catch (err) {
       // the files before it are encrypted again: running it again goes on from this one

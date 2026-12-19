@@ -23,17 +23,22 @@ to fix it.
   to print), fails before writing anything if it must, then writes: see `newAppChanges`,
   `initFiles`, `encryptPlain`. A transformation of a file is a pure function, text in, text (or
   `undefined`: nothing to change) out: see `upgradeMiseToml`, `upgradeVscodeFile`.
-- **Output.** New code returns its messages, and the CLI (`src/cli.ts`) prints them. Do not add
-  `console.log` to a module of logic. Some older modules (`secrets.ts`, `vendor.ts`) still print:
-  do not copy them.
+- **Output.** A function returns its messages, or, when it reports as it goes (a download, a
+  file encrypted), writes them to the `reporter` of its options (`report.ts`, the console by
+  default). Only the entry points (`cli.ts`, `automerge-cli.ts`, the exporter) use the console:
+  the rule `no-console` of ESLint enforces it.
 - **External commands.** Through `process.ts` (`runProcess`, `runShell`, `processOutput`,
   `runProcessAsync`), or the adapters built on it (`git.ts`, `sops.ts`): never `child_process`
   in another module, but `automerge-cli.ts` (kept to the modules of node: it holds the token)
   and `cilium-preflight.ts` (runtime, its runner a parameter).
 - **The working directory.** Pass the project (`ProjectConfig`, its `root`) explicitly; do not
   add a new dependency on `process.cwd()`.
-- **Parameters.** A new optional parameter goes in an options object, not after positional
-  booleans.
+- **Parameters.** The options of a function are an object (`vendor(config, { force })`), never
+  positional booleans; what it is given to run with (`sops`, `reporter`, `fetchFn`, `run`) goes
+  in it too, with its default.
+- **The secrets** (`src/secrets/`): one module per command, and a `SecretsContext` (the project,
+  the paths of its secrets, sops, the reporter) built once by each exported function from its
+  options, then passed to the internal ones. A new function of the secrets takes the context.
 - **Editing the code of a project** (`new`, `secrets new`): only through `source-edit.ts`
   (`addObjectEntry`, `addArrayEntry`, `addImport`, `hasObjectKey`). Do not write another regex
   over TypeScript.
@@ -50,9 +55,9 @@ directories and a throwaway age key. It is a functional core in an imperative sh
   command with logic follows it; `fs` stays direct in the shell.
 - **A port for an infrastructure that is costly to run in a test or may change**: an interface,
   its adapters, injected with a default. `ForgeApi` (Gitea, GitHub, `fetch` injected) is the
-  model, as `checkImage(image, fetchFn)` and `runCi(config, skip, run)`. The next ones, when the
-  code is touched: sops (encrypt, decrypt, update the keys) for `secrets.ts`, and one runner of
-  external commands instead of the `spawnSync` spread over the modules.
+  model, as `Sops` (`sops.ts`: the secrets take another in `SecretsOptions.sops`, a test a fake
+  one), `checkImage(image, fetchFn)` and `runCi(config, { run })`. The other external commands
+  (git, helm, kubeconform) run through `process.ts`, without a port: the tests run them.
 - **The core returns, the CLI prints** (see Output above): it is the inbound adapter.
 
 ## Configuration and generated files
