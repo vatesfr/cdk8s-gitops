@@ -36,6 +36,7 @@ const TOOLING = [
   "secrets-check",
   "sops",
   "sops-config",
+  "source-edit",
   "source-crds",
   "templates",
   "tooling",

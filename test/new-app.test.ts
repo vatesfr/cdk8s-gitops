@@ -1,16 +1,14 @@
 import * as fs from "fs";
 import * as path from "path";
 import { DEFAULT_CONFIG, ProjectConfig } from "../src/config";
+import { newApp, newAppChanges, newAppNames } from "../src/new-app";
 import {
   addArrayEntry,
   addImport,
   addObjectEntry,
   closingBracket,
-  hasObjectKey,
-  newApp,
-  newAppChanges,
-  newAppNames
-} from "../src/new-app";
+  hasObjectKey
+} from "../src/source-edit";
 import { fillTemplate } from "../src/templates";
 import { tmpDir, writeFiles } from "./helpers";
 
