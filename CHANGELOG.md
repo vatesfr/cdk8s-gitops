@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The functions of `@vates/cdk8s-gitops/tooling` take their options in an object, no longer as positional booleans: `vendor(config, { force })`, `newApp(config, { name, chart, resource, format })`, `newSecret(config, { name, type, format })`, `decryptSecrets(project, { force, app })`, `listSecrets(project, { decrypt })`. `encryptSecrets(project, true)` (prune as a boolean) is no longer accepted. The commands and the mise tasks are unchanged
+
+Upgrading: a script calling one of these functions passes its options in an object: `vendor(config, true)` → `vendor(config, { force: true })`, `newSecret(config, "x", "tls")` → `newSecret(config, { name: "x", type: "tls" })`, `decryptSecrets(config, true, "db")` → `decryptSecrets(config, { force: true, app: "db" })`, `listSecrets(config, false)` → `listSecrets(config, { decrypt: false })`, `encryptSecrets(config, true)` → `encryptSecrets(config, { prune: true })`, `newApp(config, options, false)` → `newApp(config, { ...options, format: false })`.
+
 ## 0.33.1
 
 - The `README.md` of `init`: the public key of a cluster added with `mise age-add --cluster`, then `mise secret-reencrypt`

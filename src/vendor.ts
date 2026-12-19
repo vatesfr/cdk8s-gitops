@@ -161,7 +161,13 @@ function removeVendored(vendorDir: string, file: string): void {
   }
 }
 
-export async function vendor(config: ProjectConfig, force = false): Promise<void> {
+export interface VendorOptions {
+  // Download every source again, even the ones already at their revision
+  readonly force?: boolean;
+}
+
+export async function vendor(config: ProjectConfig, options: VendorOptions = {}): Promise<void> {
+  const { force = false } = options;
   // the paths of the messages and of the module relative to the project, the files at `at`
   const at = (file: string) => projectPath(config, file);
   // everything in it that charts.yaml does not declare is deleted: never the project itself

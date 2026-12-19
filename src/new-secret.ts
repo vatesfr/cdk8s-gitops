@@ -128,10 +128,18 @@ function configKeys(
 // The files `secrets new` writes (path -> content), and what it prints. Throws, before anything
 // is written, if the app already has secrets.
 // `type`: generic if not given; not with an example (its type is the one of the example).
+export interface NewSecretOptions {
+  // kebab-case: the app of the secrets, its file in secretsDir
+  readonly name: string;
+  // generic if not given; not with an example (its type is the one of the example)
+  readonly type?: SecretType;
+  // newSecret: format the files written with the Prettier of the project (default true)
+  readonly format?: boolean;
+}
+
 export function newSecretChanges(
   config: ProjectConfig,
-  name: string,
-  type?: SecretType
+  { name, type }: NewSecretOptions
 ): { files: Map<string, string>; messages: string[] } {
   if (!KEBAB.test(name)) {
     throw new Error(`invalid name "${name}": kebab-case, e.g. external-secrets`);
@@ -192,11 +200,6 @@ export function newSecretChanges(
 }
 
 // Writes the changes of newSecretChanges, then formats them with the Prettier of the project
-export function newSecret(
-  config: ProjectConfig,
-  name: string,
-  type?: SecretType,
-  format = true
-): void {
-  writeChanges(config, newSecretChanges(config, name, type), format);
+export function newSecret(config: ProjectConfig, options: NewSecretOptions): void {
+  writeChanges(config, newSecretChanges(config, options), { format: options.format });
 }

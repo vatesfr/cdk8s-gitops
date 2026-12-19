@@ -185,7 +185,7 @@ const APPS: AppDefinition[] = [
   });
 
   test("every registration: the app and its Flux Kustomization, the class imported", () => {
-    newApp(config, { name: "foo-bar" }, false);
+    newApp(config, { name: "foo-bar", format: false });
     const main = read("src/main.ts");
     expect(main).toContain(
       '} from "./charts/fluxcd-apps";\nimport { FooBar } from "./charts/foo-bar";\n'
@@ -201,7 +201,7 @@ const APPS: AppDefinition[] = [
   });
 
   test("plain resources: the k8s import of importDirectory, the port the image listens on", () => {
-    newApp(config, { name: "foo-bar" }, false);
+    newApp(config, { name: "foo-bar", format: false });
     const chart = read("src/charts/foo-bar.ts");
     expect(chart).toContain('import * as k8s from "../imports/k8s";');
     expect(chart).toContain("containerPort: 8080");
@@ -210,7 +210,7 @@ const APPS: AppDefinition[] = [
   });
 
   test("a namespace key of another object (SECRETS) is still added to NAMESPACES", () => {
-    newApp(config, { name: "litellm" }, false);
+    newApp(config, { name: "litellm", format: false });
     expect(read("src/config.ts")).toContain('NAMESPACES = {\n  litellm: "litellm",');
   });
 
@@ -241,14 +241,16 @@ const APPS: AppDefinition[] = [
         { file: "src/main.ts", array: "NONE", entry: "{}" }
       ]
     };
-    expect(() => newApp(broken, { name: "foo-bar" }, false)).toThrow("src/main.ts: no array NONE");
+    expect(() => newApp(broken, { name: "foo-bar", format: false })).toThrow(
+      "src/main.ts: no array NONE"
+    );
     expect(fs.existsSync(path.join(dir, "src/charts/foo-bar.ts"))).toBe(false);
     for (const [file, content] of Object.entries(FILES)) {
       expect(read(file)).toBe(content);
     }
 
-    newApp(config, { name: "foo-bar" }, false);
-    expect(() => newApp(config, { name: "foo-bar" }, false)).toThrow("already exists");
-    expect(() => newApp(config, { name: "Foo_bar" }, false)).toThrow("kebab-case");
+    newApp(config, { name: "foo-bar", format: false });
+    expect(() => newApp(config, { name: "foo-bar", format: false })).toThrow("already exists");
+    expect(() => newApp(config, { name: "Foo_bar", format: false })).toThrow("kebab-case");
   });
 });

@@ -24,6 +24,8 @@ export interface NewAppOptions {
   readonly chart?: string;
   // Plain Kubernetes resources, even if a chart of this name is vendored
   readonly resource?: boolean;
+  // newApp: format the files written with the Prettier of the project (default true)
+  readonly format?: boolean;
 }
 
 // The names derived from the name of the app, for the templates of appRegistrations:
@@ -220,8 +222,8 @@ export function newAppChanges(
 }
 
 // Writes the changes of newAppChanges, then formats them with the Prettier of the project
-export function newApp(config: ProjectConfig, options: NewAppOptions, format = true): void {
-  writeChanges(config, newAppChanges(config, options), format);
+export function newApp(config: ProjectConfig, options: NewAppOptions): void {
+  writeChanges(config, newAppChanges(config, options), { format: options.format });
 }
 
 // Writes `files` (path of the project -> content), prints `messages`, then formats the files
@@ -229,7 +231,7 @@ export function newApp(config: ProjectConfig, options: NewAppOptions, format = t
 export function writeChanges(
   config: ProjectConfig,
   { files, messages }: { files: Map<string, string>; messages: string[] },
-  format: boolean
+  { format = true }: { readonly format?: boolean } = {}
 ): void {
   for (const [file, content] of files) {
     fs.mkdirSync(path.dirname(projectPath(config, file)), { recursive: true });

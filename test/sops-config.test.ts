@@ -200,8 +200,10 @@ test("validateKey: post-quantum, a classic one with allowClassic only", () => {
   expect(() => validateKey(ALICE)).not.toThrow();
   expect(() => validateKey("age1classic")).toThrow("--allow-classic");
   expect(() => validateKey("ssh-ed25519 AAAAC3Nza")).toThrow("--allow-classic");
-  expect(() => validateKey("age1classic", true)).not.toThrow();
-  expect(() => validateKey("AGE-SECRET-KEY-1X", true)).toThrow("invalid age public key");
+  expect(() => validateKey("age1classic", { allowClassic: true })).not.toThrow();
+  expect(() => validateKey("AGE-SECRET-KEY-1X", { allowClassic: true })).toThrow(
+    "invalid age public key"
+  );
 });
 
 test("parseNamedKey: <name>=<key>, not an ssh key", () => {

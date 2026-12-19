@@ -218,7 +218,7 @@ export function addAge(
   const files = sopsFiles(project);
   let config = readSopsConfig(files);
   for (const { name, key } of people) {
-    validateKey(key, options.allowClassic);
+    validateKey(key, { allowClassic: options.allowClassic });
     config = config.addPerson(name, key);
   }
   writeSopsConfig(files, config);
@@ -240,7 +240,7 @@ export function addAgeCluster(
 ): string[] {
   const files = sopsFiles(project);
   const config = readSopsConfig(files);
-  validateKey(key, options.allowClassic);
+  validateKey(key, { allowClassic: options.allowClassic });
   if (config.ruleOf(env) === undefined && !isEnvironment(project, files, env)) {
     throw new Error(
       `${env}: not an environment of the project (ENVIRONMENTS, ` +
@@ -276,7 +276,7 @@ export function removeAge(project: ProjectConfig, names: readonly string[]): str
   const before = readSopsConfig(files);
   const config = names.reduce((c, name) => c.remove(name), before);
   writeSopsConfig(files, config);
-  const secrets = listSecrets(project, false);
+  const secrets = listSecrets(project, { decrypt: false });
   const apps = secrets.flatMap((f) => (f.app === undefined ? [] : [f.app]));
   const lines = [`Removed ${names.join(", ")} from .sops.yaml`];
   const access = new Set(
