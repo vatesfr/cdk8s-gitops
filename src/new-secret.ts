@@ -2,16 +2,16 @@ import * as fs from "fs";
 import * as path from "path";
 import { ProjectConfig, projectPath } from "./config";
 import { importDirectory } from "./imports";
-import { addObjectEntry, hasObjectKey, modulePath, newAppNames, writeChanges } from "./new-app";
-import { errorMessage } from "./util";
+import { newAppNames, writeChanges } from "./new-app";
+import { addObjectEntry, hasObjectKey, modulePath } from "./source-edit";
+import { errorMessage, KEBAB } from "./util";
+import { Reporter } from "./report";
 
 // `cdk8s-gitops secrets new [<type>] <name>`: the file of the secrets of an app in secretsDir,
 // to fill in, then encrypt. Its example (<secretsDir>.example/<name>.ts, fake values, committed)
 // when there is one, else a Secret of `type` (the ones of `kubectl create secret`) written to
 // both: the example, and the copy to fill in, its name added to the SECRETS object of the
 // project when it has one. Nothing written if the app already has secrets, in clear or encrypted.
-
-export const KEBAB = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
 // The types of `kubectl create secret`: values (Opaque), image pull credentials
 // (kubernetes.io/dockerconfigjson), a certificate and its key (kubernetes.io/tls)
@@ -127,10 +127,20 @@ function configKeys(
 // The files `secrets new` writes (path -> content), and what it prints. Throws, before anything
 // is written, if the app already has secrets.
 // `type`: generic if not given; not with an example (its type is the one of the example).
+export interface NewSecretOptions {
+  // kebab-case: the app of the secrets, its file in secretsDir
+  readonly name: string;
+  // generic if not given; not with an example (its type is the one of the example)
+  readonly type?: SecretType;
+  // newSecret: format the files written with the Prettier of the project (default true)
+  readonly format?: boolean;
+  // newSecret: what it created and added (default: the console)
+  readonly reporter?: Reporter;
+}
+
 export function newSecretChanges(
   config: ProjectConfig,
-  name: string,
-  type?: SecretType
+  { name, type }: NewSecretOptions
 ): { files: Map<string, string>; messages: string[] } {
   if (!KEBAB.test(name)) {
     throw new Error(`invalid name "${name}": kebab-case, e.g. external-secrets`);
@@ -191,11 +201,6 @@ export function newSecretChanges(
 }
 
 // Writes the changes of newSecretChanges, then formats them with the Prettier of the project
-export function newSecret(
-  config: ProjectConfig,
-  name: string,
-  type?: SecretType,
-  format = true
-): void {
-  writeChanges(config, newSecretChanges(config, name, type), format);
+export function newSecret(config: ProjectConfig, options: NewSecretOptions): void {
+  writeChanges(config, newSecretChanges(config, options), options);
 }

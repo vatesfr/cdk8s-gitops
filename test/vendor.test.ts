@@ -108,7 +108,8 @@ test("undeclaredVendorPaths: the metadata of the Cluster API providers are decla
   expect(
     undeclaredVendorPaths(
       { capiComponents: [{ name: "capi", url: "https://e.com/v1/core.yaml" }] },
-      v
+      v,
+      "."
     )
   ).toEqual([path.join(v, "capi", "old.yaml")]);
 });
@@ -137,7 +138,8 @@ test("undeclaredVendorPaths: the files of the URL sections", () => {
         dashboards: source("nodes"),
         rules: source("vmagent")
       },
-      v
+      v,
+      "."
     )
   ).toEqual([path.join(v, "rules", "nodes.json")]);
 });
@@ -169,7 +171,8 @@ test("undeclaredVendorPaths: a chart, an old revision, a repository or one of it
         ],
         httpURLs: ["https://example.com/files/kept.yaml"]
       },
-      v
+      v,
+      "."
     )
   ).toEqual(
     [
@@ -212,7 +215,9 @@ describe("a source removed from charts.yaml", () => {
   test("undeclaredVendorPaths: its files", () => {
     const { dir } = project();
     const v = path.join(dir, "vendor");
-    expect(undeclaredVendorPaths({ manifests: [{ name: "gateway-api", url: URL }] }, v)).toEqual([
+    expect(
+      undeclaredVendorPaths({ manifests: [{ name: "gateway-api", url: URL }] }, v, ".")
+    ).toEqual([
       path.join(v, "crds"),
       path.join(v, "manifests", "old.yaml"),
       path.join(v, "quay.io")

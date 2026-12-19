@@ -183,12 +183,24 @@ export function upgradeAutomergeCheckout(content: string): string | undefined {
 // init wrote it: sops with a .sops.yaml, the hooks with .githooks/pre-commit, VS Code with
 // .vscode/ (`vscode`: created when missing, the way to add it to a project of an older init).
 // Returns the lines to print and whether it is (or now is) up to date.
-export function upgrade(
-  check: boolean,
-  root = repositoryRoot(),
-  version = packageVersion(),
-  vscode = false
-): { ok: boolean; lines: string[] } {
+export interface UpgradeOptions {
+  // Only say what is not up to date, write nothing
+  readonly check?: boolean;
+  // Create .vscode/ when it is missing
+  readonly vscode?: boolean;
+  // The repository (default: the one of the working directory)
+  readonly root?: string;
+  // The version of the package (default: the installed one)
+  readonly version?: string;
+}
+
+export function upgrade(options: UpgradeOptions = {}): { ok: boolean; lines: string[] } {
+  const {
+    check = false,
+    vscode = false,
+    root = repositoryRoot(),
+    version = packageVersion()
+  } = options;
   const writes: { file: string; content: string }[] = [];
   const changes: string[] = [];
   // said, but not failing: what the project keeps as it is

@@ -83,7 +83,7 @@ export const COMMANDS: readonly Command[] = [
       "their paths and the types of the Helm values",
     options: { force: flag },
     run: async ({ values }) => {
-      await vendor(loadConfig(), values.force === true);
+      await vendor(loadConfig(), { force: values.force === true });
       return 0;
     }
   },
@@ -104,7 +104,8 @@ export const COMMANDS: readonly Command[] = [
       "run `cdk8s synth [args]`; if it fails, restore the synthesized manifests from git (no " +
       "partial output left to commit)",
     passthrough: true,
-    run: ({ positionals }) => safeSynth(loadConfig(), ["npx", "cdk8s", "synth", ...positionals])
+    run: ({ positionals }) =>
+      safeSynth(loadConfig(), { command: ["npx", "cdk8s", "synth", ...positionals] })
   },
   {
     name: "check-synth",
@@ -196,7 +197,7 @@ export const COMMANDS: readonly Command[] = [
     options: { skip: { ...withValue, multiple: true } },
     run: ({ values }) => {
       const skip = ((values.skip as string[] | undefined) ?? []).flatMap((s) => s.split(","));
-      const { ok, message } = ciSummary(runCi(loadConfig(), skip));
+      const { ok, message } = ciSummary(runCi(loadConfig(), { skip }));
       (ok ? console.log : console.error)(`\n${message}`);
       return ok ? 0 : 1;
     }
@@ -230,12 +231,10 @@ export const COMMANDS: readonly Command[] = [
     options: { check: flag, vscode: flag },
     // mise.toml, at the root of the repository: no project needed
     run: ({ values }) => {
-      const { ok, lines } = upgrade(
-        values.check === true,
-        undefined,
-        undefined,
-        values.vscode === true
-      );
+      const { ok, lines } = upgrade({
+        check: values.check === true,
+        vscode: values.vscode === true
+      });
       lines.forEach((line) => (ok ? console.log : console.error)(line));
       return ok ? 0 : 1;
     }
@@ -250,7 +249,7 @@ export const COMMANDS: readonly Command[] = [
     positionals: [1, 2],
     run: ({ positionals }) => {
       const [type, name] = positionals.length === 2 ? positionals : [undefined, positionals[0]];
-      newSecret(loadConfig(), name, type === undefined ? undefined : secretType(type));
+      newSecret(loadConfig(), { name, type: type === undefined ? undefined : secretType(type) });
       return 0;
     }
   },
@@ -279,7 +278,7 @@ export const COMMANDS: readonly Command[] = [
     positionals: [0, 1],
     options: { force: flag },
     run: ({ values, positionals: [name] }) => {
-      decryptSecrets(loadConfig(), values.force === true, name);
+      decryptSecrets(loadConfig(), { force: values.force === true, app: name });
       return 0;
     }
   },
@@ -307,7 +306,7 @@ export const COMMANDS: readonly Command[] = [
     run: ({ values }) => {
       const config = loadConfig();
       if (values.names === true) {
-        for (const f of listSecrets(config, false)) {
+        for (const f of listSecrets(config, { decrypt: false })) {
           if (f.app !== undefined) {
             console.log(f.app);
           }

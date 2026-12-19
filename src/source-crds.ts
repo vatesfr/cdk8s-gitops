@@ -1,10 +1,10 @@
-import { spawnSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { parseAllDocuments, stringify } from "yaml";
 import { kubeMinorVersion } from "./charts-yaml";
 import { HELM_API_VERSIONS } from "./helm";
 import { CrdSource, crdsDirOf } from "./vendor-layout";
+import { runProcess } from "./process";
 
 // The CRDs of the vendored sources that deploy some (crdSources: the Helm charts, the files of
 // `manifests`), one file each in the directory next to the source (crdsDirOf), for
@@ -52,10 +52,10 @@ function renderChart(dir: string, values: Record<string, unknown>, k8sApiVersion
   }
   args.push("--skip-tests", "--values", "-");
   // the values on stdin: JSON is YAML
-  return spawnSync("helm", args, { input: JSON.stringify(values), maxBuffer: 256 * 1024 * 1024 });
+  return runProcess("helm", args, { input: JSON.stringify(values), stderr: "pipe" });
 }
 
-export function renderCrds(source: CrdSource, root = ".", k8sApiVersion?: string): RenderedCrds {
+export function renderCrds(source: CrdSource, root: string, k8sApiVersion?: string): RenderedCrds {
   const file = at(root, source.path);
   if (!fs.existsSync(file)) {
     return { files: new Map() };
@@ -74,7 +74,7 @@ export function renderCrds(source: CrdSource, root = ".", k8sApiVersion?: string
 }
 
 // The CRDs written next to a source, as renderCrds returns them
-export function readCrds(source: CrdSource, root = "."): Map<string, string> {
+export function readCrds(source: CrdSource, root: string): Map<string, string> {
   const dir = at(root, crdsDirOf(source.path));
   if (!fs.existsSync(dir)) {
     return new Map();
@@ -88,7 +88,7 @@ export function readCrds(source: CrdSource, root = "."): Map<string, string> {
 }
 
 // Writes the CRDs of `source` next to it (none: no directory), and returns what it rendered
-export function writeCrds(source: CrdSource, root = ".", k8sApiVersion?: string): RenderedCrds {
+export function writeCrds(source: CrdSource, root: string, k8sApiVersion?: string): RenderedCrds {
   const rendered = renderCrds(source, root, k8sApiVersion);
   const dir = at(root, crdsDirOf(source.path));
   fs.rmSync(dir, { recursive: true, force: true });
@@ -102,7 +102,7 @@ export function writeCrds(source: CrdSource, root = ".", k8sApiVersion?: string)
 }
 
 // What differs between the CRDs written next to `source` and what it renders now
-export function staleCrds(source: CrdSource, root = ".", k8sApiVersion?: string): string[] {
+export function staleCrds(source: CrdSource, root: string, k8sApiVersion?: string): string[] {
   const actual = readCrds(source, root);
   const expected = renderCrds(source, root, k8sApiVersion).files;
   const dir = crdsDirOf(source.path);

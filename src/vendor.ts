@@ -1,4 +1,3 @@
-import { spawn } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { formatChartsYaml, GitRepository, HelmChart, loadChartsYaml } from "./charts-yaml";
@@ -19,6 +18,8 @@ import {
   vendoredSources,
   vendorPaths
 } from "./vendor-layout";
+import { runProcessAsync } from "./process";
+import { CONSOLE, Reporter } from "./report";
 
 // Downloads what charts.yaml declares into the vendor directory (committed: the synth needs
 // no network, and a bump is a reviewable diff), and generates the module of their paths
@@ -29,6 +30,9 @@ import {
 // True when a file vendored from a URL must be (re)downloaded: when forced, when the file is
 // missing, or when its recorded source URL differs from the one now declared in charts.yaml
 // (a revision bump: the file name stays the same, the .source marker tells the change).
+// a command, its output if it fails
+const execCmd = (...args: string[]) => runProcessAsync(args[0], args.slice(1));
+
 export function needsDownload(
   exists: boolean,
   recordedUrl: string | undefined,
@@ -38,35 +42,12 @@ export function needsDownload(
   return force || !exists || recordedUrl !== url;
 }
 
-function execCmd(...args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    // the environment of `process` named: in Jest, the one of the test (a copy), which the
-    // default (the environment of node) is not
-    const proc = spawn(args[0], args.slice(1), {
-      stdio: ["ignore", "pipe", "pipe"],
-      env: process.env
-    });
-    const chunks: Buffer[] = [];
-    proc.stdout?.on("data", (d) => chunks.push(d));
-    proc.stderr?.on("data", (d) => chunks.push(d));
-    proc.on("error", reject);
-    proc.on("close", (code) => {
-      const out = Buffer.concat(chunks).toString();
-      if (code !== 0) {
-        reject(new Error(out));
-      } else {
-        resolve(out);
-      }
-    });
-  });
-}
-
-async function vendorHelm(chart: HelmChart, dest: string, force: boolean): Promise<void> {
+async function vendorHelm(chart: HelmChart, dest: string, { force, reporter }: Run): Promise<void> {
   if (!force && fs.existsSync(dest)) {
-    console.log(`Skipping Helm ${dest}`);
+    reporter.info(`Skipping Helm ${dest}`);
     return;
   }
-  console.log(`Vendoring Helm ${dest}`);
+  reporter.info(`Vendoring Helm ${dest}`);
   await withTempDir("vendor-", async (tmp) => {
     const cmd =
       new URL(chart.repo).protocol === "oci:"
@@ -78,17 +59,21 @@ async function vendorHelm(chart: HelmChart, dest: string, force: boolean): Promi
     fs.rmSync(dest, { recursive: true, force: true });
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.cpSync(path.join(tmp, chart.name), dest, { recursive: true });
-    console.log(`Done Helm ${dest}`);
+    reporter.info(`Done Helm ${dest}`);
   });
 }
 
-async function vendorGit(repo: GitRepository, dest: string, force: boolean): Promise<void> {
+async function vendorGit(
+  repo: GitRepository,
+  dest: string,
+  { force, reporter }: Run
+): Promise<void> {
   // a path added to the repository in charts.yaml, at the same revision: vendored again
   if (!force && gitRepositoryEntries(repo, dest).every((e) => fs.existsSync(e))) {
-    console.log(`Skipping Git ${dest}`);
+    reporter.info(`Skipping Git ${dest}`);
     return;
   }
-  console.log(`Vendoring Git ${dest}`);
+  reporter.info(`Vendoring Git ${dest}`);
   await withTempDir("vendor-", async (tmp) => {
     const git = ["git", "--git-dir", path.join(tmp, ".git"), "--work-tree", tmp];
     await execCmd(
@@ -122,28 +107,28 @@ async function vendorGit(repo: GitRepository, dest: string, force: boolean): Pro
     for (const [srcPath, chartName] of Object.entries(repo.charts ?? {})) {
       fs.cpSync(path.join(tmp, srcPath), path.join(dest, chartName), { recursive: true });
     }
-    console.log(`Done Git ${dest}`);
+    reporter.info(`Done Git ${dest}`);
   });
 }
 
 // A file downloaded from `url` to `dest`, the URL recorded next to it (urlRecordFile)
-async function vendorUrl(url: string, dest: string, force: boolean): Promise<void> {
+async function vendorUrl(url: string, dest: string, { force, reporter }: Run): Promise<void> {
   if (!needsDownload(fs.existsSync(dest), readRecordedUrl(dest), url, force)) {
-    console.log(`Skipping ${dest}`);
+    reporter.info(`Skipping ${dest}`);
     return;
   }
-  console.log(`Vendoring ${url} -> ${dest}`);
+  reporter.info(`Vendoring ${url} -> ${dest}`);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   await execCmd("curl", "-L", "--fail", "--silent", "--show-error", url, "-o", dest);
   fs.writeFileSync(urlRecordFile(dest), url + "\n");
 }
 
-async function vendorHttp(rawUrl: string, dest: string, force: boolean): Promise<void> {
+async function vendorHttp(rawUrl: string, dest: string, { force, reporter }: Run): Promise<void> {
   if (!force && fs.existsSync(dest)) {
-    console.log(`Skipping HTTP ${rawUrl}`);
+    reporter.info(`Skipping HTTP ${rawUrl}`);
     return;
   }
-  console.log(`Vendoring HTTP ${rawUrl}`);
+  reporter.info(`Vendoring HTTP ${rawUrl}`);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   await execCmd("curl", "-L", "--fail", "--silent", "--show-error", rawUrl, "-o", dest);
 }
@@ -161,7 +146,19 @@ function removeVendored(vendorDir: string, file: string): void {
   }
 }
 
-export async function vendor(config: ProjectConfig, force = false): Promise<void> {
+export interface VendorOptions {
+  // Download every source again, even the ones already at their revision
+  readonly force?: boolean;
+  // what it vendors, skips and removes (default: the console)
+  readonly reporter?: Reporter;
+}
+
+// the options of a run, for each source
+type Run = Required<VendorOptions>;
+
+export async function vendor(config: ProjectConfig, options: VendorOptions = {}): Promise<void> {
+  const run: Run = { force: options.force ?? false, reporter: options.reporter ?? CONSOLE };
+  const { reporter } = run;
   // the paths of the messages and of the module relative to the project, the files at `at`
   const at = (file: string) => projectPath(config, file);
   // everything in it that charts.yaml does not declare is deleted: never the project itself
@@ -177,10 +174,10 @@ export async function vendor(config: ProjectConfig, force = false): Promise<void
 
   // every download to its end, even after a failure: none left writing once this has thrown
   const downloads = await Promise.allSettled([
-    ...(cfg.helmCharts ?? []).map((c) => vendorHelm(c, paths.helmChart(c), force)),
-    ...(cfg.gitRepositories ?? []).map((r) => vendorGit(r, paths.gitRepository(r), force)),
-    ...(cfg.httpURLs ?? []).map((u) => vendorHttp(u, paths.httpUrl(u), force)),
-    ...urlFiles(cfg, at(config.vendorDir)).map((f) => vendorUrl(f.url, f.path, force))
+    ...(cfg.helmCharts ?? []).map((c) => vendorHelm(c, paths.helmChart(c), run)),
+    ...(cfg.gitRepositories ?? []).map((r) => vendorGit(r, paths.gitRepository(r), run)),
+    ...(cfg.httpURLs ?? []).map((u) => vendorHttp(u, paths.httpUrl(u), run)),
+    ...urlFiles(cfg, at(config.vendorDir)).map((f) => vendorUrl(f.url, f.path, run))
   ]);
   const failures = downloads.flatMap((d) =>
     d.status === "rejected" ? [errorMessage(d.reason).trim()] : []
@@ -193,12 +190,12 @@ export async function vendor(config: ProjectConfig, force = false): Promise<void
   const sources = vendoredSources(cfg, config.vendorDir);
   fs.mkdirSync(path.dirname(at(config.vendorConfigFile)), { recursive: true });
   fs.writeFileSync(at(config.vendorConfigFile), vendorConfigModule(sources));
-  console.log(`${config.vendorConfigFile} updated (${sources.length} source(s))`);
+  reporter.info(`${config.vendorConfigFile} updated (${sources.length} source(s))`);
 
   // an old revision, a source removed from charts.yaml, and the directories left empty
   for (const file of undeclaredVendorPaths(cfg, config.vendorDir, config.root)) {
     removeVendored(at(config.vendorDir), at(file));
-    console.log(`Removed ${file} (not in ${config.chartsFile})`);
+    reporter.info(`Removed ${file} (not in ${config.chartsFile})`);
   }
 
   // the CRDs of the charts and of the manifests, for update-imports: rendered again each time
@@ -206,18 +203,18 @@ export async function vendor(config: ProjectConfig, force = false): Promise<void
   for (const source of crdSources(cfg, config.vendorDir)) {
     const { files, error } = writeCrds(source, config.root, cfg.k8sApiVersion);
     if (error !== undefined) {
-      console.warn(
+      reporter.warn(
         `WARN: ${source.what}: helm template fails with its default values and crdValues, ` +
           `its CRDs are imported after a synth (set the values it requires in crdValues):\n  ${error}`
       );
     } else if (files.size > 0) {
-      console.log(`${crdsDirOf(source.path)}: ${files.size} CRD(s)`);
+      reporter.info(`${crdsDirOf(source.path)}: ${files.size} CRD(s)`);
     }
   }
 
   await generateHelmValuesTypes(
     sources.filter((s) => s.suffix === "_CHART_DIR").map((s) => s.path),
     config.helmValuesTypesDir,
-    config.root
+    { root: config.root, reporter }
   );
 }

@@ -238,7 +238,11 @@ export function declaredVendorPaths(cfg: ChartsConfig, vendorDir: string): Set<s
 // forever, and a chart still importing one builds from a source no longer declared. The entries
 // starting with "." (a .gitkeep) are left. `vendorDir`, and the paths returned, relative to
 // `root` (the project), unless absolute.
-export function undeclaredVendorPaths(cfg: ChartsConfig, vendorDir: string, root = "."): string[] {
+export function undeclaredVendorPaths(
+  cfg: ChartsConfig,
+  vendorDir: string,
+  root: string
+): string[] {
   const at = (file: string) => (path.isAbsolute(file) ? file : path.join(root, file));
   const declared = declaredVendorPaths(cfg, vendorDir);
   // the directories on the way to a declared path: what they hold besides is undeclared

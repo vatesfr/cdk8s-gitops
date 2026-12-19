@@ -73,7 +73,9 @@ The commands are exported as functions, for a script of the project: `vendor`,
 `runCi`, `newApp`, `newSecret`, `init`, `encryptSecrets`, `decryptSecrets`, `removeSecrets`, `checkSecrets`, and `automerge`
 with the APIs it uses (`forgeApi`, `GiteaApi`, `GitHubApi`, `isPlatform`, `isMergeStyle`). Also `generateHelmValuesTypes`
 (the types of the values of Helm charts), `distImages` (the images of the manifests), and
-`secretsLayout` with `checkFile` (the secrets check of one file). `checkImages` is deprecated:
+`secretsLayout` with `checkFile` (the secrets check of one file). What they say as they go
+goes to the `reporter` of their options: `CONSOLE` by default, `collectingReporter()` to keep it
+(its `lines`). `checkImages` is deprecated:
 `checkProjectImages` is what `check-images` runs (the vendored images of Cluster API too, and
 the lock of the images).
 `loadConfig(dir)` reads the [configuration](configuration.md) of the project in `dir`, its

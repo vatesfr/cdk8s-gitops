@@ -1,4 +1,3 @@
-import { spawnSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { kubeMinorVersion, loadChartsYaml } from "./charts-yaml";
@@ -6,6 +5,11 @@ import { ProjectConfig, projectPath } from "./config";
 import { CRD_SCHEMA_LOCATION, writeCrdSchemas } from "./crd-schemas";
 import { withTempDir } from "./files";
 import { git } from "./git";
+import { runProcess, runShell } from "./process";
+import { CONSOLE, Reporter } from "./report";
+
+// the output of the commands shown as they run
+const SHOWN = { stdin: "inherit", stdout: "inherit", stderr: "inherit" } as const;
 
 // `cdk8s-gitops synth`: `cdk8s synth`, which empties its output directory before running
 // the app, and the app synthesizes its apps one by one: one that fails (a missing input, a
@@ -14,21 +18,27 @@ import { git } from "./git";
 // failure, distDir is restored from git (the index): the change of the code alone stays,
 // and check-synth fails on it. The ignored files (an environment without a cluster yet)
 // are left as they are. Returns the exit code of the synth.
-export function safeSynth(
-  config: ProjectConfig,
-  command: string[] = ["npx", "cdk8s", "synth"],
-  dir = config.root
-): number {
+export interface SafeSynthOptions {
+  // the synth (default: npx cdk8s synth)
+  readonly command?: readonly string[];
+  // the project (default: its root)
+  readonly dir?: string;
+  // the failure and what was restored (default: the console)
+  readonly reporter?: Reporter;
+}
+
+export function safeSynth(config: ProjectConfig, options: SafeSynthOptions = {}): number {
+  const { command = ["npx", "cdk8s", "synth"], dir = config.root, reporter = CONSOLE } = options;
   const [file, ...args] = command;
-  const synth = spawnSync(file, args, { cwd: dir, stdio: "inherit" });
+  const synth = runProcess(file, args, { cwd: dir, ...SHOWN });
   if (synth.status === 0) {
     return 0;
   }
   const restored = [
     ["checkout", "--", config.distDir],
     ["clean", "-fdq", "--", config.distDir]
-  ].every((git) => spawnSync("git", git, { cwd: dir, stdio: "inherit" }).status === 0);
-  console.error(
+  ].every((git) => runProcess("git", git, { cwd: dir, ...SHOWN }).status === 0);
+  reporter.warn(
     restored
       ? `ERROR: the synth failed: ${config.distDir} restored from git`
       : `ERROR: the synth failed, ${config.distDir} not restored from git: check it`
@@ -43,7 +53,7 @@ export function safeSynth(
 // committed); in a CI, the index is the commit.
 export function checkSynth(config: ProjectConfig, cwd = config.root): string[] {
   fs.rmSync(path.resolve(cwd, config.distDir), { recursive: true, force: true });
-  const synth = spawnSync(config.synthCommand, { shell: true, stdio: "inherit", cwd });
+  const synth = runShell(config.synthCommand, { cwd, ...SHOWN });
   if (synth.status !== 0) {
     throw new Error(`${config.synthCommand} failed (exit ${synth.status})`);
   }
@@ -75,13 +85,16 @@ export function kubeconformArgs(config: ProjectConfig, crdSchemaDir?: string): s
   ];
 }
 
-export function kubeconform(config: ProjectConfig): number {
+export function kubeconform(
+  config: ProjectConfig,
+  { reporter = CONSOLE }: { readonly reporter?: Reporter } = {}
+): number {
   return withTempDir("crd-schemas-", (crdSchemaDir) => {
     const count = writeCrdSchemas(config, crdSchemaDir);
-    console.log(`${count} schemas from the CRDs of the project`);
-    const run = spawnSync("kubeconform", kubeconformArgs(config, crdSchemaDir), {
+    reporter.info(`${count} schemas from the CRDs of the project`);
+    const run = runProcess("kubeconform", kubeconformArgs(config, crdSchemaDir), {
       cwd: config.root,
-      stdio: "inherit"
+      ...SHOWN
     });
     if (run.error) {
       throw run.error;

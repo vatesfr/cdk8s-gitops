@@ -1,4 +1,3 @@
-import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -14,8 +13,9 @@ import {
   validateSopsConfig
 } from "./secrets-check";
 import { AgeKey, isPostQuantum, SopsConfig, validateKey } from "./sops-config";
-import { sopsRotate, sopsUpdateKeys, SopsType } from "./sops";
+import { SOPS, Sops, SopsType } from "./sops";
 import { errorMessage } from "./util";
+import { processOutput } from "./process";
 
 // `cdk8s-gitops secrets age list|add|remove|rename`: the age keys of .sops.yaml (sops-config),
 // who can decrypt what. They change .sops.yaml only, no key needed: a newcomer adds their own
@@ -109,7 +109,7 @@ export function localRecipients(): string[] {
   const keyFile = process.env.SOPS_AGE_KEY_FILE ?? path.join(configDir, "sops", "age", "keys.txt");
   const recipients = (input: string | Buffer): string[] => {
     try {
-      return execFileSync("age-keygen", ["-y"], { input, stdio: ["pipe", "pipe", "ignore"] })
+      return processOutput("age-keygen", ["-y"], { input, stderr: "ignore" })
         .toString()
         .split("\n")
         .map((l) => l.trim())
@@ -218,7 +218,7 @@ export function addAge(
   const files = sopsFiles(project);
   let config = readSopsConfig(files);
   for (const { name, key } of people) {
-    validateKey(key, options.allowClassic);
+    validateKey(key, { allowClassic: options.allowClassic });
     config = config.addPerson(name, key);
   }
   writeSopsConfig(files, config);
@@ -240,7 +240,7 @@ export function addAgeCluster(
 ): string[] {
   const files = sopsFiles(project);
   const config = readSopsConfig(files);
-  validateKey(key, options.allowClassic);
+  validateKey(key, { allowClassic: options.allowClassic });
   if (config.ruleOf(env) === undefined && !isEnvironment(project, files, env)) {
     throw new Error(
       `${env}: not an environment of the project (ENVIRONMENTS, ` +
@@ -276,7 +276,7 @@ export function removeAge(project: ProjectConfig, names: readonly string[]): str
   const before = readSopsConfig(files);
   const config = names.reduce((c, name) => c.remove(name), before);
   writeSopsConfig(files, config);
-  const secrets = listSecrets(project, false);
+  const secrets = listSecrets(project, { decrypt: false });
   const apps = secrets.flatMap((f) => (f.app === undefined ? [] : [f.app]));
   const lines = [`Removed ${names.join(", ")} from .sops.yaml`];
   const access = new Set(
@@ -320,8 +320,11 @@ export function renameAge(project: ProjectConfig, from: string, to: string): str
 // the same data key (sops updatekeys), only the recipients change in the diff. A file with a
 // recipient removed: a new data key (sops rotate), its values encrypted again, so that the old
 // data key decrypts nothing new. Needs a private key among the recipients of each file. Returns
-// what it printed.
-export function reencryptSecrets(project: ProjectConfig): string[] {
+// what it printed. `sops`: the one of the machine by default.
+export function reencryptSecrets(
+  project: ProjectConfig,
+  { sops = SOPS }: { readonly sops?: Sops } = {}
+): string[] {
   const files = sopsFiles(project);
   const encrypted = encryptedFiles(files);
   const unmatched = encrypted.filter((f) => f.missing === undefined);
@@ -336,9 +339,9 @@ export function reencryptSecrets(project: ProjectConfig): string[] {
     const removed = f.extra!.length > 0;
     try {
       if (removed) {
-        sopsRotate(file, f.type, f.missing!, f.extra!);
+        sops.rotate(file, f.type, f.missing!, f.extra!);
       } else {
-        sopsUpdateKeys(file, f.type, files.file);
+        sops.updateKeys(file, f.type, files.file);
       }
     } catch (err) {
       // the files before it are encrypted again: running it again goes on from this one

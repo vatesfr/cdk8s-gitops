@@ -7,6 +7,9 @@ export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+// The name of an app, a namespace, an environment: kebab-case
+export const KEBAB = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
 // `text` matched as is in a RegExp: its special characters escaped
 export function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
