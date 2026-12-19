@@ -77,7 +77,7 @@ test("the usage of the command after its usage error", async () => {
 
 test("the arguments of a command, parsed", async () => {
   expect(await main(["vendor", "--force"])).toBe(0);
-  expect(vendor).toHaveBeenCalledWith(DEFAULT_CONFIG, true);
+  expect(vendor).toHaveBeenCalledWith(DEFAULT_CONFIG, { force: true });
 
   expect(await main(["ci", "--skip", "a,b", "--skip", "c"])).toBe(0);
   expect(runCi).toHaveBeenCalledWith(DEFAULT_CONFIG, ["a", "b", "c"]);
@@ -87,9 +87,12 @@ test("the arguments of a command, parsed", async () => {
   expect(newApp).toHaveBeenCalledWith(DEFAULT_CONFIG, { name: "x", chart: "y", resource: true });
 
   expect(await main(["secrets", "new", "docker-registry", "x"])).toBe(0);
-  expect(newSecret).toHaveBeenLastCalledWith(DEFAULT_CONFIG, "x", "docker-registry");
+  expect(newSecret).toHaveBeenLastCalledWith(DEFAULT_CONFIG, {
+    name: "x",
+    type: "docker-registry"
+  });
   expect(await main(["secrets", "new", "x"])).toBe(0);
-  expect(newSecret).toHaveBeenLastCalledWith(DEFAULT_CONFIG, "x", undefined);
+  expect(newSecret).toHaveBeenLastCalledWith(DEFAULT_CONFIG, { name: "x", type: undefined });
 
   const initArgs = ["--name", "x", "--git-url", "u", "--no-renovate", "--no-sops"];
   expect(await main(["init", ...initArgs, "--cluster", "a", "--cluster", "b"])).toBe(0);

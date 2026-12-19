@@ -22,7 +22,7 @@ export {
 } from "./charts-yaml";
 
 // The commands
-export { vendor } from "./vendor";
+export { vendor, VendorOptions } from "./vendor";
 export { updateImports } from "./imports";
 export { generateHelmValuesTypes } from "./helm-values-types";
 export { checkSynth, kubeconform } from "./checks";
@@ -41,15 +41,18 @@ export { checkVendor } from "./check-vendor";
 export { checkVersions } from "./check-versions";
 export { CI_COMMANDS, CiResult, ciSummary, runCi } from "./ci";
 export { newApp, NewAppOptions } from "./new-app";
-export { isSecretType, newSecret, SECRET_TYPES, SecretType } from "./new-secret";
+export { isSecretType, newSecret, NewSecretOptions, SECRET_TYPES, SecretType } from "./new-secret";
 export { init } from "./init";
 export { InitOptions } from "./init/options";
 export {
   checkSecrets,
   checkStagedSecrets,
+  DecryptOptions,
   decryptSecrets,
+  EncryptOptions,
   encryptSecrets,
   listSecrets,
+  ListSecretsOptions,
   ListedSecret,
   removeSecrets,
   SecretClearState,

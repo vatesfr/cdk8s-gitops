@@ -215,7 +215,7 @@ describe("secrets", () => {
     fs.writeFileSync(at("src/secrets/helper.ts"), "export const helper = 2;\n");
     expect(() => decryptSecrets(config)).toThrow(/Local changes not encrypted yet/);
     expect(fs.readFileSync(at("src/secrets/helper.ts"), "utf8")).toBe("export const helper = 2;\n");
-    decryptSecrets(config, true);
+    decryptSecrets(config, { force: true });
     expect(fs.readFileSync(at("src/secrets/helper.ts"), "utf8")).toBe("export const helper = 1;\n");
   });
 
@@ -286,7 +286,7 @@ describe("secrets", () => {
     expect(fs.readFileSync(at("secrets/db.ts.sops"), "utf8")).toBe(code);
     fs.rmSync(at("src/secrets/.db.ts.swp"));
     // and again, db only in clear: the other one decrypted for the synth is not listed
-    decryptSecrets(config, false, "db");
+    decryptSecrets(config, { app: "db" });
     const log = jest.spyOn(console, "log").mockImplementation(() => {});
     try {
       encryptSecrets(config, { clean: true });
@@ -310,19 +310,19 @@ describe("secrets", () => {
     write(path.join(root, "build/other.js"), "exports.other = 1;\n");
     try {
       encryptSecrets(config, { clean: true });
-      decryptSecrets(config, false, "db");
+      decryptSecrets(config, { app: "db" });
       expect(fs.readdirSync(at("src/secrets"), { recursive: true }).sort()).toEqual([
         "db.ts",
         "lib",
         "lib/base.ts",
         "lib/helper.ts"
       ]);
-      expect(() => decryptSecrets(config, false, "nope")).toThrow(
+      expect(() => decryptSecrets(config, { app: "nope" })).toThrow(
         "nope: no secrets (secrets/nope.ts.sops)"
       );
-      expect(() => decryptSecrets(config, false, "../db")).toThrow(/invalid name/);
+      expect(() => decryptSecrets(config, { app: "../db" })).toThrow(/invalid name/);
     } finally {
-      decryptSecrets(config, true);
+      decryptSecrets(config, { force: true });
       for (const f of [
         "src/secrets/lib",
         "secrets/lib",
@@ -367,13 +367,17 @@ describe("secrets", () => {
         ].join("\n")
       );
       // without decrypting: in clear, not compared
-      expect(listSecrets(config, false).map((f) => f.clear)).toEqual(["encrypted", "clear", "new"]);
+      expect(listSecrets(config, { decrypt: false }).map((f) => f.clear)).toEqual([
+        "encrypted",
+        "clear",
+        "new"
+      ]);
       write("src/secrets/helper.ts", "export const helper = 1;\n");
       expect(listSecrets(config)[1].clear).toBe("same");
     } finally {
       fs.rmSync(at("src/secrets/new.ts"));
       fs.rmSync(at("src/secrets/.new.ts.swp"));
-      decryptSecrets(config, true);
+      decryptSecrets(config, { force: true });
     }
   });
 
@@ -425,7 +429,7 @@ describe("secrets", () => {
     );
     expect(fs.existsSync(stale)).toBe(true);
     build();
-    encryptSecrets(config, true);
+    encryptSecrets(config, { prune: true });
     expect(fs.existsSync(stale)).toBe(false);
     expect(fs.existsSync(manifest("prod"))).toBe(true);
     expect(fs.readdirSync(path.join(root, "cdk8s-secrets/prod")).sort()).toEqual([
@@ -437,7 +441,7 @@ describe("secrets", () => {
   test("encrypt: a plain file removed does not delete its secret, even with --prune", () => {
     fs.rmSync(at("src/secrets/db.ts"));
     build();
-    encryptSecrets(config, true);
+    encryptSecrets(config, { prune: true });
     expect(fs.existsSync(at("secrets/db.ts.sops"))).toBe(true);
     expect(fs.existsSync(manifest("dev"))).toBe(true);
     decryptSecrets(config);

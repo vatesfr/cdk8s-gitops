@@ -101,13 +101,13 @@ describe("upgrade", () => {
 
   test("--check fails and writes nothing, then upgrade writes mise.toml", () => {
     const root = repo({ "mise.toml": OLD, ".sops.yaml": "", ".githooks/pre-commit": "" });
-    const check = upgrade(true, root);
+    const check = upgrade({ check: true, root });
     expect(check.ok).toBe(false);
     expect(check.lines).toContain("  mise.toml: task synth updated");
     expect(fs.readFileSync(path.join(root, "mise.toml"), "utf8")).toBe(OLD);
 
-    expect(upgrade(false, root).ok).toBe(true);
-    expect(upgrade(true, root)).toEqual({
+    expect(upgrade({ root }).ok).toBe(true);
+    expect(upgrade({ check: true, root })).toEqual({
       ok: true,
       lines: ["mise.toml, renovate.json, the CI workflow and .vscode/ are up to date"]
     });
@@ -116,7 +116,7 @@ describe("upgrade", () => {
   // the options of init read from the repository: no task sops without .sops.yaml
   test("the tasks of the options of the project only", () => {
     const root = repo({ "mise.toml": OLD });
-    upgrade(false, root);
+    upgrade({ root });
     const content = fs.readFileSync(path.join(root, "mise.toml"), "utf8");
     expect(content).not.toContain("[tasks.sops]");
     expect(content).not.toContain("[tasks.pre-commit]");
@@ -124,7 +124,7 @@ describe("upgrade", () => {
   });
 
   test("no mise.toml: nothing to do", () => {
-    expect(upgrade(true, repo({})).ok).toBe(true);
+    expect(upgrade({ check: true, root: repo({}) }).ok).toBe(true);
   });
 });
 
@@ -163,16 +163,16 @@ describe("upgradeRenovatePreset", () => {
   test("upgrade: renovate.json written, --check fails first", () => {
     const root = tmpDir("upgrade-");
     fs.writeFileSync(path.join(root, "renovate.json"), RENOVATE);
-    expect(upgrade(true, root, "0.24.1")).toEqual({
+    expect(upgrade({ check: true, root, version: "0.24.1" })).toEqual({
       ok: false,
       lines: [
         "Not up to date (run `cdk8s-gitops upgrade`):",
         "  renovate.json: the preset at v0.24.1"
       ]
     });
-    expect(upgrade(false, root, "0.24.1").ok).toBe(true);
+    expect(upgrade({ root, version: "0.24.1" }).ok).toBe(true);
     expect(fs.readFileSync(path.join(root, "renovate.json"), "utf8")).toContain("#v0.24.1");
-    expect(upgrade(true, root, "0.24.1").ok).toBe(true);
+    expect(upgrade({ check: true, root, version: "0.24.1" }).ok).toBe(true);
   });
 });
 
@@ -265,15 +265,15 @@ ${checkout}
     const root = tmpDir("upgrade-");
     const file = path.join(root, ".gitea/workflows/ci.yaml");
     writeFile(file, OLD_CI);
-    expect(upgrade(true, root).lines).toContain(
+    expect(upgrade({ check: true, root }).lines).toContain(
       "  .gitea/workflows/ci.yaml: the automerge job checks out the base branch"
     );
     expect(fs.readFileSync(file, "utf8")).toBe(OLD_CI);
-    expect(upgrade(false, root).ok).toBe(true);
+    expect(upgrade({ root }).ok).toBe(true);
     expect(fs.readFileSync(file, "utf8")).toBe(CI);
 
     fs.writeFileSync(file, CI.replace("github.base_ref", "github.head_ref"));
-    const { ok, lines } = upgrade(false, root);
+    const { ok, lines } = upgrade({ root });
     expect(ok).toBe(false);
     expect(lines[0]).toBe("To fix by hand:");
   });
@@ -330,20 +330,20 @@ describe("upgradeVscodeFile", () => {
   test("upgrade: .vscode/ created with --vscode only, then completed; comments kept as is", () => {
     const root = tmpDir("upgrade-vscode-");
     writeFiles(root, { ".sops.yaml": "" });
-    expect(upgrade(true, root).ok).toBe(true);
+    expect(upgrade({ check: true, root }).ok).toBe(true);
     expect(fs.existsSync(path.join(root, ".vscode"))).toBe(false);
 
-    const check = upgrade(true, root, undefined, true);
+    const check = upgrade({ check: true, root, vscode: true });
     expect(check.ok).toBe(false);
     expect(check.lines).toContain("  .vscode/settings.json: created");
-    expect(upgrade(false, root, undefined, true).ok).toBe(true);
+    expect(upgrade({ root, vscode: true }).ok).toBe(true);
     expect(fs.readFileSync(path.join(root, ".vscode/settings.json"), "utf8")).toBe(SETTINGS);
     // up to date, also without --vscode
-    expect(upgrade(true, root).ok).toBe(true);
+    expect(upgrade({ check: true, root }).ok).toBe(true);
 
     writeFile(path.join(root, ".vscode/extensions.json"), '{ "recommendations": [] }\n');
     writeFile(path.join(root, ".vscode/settings.json"), "{\n  // mine\n}\n");
-    const upgraded = upgrade(false, root);
+    const upgraded = upgrade({ root });
     expect(upgraded.ok).toBe(true);
     expect(upgraded.lines).toEqual([
       "Upgraded:",

@@ -106,7 +106,10 @@ export function validateEnv(env: string): void {
 }
 
 // Fails if `key` is not an age public key; a classic one only with `allowClassic`
-export function validateKey(key: string, allowClassic = false): void {
+export function validateKey(
+  key: string,
+  { allowClassic = false }: { readonly allowClassic?: boolean } = {}
+): void {
   if (isPostQuantum(key)) {
     return;
   }

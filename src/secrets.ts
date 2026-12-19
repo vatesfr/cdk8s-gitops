@@ -368,13 +368,9 @@ export interface EncryptOptions {
 // Encrypts secretsDir, the project built first (buildCommand: compiledSecretsDir,
 // environmentsModule). The code not in clear is decrypted there for the synth, and deleted
 // after: a secret can be changed alone, without decrypting the others, and a plain file missing
-// never deletes a secret (`secrets remove` does). `prune` as a boolean: the option prune.
-export function encryptSecrets(
-  project: ProjectConfig,
-  options: boolean | EncryptOptions = {}
-): void {
-  const { prune = false, clean = false } =
-    typeof options === "boolean" ? { prune: options } : options;
+// never deletes a secret (`secrets remove` does).
+export function encryptSecrets(project: ProjectConfig, options: EncryptOptions = {}): void {
+  const { prune = false, clean = false } = options;
   const config = fromCwd(project);
   const root = repositoryRoot(project.root);
   const notInClear = sourcesNotInClear(config);
@@ -610,9 +606,16 @@ function appSources(project: ProjectConfig, app: string): Map<string, Buffer> {
   return sources;
 }
 
-// Decrypts the code of the secrets into secretsDir: every file, or with `app` the code of this
-// app only (and the files it imports). `force` overwrites the local changes, which fail without.
-export function decryptSecrets(project: ProjectConfig, force = false, app?: string): void {
+export interface DecryptOptions {
+  // Overwrite the local changes, which fail without
+  readonly force?: boolean;
+  // The code of this app only (and the files it imports), not every file
+  readonly app?: string;
+}
+
+// Decrypts the code of the secrets into secretsDir: every file, or the code of one app
+export function decryptSecrets(project: ProjectConfig, options: DecryptOptions = {}): void {
+  const { force = false, app } = options;
   const config = fromCwd(project);
   const conflicts: string[] = [];
 
@@ -711,9 +714,18 @@ function appSecrets(
   return secrets;
 }
 
-// The code of the secrets, encrypted or in clear, sorted. The files in clear are compared with
-// their encrypted one if the key decrypts it (`decrypt`, default true): `clear` otherwise.
-export function listSecrets(project: ProjectConfig, decrypt = true): SecretsFile[] {
+export interface ListSecretsOptions {
+  // Compare the files in clear with their encrypted one, which needs a key that decrypts it
+  // (default true): `clear` otherwise
+  readonly decrypt?: boolean;
+}
+
+// The code of the secrets, encrypted or in clear, sorted
+export function listSecrets(
+  project: ProjectConfig,
+  options: ListSecretsOptions = {}
+): SecretsFile[] {
+  const { decrypt = true } = options;
   const config = fromCwd(project);
   const encrypted = walkFiles(config.encryptedSecretsDir, { ext: ".sops" }).map((f) =>
     path.relative(config.encryptedSecretsDir, f).replace(/\.sops$/, "")
