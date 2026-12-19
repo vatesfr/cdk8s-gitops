@@ -371,11 +371,16 @@ served podinfo podinfo 9898 '"message": "Hello from cdk8s-gitops"'
 module "6. A secret"
 # ---------------------------------------------------------------------------------------------
 ok mise secret-new podinfo
-has "Created src/secrets.example/podinfo.ts (commit it) and src/secrets/podinfo.ts: generic"
+has "Created src/secrets.example/podinfo.ts (commit it) and src/secrets/podinfo.ts: generic" \
+  "Added SECRETS.podinfo to src/config.ts, for the charts"
+contains cdk8s/src/config.ts 'export const SECRETS = {
+  podinfo: "podinfo"
+};'
 replace cdk8s/src/secrets/podinfo.ts 'password: "change-me"' \
   'message: "This message comes from a Secret encrypted with sops"'
 replace cdk8s/src/secrets.example/podinfo.ts 'password: "change-me"' 'message: "change-me"'
 
+replace $podinfo 'import { NAMESPACES } from "../config";' 'import { NAMESPACES, SECRETS } from "../config";'
 replace $podinfo 'import { PodSecurityContext, SecurityContext } from "../imports/k8s";' \
   'import { EnvVar, PodSecurityContext, SecurityContext } from "../imports/k8s";'
 replace $podinfo 'type Values = Omit<DeepPartial<PodinfoValues>, "podSecurityContext" | "securityContext"> & {
@@ -395,7 +400,7 @@ replace $podinfo '        ui: { message: "Hello from cdk8s-gitops", color: "#345
         extraEnvs: [
           {
             name: "PODINFO_UI_MESSAGE",
-            valueFrom: { secretKeyRef: { name: "podinfo", key: "message" } }
+            valueFrom: { secretKeyRef: { name: SECRETS.podinfo, key: "message" } }
           }
         ],'
 
@@ -430,13 +435,18 @@ fi
 served podinfo podinfo 9898 '"message": "This message comes from a Secret encrypted with sops"'
 
 step "Try a typo in the name of the Secret"
-replace $podinfo 'secretKeyRef: { name: "podinfo", key: "message" }' \
+replace $podinfo 'secretKeyRef: { name: SECRETS.podinfo, key: "message" }' \
+  'secretKeyRef: { name: SECRETS.podnifo, key: "message" }'
+ko mise synth
+has "podinfo.ts(34,56): error TS2551: Property 'podnifo' does not exist on type" \
+  "'{ podinfo: string; }'. Did you mean 'podinfo'?"
+replace $podinfo 'secretKeyRef: { name: SECRETS.podnifo, key: "message" }' \
   'secretKeyRef: { name: "podnifo", key: "message" }'
 ko mise synth
 has "Error: Secrets used that nothing creates (neither ../cdk8s-secrets/prod, nor a Secret or a Certificate of ../cdk8s-dist/prod, nor externalSecrets):" \
   "  podinfo: Deployment podinfo/podinfo uses podinfo/podnifo"
 replace $podinfo 'secretKeyRef: { name: "podnifo", key: "message" }' \
-  'secretKeyRef: { name: "podinfo", key: "message" }'
+  'secretKeyRef: { name: SECRETS.podinfo, key: "message" }'
 
 step "Change a value"
 ok mise secret-ls
@@ -584,21 +594,22 @@ fi
 module "9a. A pull Secret in two namespaces"
 # ---------------------------------------------------------------------------------------------
 ok mise secret-new docker-registry registry
-has "Created src/secrets.example/registry.ts (commit it) and src/secrets/registry.ts: docker-registry"
+has "Created src/secrets.example/registry.ts (commit it) and src/secrets/registry.ts: docker-registry" \
+  "Added SECRETS.registry to src/config.ts, for the charts"
+contains cdk8s/src/config.ts 'export const SECRETS = {
+  registry: "registry",
+  podinfo: "podinfo"
+};'
 registry=cdk8s/src/secrets/registry.ts
-replace $registry 'import { Chart, RegistryPullSecret } from "@vates/cdk8s-gitops";' \
-  'import { Chart, RegistryPullSecret } from "@vates/cdk8s-gitops";
-import { NAMESPACES, SECRETS } from "../config";'
-replace $registry '      name: "registry",
+replace $registry 'import { SECRETS } from "../config";' 'import { NAMESPACES, SECRETS } from "../config";'
+replace $registry '      name: SECRETS.registry,
       namespaces: ["default"],' '      name: SECRETS.registry,
       namespaces: [NAMESPACES.hello, NAMESPACES.podinfo],'
 replace $registry 'username: "change-me", password: "change-me"' \
   'username: "training", password: "s3cr3t"'
-replace cdk8s/src/config.ts "export const SECRETS = {};" 'export const SECRETS = { registry: "registry" };'
 replace $hello 'import { NAMESPACES } from "../config";' 'import { NAMESPACES, SECRETS } from "../config";'
 replace $hello "            containers: [" "            imagePullSecrets: [{ name: SECRETS.registry }],
             containers: ["
-replace $podinfo 'import { NAMESPACES } from "../config";' 'import { NAMESPACES, SECRETS } from "../config";'
 replace $podinfo '        ui: { color: "#34577c" },' \
   '        serviceAccount: { enabled: true, imagePullSecrets: [{ name: SECRETS.registry }] },
         ui: { color: "#34577c" },'
@@ -640,9 +651,9 @@ replace $hello "            imagePullSecrets: [{ name: SECRETS.registry }],
 " ""
 replace $podinfo "        serviceAccount: { enabled: true, imagePullSecrets: [{ name: SECRETS.registry }] }," \
   "        serviceAccount: { enabled: true },"
-replace cdk8s/src/config.ts 'export const SECRETS = { registry: "registry" };' "export const SECRETS = {};"
+replace cdk8s/src/config.ts '  registry: "registry",
+' ""
 replace $hello 'import { NAMESPACES, SECRETS } from "../config";' 'import { NAMESPACES } from "../config";'
-replace $podinfo 'import { NAMESPACES, SECRETS } from "../config";' 'import { NAMESPACES } from "../config";'
 ok mise format
 ok mise synth
 ok git add -A

@@ -19,10 +19,12 @@ mise secret-new podinfo
 
 ```
 Created src/secrets.example/podinfo.ts (commit it) and src/secrets/podinfo.ts: generic
+Added SECRETS.podinfo to src/config.ts, for the charts
 ```
 
-Both files hold a Secret `podinfo` with one key, `password: "change-me"`. Replace that key with
-`message`, the one podinfo will read:
+Both files hold a Secret `podinfo` with one key, `password: "change-me"`, named from `SECRETS`
+(`name: SECRETS.podinfo`): `SECRETS` in `cdk8s/src/config.ts` holds the names of the Secrets,
+for the charts that use them. Replace that key with `message`, the one podinfo will read:
 
 - in `cdk8s/src/secrets/podinfo.ts`, the real value:
 
@@ -40,6 +42,8 @@ In `cdk8s/src/charts/podinfo.ts`, type `extraEnvs` with the `EnvVar` of the API 
 `ui.message` with an environment variable read from the Secret:
 
 ```ts
+import { NAMESPACES, SECRETS } from "../config";
+// ...
 import { EnvVar, PodSecurityContext, SecurityContext } from "../imports/k8s";
 
 type Values = Omit<
@@ -56,7 +60,7 @@ type Values = Omit<
         extraEnvs: [
           {
             name: "PODINFO_UI_MESSAGE",
-            valueFrom: { secretKeyRef: { name: "podinfo", key: "message" } }
+            valueFrom: { secretKeyRef: { name: SECRETS.podinfo, key: "message" } }
           }
         ],
 ```
@@ -128,8 +132,15 @@ Flux decrypted the Secret with the key `sops-age` of the cluster. podinfo waited
     - name: secrets
 ```
 
-**Try** a typo in the name of the Secret, `secretKeyRef: { name: "podnifo", ... }`, then
-`mise synth`:
+**Try** a typo in the name of the Secret, `SECRETS.podnifo`, then `mise synth`:
+
+```
+src/charts/podinfo.ts(34,56): error TS2551: Property 'podnifo' does not exist on type
+'{ podinfo: string; }'. Did you mean 'podinfo'?
+```
+
+The compiler knows the names of `SECRETS`. Now the name as a string, `name: "podnifo"`, as a
+chart or a value written by hand would have it:
 
 ```
 Error: Secrets used that nothing creates (neither ../cdk8s-secrets/prod, nor a Secret or a Certificate of ../cdk8s-dist/prod, nor externalSecrets):
@@ -137,7 +148,7 @@ Error: Secrets used that nothing creates (neither ../cdk8s-secrets/prod, nor a S
 Removed (secrets remove) or misspelled: fix the code using it. Created by an operator or by hand: add it to externalSecrets ("<namespace>/<name>")
 ```
 
-Put the name back. The names of the Secrets are not encrypted: the synth checks them without a
+Put `SECRETS.podinfo` back. The names of the Secrets are not encrypted: the synth checks them without a
 key. A Secret that an operator or a person creates goes in `externalSecrets`, in the call of
 `fluxApps` of `main.ts`.
 
