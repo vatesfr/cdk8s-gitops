@@ -63,7 +63,7 @@ function mergeSchemas(a: JSONSchema, b: JSONSchema): JSONSchema {
 // its values.yaml (inferValuesSchema). Undefined when it has neither
 function chartValuesSchema(
   dir: string,
-  root = "."
+  root: string
 ): { schema: JSONSchema; source: string } | undefined {
   const at = (file: string) => (path.isAbsolute(file) ? file : path.join(root, file));
   const schemaFile = path.join(dir, "values.schema.json");

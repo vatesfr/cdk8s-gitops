@@ -17,7 +17,7 @@ const tmpdir = (): string => tmpDir("imports-test-");
 
 describe("collectVendoredCrds", () => {
   test("[] when the directory does not exist", () => {
-    expect(collectVendoredCrds(path.join(tmpdir(), "missing"))).toEqual([]);
+    expect(collectVendoredCrds(path.join(tmpdir(), "missing"), ".")).toEqual([]);
   });
 
   test("one import per .yaml file, named after the file (.source, metadata ignored)", () => {
@@ -27,7 +27,7 @@ describe("collectVendoredCrds", () => {
     fs.writeFileSync(path.join(dir, "README.md"), "x");
     // the metadata of a Cluster API provider: not a CRD
     fs.writeFileSync(path.join(dir, "capi.metadata.yaml"), "kind: Metadata");
-    expect(collectVendoredCrds(dir)).toEqual([`capi:=${path.join(dir, "capi.yaml")}`]);
+    expect(collectVendoredCrds(dir, ".")).toEqual([`capi:=${path.join(dir, "capi.yaml")}`]);
   });
 });
 
@@ -52,7 +52,7 @@ describe("collectLocalCrds", () => {
     // not a -crds directory
     fs.writeFileSync(path.join(dir, "c", "CustomResourceDefinition.baz.example.com.k8s.yaml"), "");
 
-    expect(collectLocalCrds(dir).map((i) => i.split(":=")[0])).toEqual(["foo", "bar"]);
+    expect(collectLocalCrds(dir, ".").map((i) => i.split(":=")[0])).toEqual(["foo", "bar"]);
   });
 
   test("several environments: their CRDs, once each, the first environment first", () => {
@@ -66,7 +66,7 @@ describe("collectLocalCrds", () => {
     const foo = crdFile("b", "foo.example.com");
     crdFile("a", "foo.example.com");
     const bar = crdFile("a", "bar.example.com");
-    expect(collectLocalCrds([path.join(dir, "b"), path.join(dir, "a")])).toEqual([
+    expect(collectLocalCrds([path.join(dir, "b"), path.join(dir, "a")], ".")).toEqual([
       `foo:=${foo}`,
       `bar:=${bar}`
     ]);
