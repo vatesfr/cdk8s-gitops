@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.34.0
 
 - The functions of `@vates/cdk8s-gitops/tooling` take their options in an object, no longer as positional booleans: `vendor(config, { force })`, `newApp(config, { name, chart, resource, format })`, `newSecret(config, { name, type, format })`, `decryptSecrets(project, { force, app })`, `listSecrets(project, { decrypt })`, `runCi(config, { skip, run })`, `generateHelmValuesTypes(chartDirs, outDir, { root })`. `encryptSecrets(project, true)` (prune as a boolean) is no longer accepted. The commands and the mise tasks are unchanged
 - The functions of the secrets (`encryptSecrets`, `decryptSecrets`, `listSecrets`, `removeSecrets`, `reencryptSecrets`) take `sops` in their options, the interface `Sops` (decrypt, encrypt, update the keys, rotate): a script or a test gives another one, the sops of the machine by default
