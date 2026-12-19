@@ -8,6 +8,7 @@ import { manifestDigest, RegistryAuths } from "./registry";
 import { mapInBatches } from "./util";
 import { urlSourcePath } from "./vendor-layout";
 import { runShell } from "./process";
+import { CONSOLE, Reporter } from "./report";
 
 // The commands of the lock of the images (image-lock.ts): `pin-images` writes it from the
 // registries, `check-images` checks the project against it.
@@ -137,10 +138,11 @@ export async function pinImages(
 // the manifests with the new digests. Whether it succeeded
 export async function pinProjectImages(
   config: ProjectConfig,
-  options: PinImagesOptions = {}
+  options: PinImagesOptions & { readonly reporter?: Reporter } = {}
 ): Promise<boolean> {
-  const { ok, changed, lines } = await pinImages(config, options);
-  lines.forEach((line) => (ok ? console.log : console.error)(line));
+  const { reporter = CONSOLE, ...pinOptions } = options;
+  const { ok, changed, lines } = await pinImages(config, pinOptions);
+  lines.forEach((line) => (ok ? reporter.info(line) : reporter.warn(line)));
   if (changed) {
     const synth = runShell(config.synthCommand, {
       cwd: config.root,

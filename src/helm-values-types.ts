@@ -2,6 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import type { JSONSchema } from "json-schema-to-typescript";
 import { readJson, readYaml } from "./files";
+import { CONSOLE, Reporter } from "./report";
 
 export function toPascal(name: string): string {
   return name
@@ -129,11 +130,19 @@ function isObject(value: unknown): value is Record<string, unknown> {
 // a removed chart leaves no types behind.
 // `chartDirs` and `outDir` relative to `root` (the project), unless absolute: the paths of the
 // banners and of the messages
+export interface HelmValuesTypesOptions {
+  // the project (default: the working directory)
+  readonly root?: string;
+  // the types generated and the charts skipped (default: the console)
+  readonly reporter?: Reporter;
+}
+
 export async function generateHelmValuesTypes(
   chartDirs: string[],
   outDir: string,
-  root = "."
+  options: HelmValuesTypesOptions = {}
 ): Promise<void> {
+  const { root = ".", reporter = CONSOLE } = options;
   const at = (file: string) => (path.isAbsolute(file) ? file : path.join(root, file));
   // loaded here only: it loads Prettier on import, with a dynamic import that fails in Jest
   const { compile } = await import("json-schema-to-typescript");
@@ -143,7 +152,7 @@ export async function generateHelmValuesTypes(
   for (const dir of chartDirs) {
     const found = chartValuesSchema(dir, root);
     if (!found) {
-      console.log(`No values.schema.json nor values.yaml in ${dir}, skipping types`);
+      reporter.info(`No values.schema.json nor values.yaml in ${dir}, skipping types`);
       continue;
     }
     const { schema, source } = found;
@@ -159,12 +168,12 @@ export async function generateHelmValuesTypes(
         cwd: at(dir)
       });
     } catch (err) {
-      console.warn(`Failed to generate types from ${source}, skipping: ${err}`);
+      reporter.warn(`Failed to generate types from ${source}, skipping: ${err}`);
       continue;
     }
 
     const dest = path.join(outDir, `${chartName}.ts`);
     fs.writeFileSync(at(dest), ts);
-    console.log(`Generated ${dest} (${typeName})`);
+    reporter.info(`Generated ${dest} (${typeName})`);
   }
 }

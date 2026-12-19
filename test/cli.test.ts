@@ -80,7 +80,7 @@ test("the arguments of a command, parsed", async () => {
   expect(vendor).toHaveBeenCalledWith(DEFAULT_CONFIG, { force: true });
 
   expect(await main(["ci", "--skip", "a,b", "--skip", "c"])).toBe(0);
-  expect(runCi).toHaveBeenCalledWith(DEFAULT_CONFIG, ["a", "b", "c"]);
+  expect(runCi).toHaveBeenCalledWith(DEFAULT_CONFIG, { skip: ["a", "b", "c"] });
   expect(log).toHaveBeenLastCalledWith("\nCI OK: 1 steps");
 
   expect(await main(["new", "x", "--chart", "y", "--resource"])).toBe(0);

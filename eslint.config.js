@@ -32,6 +32,7 @@ const TOOLING = [
   "pin-images",
   "process",
   "renovate-preset",
+  "report",
   "secrets",
   "secrets-age",
   "secrets-check",

@@ -24,7 +24,7 @@ export {
 // The commands
 export { vendor, VendorOptions } from "./vendor";
 export { updateImports } from "./imports";
-export { generateHelmValuesTypes } from "./helm-values-types";
+export { generateHelmValuesTypes, HelmValuesTypesOptions } from "./helm-values-types";
 export { checkSynth, kubeconform } from "./checks";
 export { checkImages, distImages, tagOnlyImages } from "./check-images";
 export { manifestDigest } from "./registry";
@@ -39,7 +39,8 @@ export {
 export { checkNamespaces } from "./check-namespaces";
 export { checkVendor } from "./check-vendor";
 export { checkVersions } from "./check-versions";
-export { CI_COMMANDS, CiResult, ciSummary, runCi } from "./ci";
+export { CI_COMMANDS, CiOptions, CiResult, ciSummary, runCi } from "./ci";
+export { collectingReporter, CONSOLE, Reporter } from "./report";
 export { newApp, NewAppOptions } from "./new-app";
 export { isSecretType, newSecret, NewSecretOptions, SECRET_TYPES, SecretType } from "./new-secret";
 export { init } from "./init";
