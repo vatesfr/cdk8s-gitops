@@ -1,10 +1,10 @@
-import { spawnSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { parseAllDocuments, stringify } from "yaml";
 import { kubeMinorVersion } from "./charts-yaml";
 import { HELM_API_VERSIONS } from "./helm";
 import { CrdSource, crdsDirOf } from "./vendor-layout";
+import { runProcess } from "./process";
 
 // The CRDs of the vendored sources that deploy some (crdSources: the Helm charts, the files of
 // `manifests`), one file each in the directory next to the source (crdsDirOf), for
@@ -52,7 +52,7 @@ function renderChart(dir: string, values: Record<string, unknown>, k8sApiVersion
   }
   args.push("--skip-tests", "--values", "-");
   // the values on stdin: JSON is YAML
-  return spawnSync("helm", args, { input: JSON.stringify(values), maxBuffer: 256 * 1024 * 1024 });
+  return runProcess("helm", args, { input: JSON.stringify(values), stderr: "pipe" });
 }
 
 export function renderCrds(source: CrdSource, root = ".", k8sApiVersion?: string): RenderedCrds {

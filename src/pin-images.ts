@@ -1,4 +1,3 @@
-import { execSync } from "child_process";
 import * as fs from "fs";
 import { parseAllDocuments } from "yaml";
 import { loadChartsYaml } from "./charts-yaml";
@@ -8,6 +7,7 @@ import { ImageLock, imageLockText, isPinned, pinImage, readImageLock } from "./i
 import { manifestDigest, RegistryAuths } from "./registry";
 import { mapInBatches } from "./util";
 import { urlSourcePath } from "./vendor-layout";
+import { runShell } from "./process";
 
 // The commands of the lock of the images (image-lock.ts): `pin-images` writes it from the
 // registries, `check-images` checks the project against it.
@@ -142,7 +142,15 @@ export async function pinProjectImages(
   const { ok, changed, lines } = await pinImages(config, options);
   lines.forEach((line) => (ok ? console.log : console.error)(line));
   if (changed) {
-    execSync(config.synthCommand, { cwd: config.root, stdio: "inherit" });
+    const synth = runShell(config.synthCommand, {
+      cwd: config.root,
+      stdin: "inherit",
+      stdout: "inherit",
+      stderr: "inherit"
+    });
+    if (synth.status !== 0) {
+      throw new Error(`${config.synthCommand} failed (exit ${synth.status})`);
+    }
   }
   return ok;
 }

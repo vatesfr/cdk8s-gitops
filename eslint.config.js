@@ -30,6 +30,7 @@ const TOOLING = [
   "new-app",
   "new-secret",
   "pin-images",
+  "process",
   "renovate-preset",
   "secrets",
   "secrets-age",
@@ -59,6 +60,19 @@ module.exports = tseslint.config(
   },
   {
     rules: { "@typescript-eslint/no-explicit-any": "off" }
+  },
+  {
+    // the child processes start in process.ts (AGENTS.md); automerge-cli holds the token and
+    // imports the modules of node only, cilium-preflight is of the runtime
+    files: ["src/**/*.ts"],
+    ignores: ["src/process.ts", "src/automerge-cli.ts", "src/cilium-preflight.ts"],
+    // the rule of typescript-eslint: the one of eslint is set below, for the tooling
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        { paths: [{ name: "child_process", message: "through src/process.ts (AGENTS.md)" }] }
+      ]
+    }
   },
   {
     files: ["src/**/*.ts"],

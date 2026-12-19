@@ -1,6 +1,6 @@
-import { spawnSync } from "child_process";
 import * as path from "path";
 import { CiStep, ProjectConfig } from "./config";
+import { runProcess, runShell } from "./process";
 
 // `cdk8s-gitops ci [--skip <step>,...]`: the checks of the project, the steps of ciSteps in
 // order, as the CI runs them and `mise ci` locally (one list, not one per runner). Every step
@@ -47,12 +47,10 @@ export function resolveCiSteps(steps: readonly CiStep[]): ResolvedCiStep[] {
 
 // Runs a step in `cwd` (the project), its output as is: its exit code
 function runStep(step: ResolvedCiStep, cwd: string): number {
+  const shown = { cwd, stdin: "inherit", stdout: "inherit", stderr: "inherit" } as const;
   const result = step.cdk8sGitops
-    ? spawnSync(process.execPath, [path.join(__dirname, "cli.js"), ...step.cdk8sGitops], {
-        cwd,
-        stdio: "inherit"
-      })
-    : spawnSync(step.run, { cwd, shell: true, stdio: "inherit" });
+    ? runProcess(process.execPath, [path.join(__dirname, "cli.js"), ...step.cdk8sGitops], shown)
+    : runShell(step.run, shown);
   return result.status ?? 1;
 }
 

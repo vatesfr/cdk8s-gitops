@@ -1,4 +1,3 @@
-import { spawnSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { isDeepStrictEqual } from "util";
@@ -17,6 +16,7 @@ import { KEBAB } from "./new-secret";
 import { sopsDecrypt, sopsEncrypt, SopsType } from "./sops";
 import { checkSopsConfig } from "./sops-config";
 import { CustomApp } from "./app";
+import { runShell } from "./process";
 
 // Secrets are written as cdk8s code in secretsDir (gitignored), never committed in clear.
 // - `secrets encrypt` encrypts secretsDir/**/* into encryptedSecretsDir/**/*.sops (to share
@@ -394,10 +394,11 @@ export function encryptSecrets(project: ProjectConfig, options: EncryptOptions =
         `Decrypted for the synth, deleted after: ${decrypted.map((f) => shown(project, f)).join(", ")}`
       );
     }
-    const build = spawnSync(project.buildCommand, {
-      shell: true,
-      stdio: "inherit",
-      cwd: project.root
+    const build = runShell(project.buildCommand, {
+      cwd: project.root,
+      stdin: "inherit",
+      stdout: "inherit",
+      stderr: "inherit"
     });
     if (build.status !== 0) {
       throw new Error(`${project.buildCommand} failed (exit ${build.status})`);
