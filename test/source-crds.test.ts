@@ -23,15 +23,15 @@ function project(): { root: string; source: CrdSource } {
 
 describe("renderCrds", () => {
   test("a chart: the CRDs of crds/, those of its templates with crdValues, nothing else", () => {
-    expect([...renderCrds(chart()).files.keys()]).toEqual(["widgets.example.com.yaml"]);
-    const { files } = renderCrds(chart({ crds: { enabled: true } }));
+    expect([...renderCrds(chart(), ".").files.keys()]).toEqual(["widgets.example.com.yaml"]);
+    const { files } = renderCrds(chart({ crds: { enabled: true } }), ".");
     expect([...files.keys()]).toEqual(["gadgets.example.com.yaml", "widgets.example.com.yaml"]);
     expect(files.get("gadgets.example.com.yaml")).toMatch(/^apiVersion: apiextensions/);
     expect(files.get("gadgets.example.com.yaml")).toContain("kind: Gadget");
   });
 
   test("a chart that does not render: its error, no CRD", () => {
-    const { files, error } = renderCrds(chart({ fail: true }));
+    const { files, error } = renderCrds(chart({ fail: true }), ".");
     expect(files.size).toBe(0);
     expect(error).toContain("a value is required");
   });

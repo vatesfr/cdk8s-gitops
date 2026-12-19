@@ -76,7 +76,7 @@ function filesOf(dirs: readonly string[], root: string): string[] {
 // cdk8s.yaml), unless absolute
 export function collectLocalCrds(
   dists: string | readonly string[],
-  root = ".",
+  root: string,
   sourceDirs: readonly string[] = []
 ): string[] {
   const imports: string[] = [];
@@ -101,7 +101,7 @@ export function collectLocalCrds(
 // `<name>:=<file>` for each <name>.yaml of a vendor directory (the .source markers and the
 // metadata of the Cluster API providers, <name>.metadata.yaml, ignored). `dir` relative to
 // `root`, unless absolute
-export function collectVendoredCrds(dir: string, root = "."): string[] {
+export function collectVendoredCrds(dir: string, root: string): string[] {
   const at = path.isAbsolute(dir) ? dir : path.join(root, dir);
   if (!fs.existsSync(at)) {
     return [];
