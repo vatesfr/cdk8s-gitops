@@ -1,4 +1,3 @@
-import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -16,6 +15,7 @@ import {
 import { AgeKey, isPostQuantum, SopsConfig, validateKey } from "./sops-config";
 import { sopsRotate, sopsUpdateKeys, SopsType } from "./sops";
 import { errorMessage } from "./util";
+import { processOutput } from "./process";
 
 // `cdk8s-gitops secrets age list|add|remove|rename`: the age keys of .sops.yaml (sops-config),
 // who can decrypt what. They change .sops.yaml only, no key needed: a newcomer adds their own
@@ -109,7 +109,7 @@ export function localRecipients(): string[] {
   const keyFile = process.env.SOPS_AGE_KEY_FILE ?? path.join(configDir, "sops", "age", "keys.txt");
   const recipients = (input: string | Buffer): string[] => {
     try {
-      return execFileSync("age-keygen", ["-y"], { input, stdio: ["pipe", "pipe", "ignore"] })
+      return processOutput("age-keygen", ["-y"], { input, stderr: "ignore" })
         .toString()
         .split("\n")
         .map((l) => l.trim())

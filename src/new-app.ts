@@ -1,4 +1,3 @@
-import { spawnSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { ProjectConfig, projectPath } from "./config";
@@ -8,6 +7,7 @@ import { fillTemplate } from "./templates";
 import { addArrayEntry, addImport, addObjectEntry, modulePath } from "./source-edit";
 import { errorMessage, escapeRegExp } from "./util";
 import { toKey } from "./vendor-layout";
+import { runProcess } from "./process";
 
 // `cdk8s-gitops new <name> [--resource] [--chart <chart>]`: the scaffold of a new app. Its
 // chart in chartsDir (a vendored Helm chart, else plain Kubernetes resources), its namespace
@@ -239,9 +239,9 @@ export function writeChanges(
   }
   messages.forEach((m) => console.log(m));
   if (format) {
-    const prettier = spawnSync("npx", ["--no-install", "prettier", "--write", ...files.keys()], {
+    const prettier = runProcess("npx", ["--no-install", "prettier", "--write", ...files.keys()], {
       cwd: config.root,
-      stdio: ["ignore", "ignore", "inherit"]
+      stdout: "ignore"
     });
     if (prettier.status !== 0) {
       console.warn("Not formatted: Prettier failed or is not installed");

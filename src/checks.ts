@@ -1,4 +1,3 @@
-import { spawnSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { kubeMinorVersion, loadChartsYaml } from "./charts-yaml";
@@ -6,6 +5,10 @@ import { ProjectConfig, projectPath } from "./config";
 import { CRD_SCHEMA_LOCATION, writeCrdSchemas } from "./crd-schemas";
 import { withTempDir } from "./files";
 import { git } from "./git";
+import { runProcess, runShell } from "./process";
+
+// the output of the commands shown as they run
+const SHOWN = { stdin: "inherit", stdout: "inherit", stderr: "inherit" } as const;
 
 // `cdk8s-gitops synth`: `cdk8s synth`, which empties its output directory before running
 // the app, and the app synthesizes its apps one by one: one that fails (a missing input, a
@@ -20,14 +23,14 @@ export function safeSynth(
   dir = config.root
 ): number {
   const [file, ...args] = command;
-  const synth = spawnSync(file, args, { cwd: dir, stdio: "inherit" });
+  const synth = runProcess(file, args, { cwd: dir, ...SHOWN });
   if (synth.status === 0) {
     return 0;
   }
   const restored = [
     ["checkout", "--", config.distDir],
     ["clean", "-fdq", "--", config.distDir]
-  ].every((git) => spawnSync("git", git, { cwd: dir, stdio: "inherit" }).status === 0);
+  ].every((git) => runProcess("git", git, { cwd: dir, ...SHOWN }).status === 0);
   console.error(
     restored
       ? `ERROR: the synth failed: ${config.distDir} restored from git`
@@ -43,7 +46,7 @@ export function safeSynth(
 // committed); in a CI, the index is the commit.
 export function checkSynth(config: ProjectConfig, cwd = config.root): string[] {
   fs.rmSync(path.resolve(cwd, config.distDir), { recursive: true, force: true });
-  const synth = spawnSync(config.synthCommand, { shell: true, stdio: "inherit", cwd });
+  const synth = runShell(config.synthCommand, { cwd, ...SHOWN });
   if (synth.status !== 0) {
     throw new Error(`${config.synthCommand} failed (exit ${synth.status})`);
   }
@@ -79,9 +82,9 @@ export function kubeconform(config: ProjectConfig): number {
   return withTempDir("crd-schemas-", (crdSchemaDir) => {
     const count = writeCrdSchemas(config, crdSchemaDir);
     console.log(`${count} schemas from the CRDs of the project`);
-    const run = spawnSync("kubeconform", kubeconformArgs(config, crdSchemaDir), {
+    const run = runProcess("kubeconform", kubeconformArgs(config, crdSchemaDir), {
       cwd: config.root,
-      stdio: "inherit"
+      ...SHOWN
     });
     if (run.error) {
       throw run.error;

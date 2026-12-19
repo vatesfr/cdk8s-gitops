@@ -26,8 +26,10 @@ to fix it.
 - **Output.** New code returns its messages, and the CLI (`src/cli.ts`) prints them. Do not add
   `console.log` to a module of logic. Some older modules (`secrets.ts`, `vendor.ts`) still print:
   do not copy them.
-- **External commands.** Through the existing wrappers (`sops.ts`, `git.ts`, `execCmd` of
-  `vendor.ts`), not a new `spawnSync` in a module of logic.
+- **External commands.** Through `process.ts` (`runProcess`, `runShell`, `processOutput`,
+  `runProcessAsync`), or the adapters built on it (`git.ts`, `sops.ts`): never `child_process`
+  in another module, but `automerge-cli.ts` (kept to the modules of node: it holds the token)
+  and `cilium-preflight.ts` (runtime, its runner a parameter).
 - **The working directory.** Pass the project (`ProjectConfig`, its `root`) explicitly; do not
   add a new dependency on `process.cwd()`.
 - **Parameters.** A new optional parameter goes in an options object, not after positional

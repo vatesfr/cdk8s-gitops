@@ -1,9 +1,6 @@
-import { execFileSync } from "child_process";
+import { processOutput } from "./process";
 
 // git, for the tooling: its output as is (NUL-separated with -z, see nulSeparated).
-
-// `git ls-files`, `git show` of a large file: more than the 1 MiB of execFileSync
-const MAX_BUFFER = 256 * 1024 * 1024;
 
 export interface GitOptions {
   // the working directory (default: the current one)
@@ -14,10 +11,9 @@ export interface GitOptions {
 
 // The output of `git <args>`; throws if git fails
 export function git(args: readonly string[], options: GitOptions = {}): Buffer {
-  return execFileSync("git", args, {
+  return processOutput("git", args, {
     cwd: options.cwd,
-    maxBuffer: MAX_BUFFER,
-    ...(options.quiet ? { stdio: ["ignore", "pipe", "pipe"] } : {})
+    stderr: options.quiet ? "pipe" : "inherit"
   });
 }
 

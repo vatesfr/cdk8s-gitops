@@ -1,4 +1,3 @@
-import { spawn } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { formatChartsYaml, GitRepository, HelmChart, loadChartsYaml } from "./charts-yaml";
@@ -19,6 +18,7 @@ import {
   vendoredSources,
   vendorPaths
 } from "./vendor-layout";
+import { runProcessAsync } from "./process";
 
 // Downloads what charts.yaml declares into the vendor directory (committed: the synth needs
 // no network, and a bump is a reviewable diff), and generates the module of their paths
@@ -29,6 +29,9 @@ import {
 // True when a file vendored from a URL must be (re)downloaded: when forced, when the file is
 // missing, or when its recorded source URL differs from the one now declared in charts.yaml
 // (a revision bump: the file name stays the same, the .source marker tells the change).
+// a command, its output if it fails
+const execCmd = (...args: string[]) => runProcessAsync(args[0], args.slice(1));
+
 export function needsDownload(
   exists: boolean,
   recordedUrl: string | undefined,
@@ -36,29 +39,6 @@ export function needsDownload(
   force = false
 ): boolean {
   return force || !exists || recordedUrl !== url;
-}
-
-function execCmd(...args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    // the environment of `process` named: in Jest, the one of the test (a copy), which the
-    // default (the environment of node) is not
-    const proc = spawn(args[0], args.slice(1), {
-      stdio: ["ignore", "pipe", "pipe"],
-      env: process.env
-    });
-    const chunks: Buffer[] = [];
-    proc.stdout?.on("data", (d) => chunks.push(d));
-    proc.stderr?.on("data", (d) => chunks.push(d));
-    proc.on("error", reject);
-    proc.on("close", (code) => {
-      const out = Buffer.concat(chunks).toString();
-      if (code !== 0) {
-        reject(new Error(out));
-      } else {
-        resolve(out);
-      }
-    });
-  });
 }
 
 async function vendorHelm(chart: HelmChart, dest: string, force: boolean): Promise<void> {

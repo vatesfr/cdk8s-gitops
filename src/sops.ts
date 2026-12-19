@@ -1,5 +1,5 @@
-import { execFileSync } from "child_process";
 import * as path from "path";
+import { processOutput } from "./process";
 
 // sops, for the secrets: the creation rules of the .sops.yaml of the repository (or `config`)
 // select the age recipients from the path of the encrypted file.
@@ -8,17 +8,12 @@ import * as path from "path";
 // synthesizes (YAML: only the values encrypted, the rest readable in a diff)
 export type SopsType = "binary" | "yaml";
 
-const MAX_BUFFER = 64 * 1024 * 1024;
-
 const typeArgs = (type: SopsType): string[] => ["--input-type", type, "--output-type", type];
 
 // The plain content of the encrypted `file`; the error of sops shown
 export function sopsDecrypt(file: string, type: SopsType): Buffer {
   try {
-    return execFileSync("sops", ["decrypt", ...typeArgs(type), file], {
-      stdio: ["ignore", "pipe", "inherit"],
-      maxBuffer: MAX_BUFFER
-    });
+    return processOutput("sops", ["decrypt", ...typeArgs(type), file]);
   } catch {
     throw new Error(
       `Cannot decrypt ${file} (see the sops error above): your age private key must be in ` +
@@ -42,7 +37,7 @@ export function sopsEncrypt(
   type: SopsType,
   options: SopsEncryptOptions = {}
 ): Buffer {
-  return execFileSync(
+  return processOutput(
     "sops",
     [
       // a global flag: before the subcommand
@@ -53,7 +48,7 @@ export function sopsEncrypt(
       ...typeArgs(type),
       src
     ],
-    { stdio: ["ignore", "pipe", options.stderr ?? "inherit"], maxBuffer: MAX_BUFFER }
+    { stderr: options.stderr ?? "inherit" }
   );
 }
 
@@ -89,11 +84,11 @@ function sopsFailed(err: unknown): Error {
 // its values unchanged, only its recipients (needs the private key of one of them)
 export function sopsUpdateKeys(file: string, type: SopsType, config: string): void {
   try {
-    execFileSync(
+    processOutput(
       "sops",
       ["--config", config, "updatekeys", "--yes", "--input-type", type, file],
       // its stderr lists the keys: shown only if it fails
-      { stdio: ["ignore", "ignore", "pipe"], maxBuffer: MAX_BUFFER }
+      { stderr: "pipe" }
     );
   } catch (err) {
     throw sopsFailed(err);
@@ -110,7 +105,7 @@ export function sopsRotate(
   rm: readonly string[]
 ): void {
   try {
-    execFileSync(
+    processOutput(
       "sops",
       [
         "rotate",
@@ -120,7 +115,7 @@ export function sopsRotate(
         ...(rm.length > 0 ? ["--rm-age", rm.join(",")] : []),
         file
       ],
-      { stdio: ["ignore", "ignore", "pipe"], maxBuffer: MAX_BUFFER }
+      { stderr: "pipe" }
     );
   } catch (err) {
     throw sopsFailed(err);
