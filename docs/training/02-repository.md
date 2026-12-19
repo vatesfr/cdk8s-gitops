@@ -12,7 +12,7 @@ git remote add origin http://training:training@localhost:3000/training/demo.git
 ## `init`
 
 ```bash
-npx --yes @vates/cdk8s-gitops@0.33.0 init \
+npx --yes @vates/cdk8s-gitops@0.33.1 init \
   --age-recipient "me=$(grep -o 'age1pq1[0-9a-z]*' ~/.config/sops/age/keys.txt | head -n 1)" \
   --k8s-version 1.37.0 \
   --git-url http://gitea-http.gitea.svc.cluster.local:3000/training/demo.git \
@@ -48,12 +48,13 @@ Then the Flux of the cluster: README.md
 | --- | --- |
 | `mise.toml` | the tools (node, helm, kubectl, sops, age...) and the tasks (`mise synth`, `mise ci`...) |
 | `cdk8s/src/main.ts` | **`APPS`**: the apps, each one a directory of `cdk8s-dist/prod/` |
-| `cdk8s/src/config.ts` | **`NAMESPACES`** and their Pod Security level (`restricted` by default) |
+| `cdk8s/src/config.ts` | **`NAMESPACES`** and their Pod Security level (`restricted` by default); **`SECRETS`**, the names of the Secrets |
 | `cdk8s/src/environments.ts` | the clusters (here `prod`) and the branch their Flux follows |
 | `cdk8s/charts.yaml` | what comes from outside: Helm charts, manifests, CRDs |
 | `cdk8s/test/clusters.test.ts` | the tests: Pod Security, namespaces |
 | `.sops.yaml` | who can decrypt what |
 | `.githooks/pre-commit` | refuses a secret in clear |
+| `.vscode/` | the extensions VS Code proposes, Prettier on save, the generated files read-only |
 | `README.md` | how to use the repository, the bootstrap of Flux included |
 
 Open `cdk8s/src/main.ts`: `APPS` has one app, `namespaces`. Below, the loop synthesizes each
@@ -87,8 +88,8 @@ by object. Look at:
   `sops-age`;
 - `Namespace.flux-system.k8s.yaml`: the labels `pod-security.kubernetes.io/*: restricted`.
 
-Open the repository in the editor, `code .`: the completion needs `node_modules` and the types
-of the import, it works from now on.
+Open the repository in the editor, `code .` (it proposes the extensions of `.vscode/` if they are
+missing): the completion needs `node_modules` and the types of the import, it works from now on.
 
 ## The CI, locally
 

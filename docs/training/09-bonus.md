@@ -13,10 +13,11 @@ mise secret-new docker-registry registry
 
 ```
 Created src/secrets.example/registry.ts (commit it) and src/secrets/registry.ts: docker-registry
+Added SECRETS.registry to src/config.ts, for the charts
 ```
 
-In `cdk8s/src/secrets/registry.ts`, the namespaces and the credentials (any value: the images of
-the training are public):
+In `cdk8s/src/secrets/registry.ts`, the namespaces (`NAMESPACES` imported next to `SECRETS`)
+and the credentials (any value: the images of the training are public):
 
 ```ts
 import { NAMESPACES, SECRETS } from "../config";
@@ -28,14 +29,8 @@ new RegistryPullSecret(this, "registry", {
 });
 ```
 
-`SECRETS`, in `cdk8s/src/config.ts`, holds the names of the Secrets, for the charts that use
-them:
-
-```ts
-export const SECRETS = { registry: "registry" };
-```
-
-The pods use it, in `hello.ts` in the spec of the pod:
+The pods use `SECRETS.registry`, in `hello.ts` in the spec of the pod (`SECRETS` imported next
+to `NAMESPACES`):
 
 ```ts
             imagePullSecrets: [{ name: SECRETS.registry }],
@@ -186,7 +181,7 @@ at the installed version (`check-versions` checks it). The one of `init` also ha
 ```json
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", "github>vatesfr/cdk8s-gitops:renovate-preset#v0.33.0"],
+  "extends": ["config:recommended", "github>vatesfr/cdk8s-gitops:renovate-preset#v0.33.1"],
   "labels": ["dependencies"],
   "customManagers": [],
   "packageRules": []

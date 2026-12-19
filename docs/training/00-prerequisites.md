@@ -61,7 +61,8 @@ code --install-extension dbaeumer.vscode-eslint    # the lint of the CI, as you 
 code --install-extension redhat.vscode-yaml        # completes and checks charts.yaml
 ```
 
-TypeScript needs nothing: completion, documentation on hover and errors come with VS Code.
+TypeScript needs nothing: completion, documentation on hover and errors come with VS Code. The
+repository of module 2 recommends the same extensions (`.vscode/`).
 Another editor with a TypeScript language server does the same.
 
 ## 5. Check
