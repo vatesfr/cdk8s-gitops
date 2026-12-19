@@ -59,6 +59,7 @@ test("the exports of @vates/cdk8s-gitops", () => {
 test("the exports of @vates/cdk8s-gitops/tooling", () => {
   expect(Object.keys(tooling).sort()).toEqual([
     "CI_COMMANDS",
+    "CONSOLE",
     "DEFAULT_CONFIG",
     "GitHubApi",
     "GiteaApi",
@@ -84,6 +85,7 @@ test("the exports of @vates/cdk8s-gitops/tooling", () => {
     "checkVendor",
     "checkVersions",
     "ciSummary",
+    "collectingReporter",
     "decryptSecrets",
     "distImages",
     "encryptSecrets",

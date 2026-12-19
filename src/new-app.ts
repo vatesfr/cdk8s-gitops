@@ -8,6 +8,7 @@ import { addArrayEntry, addImport, addObjectEntry, modulePath } from "./source-e
 import { errorMessage, escapeRegExp } from "./util";
 import { toKey } from "./vendor-layout";
 import { runProcess } from "./process";
+import { CONSOLE, Reporter } from "./report";
 
 // `cdk8s-gitops new <name> [--resource] [--chart <chart>]`: the scaffold of a new app. Its
 // chart in chartsDir (a vendored Helm chart, else plain Kubernetes resources), its namespace
@@ -26,6 +27,8 @@ export interface NewAppOptions {
   readonly resource?: boolean;
   // newApp: format the files written with the Prettier of the project (default true)
   readonly format?: boolean;
+  // newApp: what it created and added (default: the console)
+  readonly reporter?: Reporter;
 }
 
 // The names derived from the name of the app, for the templates of appRegistrations:
@@ -223,7 +226,7 @@ export function newAppChanges(
 
 // Writes the changes of newAppChanges, then formats them with the Prettier of the project
 export function newApp(config: ProjectConfig, options: NewAppOptions): void {
-  writeChanges(config, newAppChanges(config, options), { format: options.format });
+  writeChanges(config, newAppChanges(config, options), options);
 }
 
 // Writes `files` (path of the project -> content), prints `messages`, then formats the files
@@ -231,20 +234,23 @@ export function newApp(config: ProjectConfig, options: NewAppOptions): void {
 export function writeChanges(
   config: ProjectConfig,
   { files, messages }: { files: Map<string, string>; messages: string[] },
-  { format = true }: { readonly format?: boolean } = {}
+  {
+    format = true,
+    reporter = CONSOLE
+  }: { readonly format?: boolean; readonly reporter?: Reporter } = {}
 ): void {
   for (const [file, content] of files) {
     fs.mkdirSync(path.dirname(projectPath(config, file)), { recursive: true });
     fs.writeFileSync(projectPath(config, file), content);
   }
-  messages.forEach((m) => console.log(m));
+  messages.forEach((m) => reporter.info(m));
   if (format) {
     const prettier = runProcess("npx", ["--no-install", "prettier", "--write", ...files.keys()], {
       cwd: config.root,
       stdout: "ignore"
     });
     if (prettier.status !== 0) {
-      console.warn("Not formatted: Prettier failed or is not installed");
+      reporter.warn("Not formatted: Prettier failed or is not installed");
     }
   }
 }

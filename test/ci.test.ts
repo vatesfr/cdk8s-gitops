@@ -35,9 +35,11 @@ describe("runCi", () => {
 
   test("every step, in order, even after a failure", () => {
     const ran: string[] = [];
-    const result = runCi(config, [], (step) => {
-      ran.push(step.name);
-      return step.name === "lint" ? 1 : 0;
+    const result = runCi(config, {
+      run: (step) => {
+        ran.push(step.name);
+        return step.name === "lint" ? 1 : 0;
+      }
     });
     expect(ran).toEqual(["lint", "check-vendor", "check-images"]);
     expect(result).toEqual({
@@ -53,17 +55,19 @@ describe("runCi", () => {
   });
 
   test("--skip: a step of the list only", () => {
-    const result = runCi(config, ["check-images"], () => 0);
+    const result = runCi(config, { skip: ["check-images"], run: () => 0 });
     expect(ciSummary(result)).toEqual({
       ok: true,
       message: "CI OK: 2 steps, skipped: check-images"
     });
-    expect(() => runCi(config, ["images"], () => 0)).toThrow("--skip: no step images");
+    expect(() => runCi(config, { skip: ["images"], run: () => 0 })).toThrow(
+      "--skip: no step images"
+    );
   });
 
   test("in GitHub or Gitea Actions: a group of the log per step", () => {
     process.env.GITHUB_ACTIONS = "true";
-    runCi(config, ["lint", "check-images"], () => 0);
+    runCi(config, { skip: ["lint", "check-images"], run: () => 0 });
     expect(log.mock.calls).toEqual([["::group::check-vendor"], ["::endgroup::"]]);
   });
 

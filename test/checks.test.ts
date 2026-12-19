@@ -50,7 +50,7 @@ describe("safeSynth", () => {
   test("a failed synth: distDir restored from git, its exit code returned", () => {
     const dir = repo();
     const proj = path.join(dir, "proj");
-    expect(safeSynth(config, ["sh", "-c", `${partial} && exit 3`], proj)).toBe(3);
+    expect(safeSynth(config, { command: ["sh", "-c", `${partial} && exit 3`], dir: proj })).toBe(3);
     expect(read(dir, "dist/prod/a/x.yaml")).toBe("a\n");
     expect(read(dir, "dist/prod/b/y.yaml")).toBe("b\n");
     expect(fs.existsSync(path.join(dir, "dist/prod/a/n.yaml"))).toBe(false);
@@ -61,7 +61,7 @@ describe("safeSynth", () => {
   test("a synth that succeeds: its output is kept", () => {
     const dir = repo();
     const proj = path.join(dir, "proj");
-    expect(safeSynth(config, ["sh", "-c", partial], proj)).toBe(0);
+    expect(safeSynth(config, { command: ["sh", "-c", partial], dir: proj })).toBe(0);
     expect(read(dir, "dist/prod/a/x.yaml")).toBe("new\n");
     expect(fs.existsSync(path.join(dir, "dist/prod/b"))).toBe(false);
   });

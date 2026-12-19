@@ -5,6 +5,7 @@ import { importDirectory } from "./imports";
 import { newAppNames, writeChanges } from "./new-app";
 import { addObjectEntry, hasObjectKey, modulePath } from "./source-edit";
 import { errorMessage } from "./util";
+import { Reporter } from "./report";
 
 // `cdk8s-gitops secrets new [<type>] <name>`: the file of the secrets of an app in secretsDir,
 // to fill in, then encrypt. Its example (<secretsDir>.example/<name>.ts, fake values, committed)
@@ -135,6 +136,8 @@ export interface NewSecretOptions {
   readonly type?: SecretType;
   // newSecret: format the files written with the Prettier of the project (default true)
   readonly format?: boolean;
+  // newSecret: what it created and added (default: the console)
+  readonly reporter?: Reporter;
 }
 
 export function newSecretChanges(
@@ -201,5 +204,5 @@ export function newSecretChanges(
 
 // Writes the changes of newSecretChanges, then formats them with the Prettier of the project
 export function newSecret(config: ProjectConfig, options: NewSecretOptions): void {
-  writeChanges(config, newSecretChanges(config, options), { format: options.format });
+  writeChanges(config, newSecretChanges(config, options), options);
 }

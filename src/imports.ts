@@ -5,6 +5,7 @@ import { formatChartsYaml, loadChartsYaml } from "./charts-yaml";
 import { crdSourceDirs, ProjectConfig, projectPath } from "./config";
 import { readYaml, walkFiles } from "./files";
 import { crdsDirOf, crdSources } from "./vendor-layout";
+import { CONSOLE, Reporter } from "./report";
 
 // Writes the `imports` of cdk8s.yaml, for `cdk8s import` to generate the typed constructs:
 //   - k8s at the k8sApiVersion of charts.yaml
@@ -158,7 +159,10 @@ export function staleImportFiles(config: ProjectConfig): string[] {
     .sort();
 }
 
-export function updateImports(config: ProjectConfig): void {
+export function updateImports(
+  config: ProjectConfig,
+  { reporter = CONSOLE }: { readonly reporter?: Reporter } = {}
+): void {
   formatChartsYaml(projectPath(config, config.chartsFile));
   const cdk8sFile = path.resolve(projectPath(config, config.cdk8sFile));
   const cdk8s = readCdk8sYaml(config);
@@ -168,6 +172,6 @@ export function updateImports(config: ProjectConfig): void {
   fs.writeFileSync(cdk8sFile, stringify({ ...cdk8s, imports: cdk8sImports(config) }));
   for (const file of staleImportFiles(config)) {
     fs.rmSync(projectPath(config, file));
-    console.log(`Removed ${file} (no import of ${config.cdk8sFile} generates it)`);
+    reporter.info(`Removed ${file} (no import of ${config.cdk8sFile} generates it)`);
   }
 }

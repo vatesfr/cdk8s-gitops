@@ -1,6 +1,7 @@
 import * as path from "path";
 import { CiStep, ProjectConfig } from "./config";
 import { runProcess, runShell } from "./process";
+import { CONSOLE, Reporter } from "./report";
 
 // `cdk8s-gitops ci [--skip <step>,...]`: the checks of the project, the steps of ciSteps in
 // order, as the CI runs them and `mise ci` locally (one list, not one per runner). Every step
@@ -60,12 +61,22 @@ export interface CiResult {
   readonly skipped: readonly string[];
 }
 
+export interface CiOptions {
+  // the names of the steps not to run
+  readonly skip?: readonly string[];
+  // runs a step: its exit code (default: in the project, its output shown)
+  readonly run?: (step: ResolvedCiStep) => number;
+  // the header of each step (default: the console)
+  readonly reporter?: Reporter;
+}
+
 // Runs the steps of ciSteps but `skip`; in GitHub or Gitea Actions, each in a group of the log
-export function runCi(
-  config: ProjectConfig,
-  skip: readonly string[] = [],
-  run: (step: ResolvedCiStep) => number = (step) => runStep(step, config.root)
-): CiResult {
+export function runCi(config: ProjectConfig, options: CiOptions = {}): CiResult {
+  const {
+    skip = [],
+    run = (step: ResolvedCiStep) => runStep(step, config.root),
+    reporter = CONSOLE
+  } = options;
   const steps = resolveCiSteps(config.ciSteps);
   const unknown = skip.filter((s) => !steps.some((step) => step.name === s));
   if (unknown.length > 0) {
@@ -83,10 +94,10 @@ export function runCi(
       continue;
     }
     const command = step.cdk8sGitops ? `cdk8s-gitops ${step.cdk8sGitops.join(" ")}` : step.run;
-    console.log(actions ? `::group::${step.name}` : `\n=== ${step.name}: ${command}`);
+    reporter.info(actions ? `::group::${step.name}` : `\n=== ${step.name}: ${command}`);
     const status = run(step);
     if (actions) {
-      console.log("::endgroup::");
+      reporter.info("::endgroup::");
     }
     (status === 0 ? passed : failed).push(step.name);
   }

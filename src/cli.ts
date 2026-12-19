@@ -104,7 +104,8 @@ export const COMMANDS: readonly Command[] = [
       "run `cdk8s synth [args]`; if it fails, restore the synthesized manifests from git (no " +
       "partial output left to commit)",
     passthrough: true,
-    run: ({ positionals }) => safeSynth(loadConfig(), ["npx", "cdk8s", "synth", ...positionals])
+    run: ({ positionals }) =>
+      safeSynth(loadConfig(), { command: ["npx", "cdk8s", "synth", ...positionals] })
   },
   {
     name: "check-synth",
@@ -196,7 +197,7 @@ export const COMMANDS: readonly Command[] = [
     options: { skip: { ...withValue, multiple: true } },
     run: ({ values }) => {
       const skip = ((values.skip as string[] | undefined) ?? []).flatMap((s) => s.split(","));
-      const { ok, message } = ciSummary(runCi(loadConfig(), skip));
+      const { ok, message } = ciSummary(runCi(loadConfig(), { skip }));
       (ok ? console.log : console.error)(`\n${message}`);
       return ok ? 0 : 1;
     }

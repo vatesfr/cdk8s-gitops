@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-- The functions of `@vates/cdk8s-gitops/tooling` take their options in an object, no longer as positional booleans: `vendor(config, { force })`, `newApp(config, { name, chart, resource, format })`, `newSecret(config, { name, type, format })`, `decryptSecrets(project, { force, app })`, `listSecrets(project, { decrypt })`. `encryptSecrets(project, true)` (prune as a boolean) is no longer accepted. The commands and the mise tasks are unchanged
+- The functions of `@vates/cdk8s-gitops/tooling` take their options in an object, no longer as positional booleans: `vendor(config, { force })`, `newApp(config, { name, chart, resource, format })`, `newSecret(config, { name, type, format })`, `decryptSecrets(project, { force, app })`, `listSecrets(project, { decrypt })`, `runCi(config, { skip, run })`, `generateHelmValuesTypes(chartDirs, outDir, { root })`. `encryptSecrets(project, true)` (prune as a boolean) is no longer accepted. The commands and the mise tasks are unchanged
+- What the functions of the tooling say as they go (a source vendored, a file removed, a step of the CI) goes to the `reporter` of their options, the console by default: a script keeps it with `collectingReporter()` instead of capturing the console
 
-Upgrading: a script calling one of these functions passes its options in an object: `vendor(config, true)` → `vendor(config, { force: true })`, `newSecret(config, "x", "tls")` → `newSecret(config, { name: "x", type: "tls" })`, `decryptSecrets(config, true, "db")` → `decryptSecrets(config, { force: true, app: "db" })`, `listSecrets(config, false)` → `listSecrets(config, { decrypt: false })`, `encryptSecrets(config, true)` → `encryptSecrets(config, { prune: true })`, `newApp(config, options, false)` → `newApp(config, { ...options, format: false })`.
+Upgrading: a script calling one of these functions passes its options in an object: `vendor(config, true)` → `vendor(config, { force: true })`, `newSecret(config, "x", "tls")` → `newSecret(config, { name: "x", type: "tls" })`, `decryptSecrets(config, true, "db")` → `decryptSecrets(config, { force: true, app: "db" })`, `listSecrets(config, false)` → `listSecrets(config, { decrypt: false })`, `encryptSecrets(config, true)` → `encryptSecrets(config, { prune: true })`, `newApp(config, options, false)` → `newApp(config, { ...options, format: false })`, `runCi(config, ["x"], run)` → `runCi(config, { skip: ["x"], run })`, `generateHelmValuesTypes(dirs, out, root)` → `generateHelmValuesTypes(dirs, out, { root })`.
 
 ## 0.33.1
 

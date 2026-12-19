@@ -6,6 +6,7 @@ import { CRD_SCHEMA_LOCATION, writeCrdSchemas } from "./crd-schemas";
 import { withTempDir } from "./files";
 import { git } from "./git";
 import { runProcess, runShell } from "./process";
+import { CONSOLE, Reporter } from "./report";
 
 // the output of the commands shown as they run
 const SHOWN = { stdin: "inherit", stdout: "inherit", stderr: "inherit" } as const;
@@ -17,11 +18,17 @@ const SHOWN = { stdin: "inherit", stdout: "inherit", stderr: "inherit" } as cons
 // failure, distDir is restored from git (the index): the change of the code alone stays,
 // and check-synth fails on it. The ignored files (an environment without a cluster yet)
 // are left as they are. Returns the exit code of the synth.
-export function safeSynth(
-  config: ProjectConfig,
-  command: string[] = ["npx", "cdk8s", "synth"],
-  dir = config.root
-): number {
+export interface SafeSynthOptions {
+  // the synth (default: npx cdk8s synth)
+  readonly command?: readonly string[];
+  // the project (default: its root)
+  readonly dir?: string;
+  // the failure and what was restored (default: the console)
+  readonly reporter?: Reporter;
+}
+
+export function safeSynth(config: ProjectConfig, options: SafeSynthOptions = {}): number {
+  const { command = ["npx", "cdk8s", "synth"], dir = config.root, reporter = CONSOLE } = options;
   const [file, ...args] = command;
   const synth = runProcess(file, args, { cwd: dir, ...SHOWN });
   if (synth.status === 0) {
@@ -31,7 +38,7 @@ export function safeSynth(
     ["checkout", "--", config.distDir],
     ["clean", "-fdq", "--", config.distDir]
   ].every((git) => runProcess("git", git, { cwd: dir, ...SHOWN }).status === 0);
-  console.error(
+  reporter.warn(
     restored
       ? `ERROR: the synth failed: ${config.distDir} restored from git`
       : `ERROR: the synth failed, ${config.distDir} not restored from git: check it`
@@ -78,10 +85,13 @@ export function kubeconformArgs(config: ProjectConfig, crdSchemaDir?: string): s
   ];
 }
 
-export function kubeconform(config: ProjectConfig): number {
+export function kubeconform(
+  config: ProjectConfig,
+  { reporter = CONSOLE }: { readonly reporter?: Reporter } = {}
+): number {
   return withTempDir("crd-schemas-", (crdSchemaDir) => {
     const count = writeCrdSchemas(config, crdSchemaDir);
-    console.log(`${count} schemas from the CRDs of the project`);
+    reporter.info(`${count} schemas from the CRDs of the project`);
     const run = runProcess("kubeconform", kubeconformArgs(config, crdSchemaDir), {
       cwd: config.root,
       ...SHOWN
