@@ -32,9 +32,9 @@ to fix it.
   add a new dependency on `process.cwd()`.
 - **Parameters.** A new optional parameter goes in an options object, not after positional
   booleans.
-- **Editing the code of a project** (`new`, `secrets new`): only through the helpers of
-  `new-app.ts` (`addObjectEntry`, `addArrayEntry`, `addImport`, `hasObjectKey`). Do not write
-  another regex over TypeScript.
+- **Editing the code of a project** (`new`, `secrets new`): only through `source-edit.ts`
+  (`addObjectEntry`, `addArrayEntry`, `addImport`, `hasObjectKey`). Do not write another regex
+  over TypeScript.
 
 ### Ports where the infrastructure costs, not a hexagon
 
