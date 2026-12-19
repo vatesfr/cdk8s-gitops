@@ -8,6 +8,18 @@ import { processOutput } from "./process";
 // synthesizes (YAML: only the values encrypted, the rest readable in a diff)
 export type SopsType = "binary" | "yaml";
 
+// sops, as the secrets use it: an interface, for a test or a script that runs another one
+export interface Sops {
+  // the plain content of the encrypted `file`
+  decrypt(file: string, type: SopsType): Buffer;
+  // the encrypted content of `src`, `dest` selecting the creation rule of .sops.yaml
+  encrypt(src: string, dest: string, type: SopsType, options?: SopsEncryptOptions): Buffer;
+  // `file` encrypted for the recipients of `config`, with the same data key
+  updateKeys(file: string, type: SopsType, config: string): void;
+  // `file` encrypted again with a new data key, for its recipients with `add` and without `rm`
+  rotate(file: string, type: SopsType, add: readonly string[], rm: readonly string[]): void;
+}
+
 const typeArgs = (type: SopsType): string[] => ["--input-type", type, "--output-type", type];
 
 // The plain content of the encrypted `file`; the error of sops shown
@@ -121,3 +133,11 @@ export function sopsRotate(
     throw sopsFailed(err);
   }
 }
+
+// The sops of the machine (its binary, the age key of the user)
+export const SOPS: Sops = {
+  decrypt: sopsDecrypt,
+  encrypt: sopsEncrypt,
+  updateKeys: sopsUpdateKeys,
+  rotate: sopsRotate
+};

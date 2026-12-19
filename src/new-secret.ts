@@ -4,7 +4,7 @@ import { ProjectConfig, projectPath } from "./config";
 import { importDirectory } from "./imports";
 import { newAppNames, writeChanges } from "./new-app";
 import { addObjectEntry, hasObjectKey, modulePath } from "./source-edit";
-import { errorMessage } from "./util";
+import { errorMessage, KEBAB } from "./util";
 import { Reporter } from "./report";
 
 // `cdk8s-gitops secrets new [<type>] <name>`: the file of the secrets of an app in secretsDir,
@@ -12,8 +12,6 @@ import { Reporter } from "./report";
 // when there is one, else a Secret of `type` (the ones of `kubectl create secret`) written to
 // both: the example, and the copy to fill in, its name added to the SECRETS object of the
 // project when it has one. Nothing written if the app already has secrets, in clear or encrypted.
-
-export const KEBAB = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
 // The types of `kubectl create secret`: values (Opaque), image pull credentials
 // (kubernetes.io/dockerconfigjson), a certificate and its key (kubernetes.io/tls)

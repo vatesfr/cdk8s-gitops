@@ -63,6 +63,19 @@ module.exports = tseslint.config(
     rules: { "@typescript-eslint/no-explicit-any": "off" }
   },
   {
+    // the logic writes to the Reporter it is given (report.ts, AGENTS.md); the console is for
+    // the entry points, and cilium-preflight, a script of the runtime (which has no Reporter)
+    files: ["src/**/*.ts"],
+    ignores: [
+      "src/cli.ts",
+      "src/automerge-cli.ts",
+      "src/pinned-images-exporter-main.ts",
+      "src/report.ts",
+      "src/cilium-preflight.ts"
+    ],
+    rules: { "no-console": "error" }
+  },
+  {
     // the child processes start in process.ts (AGENTS.md); automerge-cli holds the token and
     // imports the modules of node only, cilium-preflight is of the runtime
     files: ["src/**/*.ts"],
@@ -77,7 +90,8 @@ module.exports = tseslint.config(
   },
   {
     files: ["src/**/*.ts"],
-    ignores: [...TOOLING.map((m) => `src/${m}.ts`)],
+    // secrets: a directory of the tooling (src/secrets/), imported as ./secrets
+    ignores: [...TOOLING.map((m) => `src/${m}.ts`), "src/secrets/**"],
     rules: {
       "no-restricted-imports": [
         "error",
