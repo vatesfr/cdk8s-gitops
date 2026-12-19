@@ -1,6 +1,6 @@
 import * as path from "path";
 import { DEFAULT_CONFIG } from "../config";
-import { InitOptions, PROJECT_DIR } from "./options";
+import { PROJECT_DIR } from "./options";
 
 // The settings of VS Code for the repository (.vscode/), opened at its root: the extensions it
 // proposes, and their settings for the project in PROJECT_DIR. TypeScript needs none: the
@@ -15,8 +15,9 @@ export const VSCODE_EXTENSIONS = [
   "redhat.vscode-yaml"
 ];
 
-// The files of .vscode/ (path relative to the repository -> content)
-export function vscodeFiles(options: InitOptions): Map<string, string> {
+// The files of .vscode/ (path relative to the repository -> content), for a repository with
+// sops or not
+export function vscodeFiles(options: { readonly sops: boolean }): Map<string, string> {
   // a path of the project, from the root of the repository
   const project = (file: string) => path.posix.normalize(path.posix.join(PROJECT_DIR, file));
   // written by a command, never by hand: the synth, import, vendor, secrets encrypt
@@ -47,4 +48,43 @@ export function vscodeFiles(options: InitOptions): Map<string, string> {
     ],
     [`${VSCODE_DIR}/settings.json`, JSON.stringify(settings, null, 2) + "\n"]
   ]);
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// `value` with what `wanted` has that it has not: the keys missing added, at every level of an
+// object, the items missing appended to an array. A value of the project is never changed
+function withMissing(value: unknown, wanted: unknown): unknown {
+  if (isObject(value) && isObject(wanted)) {
+    const merged: Record<string, unknown> = { ...value };
+    for (const [key, v] of Object.entries(wanted)) {
+      merged[key] = key in value ? withMissing(value[key], v) : v;
+    }
+    return merged;
+  }
+  if (Array.isArray(value) && Array.isArray(wanted)) {
+    return [...value, ...wanted.filter((v) => !value.includes(v))];
+  }
+  return value;
+}
+
+// `content` (a file of .vscode/ of the repository) with what `wanted` (the one of init) has that
+// it has not, its values kept; undefined when nothing is missing. An extension the project lists
+// in unwantedRecommendations is not recommended again. Throws on a file that is not plain JSON
+// (VS Code allows comments): the project merges it by hand
+export function upgradeVscodeFile(content: string, wanted: string): string | undefined {
+  const current: unknown = JSON.parse(content);
+  const target = JSON.parse(wanted) as Record<string, unknown>;
+  if (isObject(current) && Array.isArray(current.unwantedRecommendations)) {
+    const unwanted = current.unwantedRecommendations as unknown[];
+    target.recommendations = (target.recommendations as unknown[]).filter(
+      (e) => !unwanted.includes(e)
+    );
+  }
+  const merged = withMissing(current, target);
+  return JSON.stringify(merged) === JSON.stringify(current)
+    ? undefined
+    : JSON.stringify(merged, null, 2) + "\n";
 }

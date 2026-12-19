@@ -21,7 +21,7 @@ An error is printed on stderr as `ERROR: <message>`.
 | `update-imports` | Writes the imports of `cdk8s.yaml`: the Kubernetes API at `k8sApiVersion`, the CRDs `vendor` renders from the charts and the manifests, the CRDs the project synthesizes (the others), the vendored CRDs. Then run `cdk8s import`. It deletes the types of an import that no longer exists, which `cdk8s import` never does |
 | `synth [args]` | Runs `cdk8s synth`. If it fails, the manifests are restored from git: `cdk8s synth` empties the output directory first, and a failing app would otherwise leave a partial output to commit |
 | `new <name>` | Scaffolds an app (see [below](#new)) |
-| `upgrade [--check]` | Brings the tasks of `mise.toml`, the preset of `renovate.json` and the automerge job up to date with this version (see [below](#upgrade)) |
+| `upgrade [--check] [--vscode]` | Brings the tasks of `mise.toml`, the preset of `renovate.json`, the automerge job and `.vscode/` up to date with this version (see [below](#upgrade)) |
 | `pin-images [--init] [--refresh]` | Pins the images by digest (see [below](#pin-images)) |
 | `secrets` | `new` starts the secrets of an app, `encrypt` and `decrypt` them, `check`; `age` manages the keys of `.sops.yaml`, `reencrypt` encrypts the files for them (see [Secrets](secrets.md#commands), its [workflow](secrets.md#workflow) and its [keys](secrets.md#managing-the-keys)) |
 
@@ -295,7 +295,16 @@ job checks out the base branch: it adds `ref: ${{ github.base_ref }}` under `wit
 ran the code of the pull request, see [Renovate](renovate.md#security)). A `ref` of another
 value is left as it is, and `upgrade` fails: fix it by hand.
 
-`--check` writes nothing and fails if a task, the preset or the automerge job is not up to date.
+In `.vscode/` (see [init](getting-started.md#init)), it adds what `extensions.json` and
+`settings.json` lack: an extension, a setting, a key of a setting (a directory of
+`files.readonlyInclude`). The values of the project are kept: to turn a setting off, change its
+value rather than deleting it, and list an extension you do not want in
+`unwantedRecommendations`. A file with comments is left as it is, said in the output. Without
+`.vscode/` (`init --no-vscode`), nothing: `--vscode` creates it, the way to add it to a project
+of an older `init`.
+
+`--check` writes nothing and fails if a task, the preset, the automerge job or `.vscode/` is not
+up to date.
 
 Renovate runs it in the pull request of a bump of this package
 ([Renovate](renovate.md)): a change of the workflow is in the pull request, which is then

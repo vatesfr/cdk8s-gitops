@@ -3,6 +3,7 @@ import * as path from "path";
 import { initFiles } from "../src/init";
 import { miseTasks } from "../src/init/mise";
 import { InitOptions } from "../src/init/options";
+import { upgradeVscodeFile } from "../src/init/vscode";
 import {
   upgrade,
   upgradeAutomergeCheckout,
@@ -108,7 +109,7 @@ describe("upgrade", () => {
     expect(upgrade(false, root).ok).toBe(true);
     expect(upgrade(true, root)).toEqual({
       ok: true,
-      lines: ["mise.toml, renovate.json and the CI workflow are up to date"]
+      lines: ["mise.toml, renovate.json, the CI workflow and .vscode/ are up to date"]
     });
   });
 
@@ -275,5 +276,85 @@ ${checkout}
     const { ok, lines } = upgrade(false, root);
     expect(ok).toBe(false);
     expect(lines[0]).toBe("To fix by hand:");
+  });
+});
+
+describe("upgradeVscodeFile", () => {
+  const files = initFiles(OPTIONS);
+  const EXTENSIONS = files.get(".vscode/extensions.json")!;
+  const SETTINGS = files.get(".vscode/settings.json")!;
+
+  test("the files of init: nothing to change", () => {
+    expect(upgradeVscodeFile(EXTENSIONS, EXTENSIONS)).toBeUndefined();
+    expect(upgradeVscodeFile(SETTINGS, SETTINGS)).toBeUndefined();
+  });
+
+  test("what is missing added, at every level, the values of the project kept", () => {
+    const own = {
+      "editor.tabSize": 4,
+      "[typescript]": { "editor.formatOnSave": false },
+      "files.readonlyInclude": { "cdk8s-dist/**": true }
+    };
+    const merged = JSON.parse(upgradeVscodeFile(JSON.stringify(own), SETTINGS)!);
+    expect(merged["editor.tabSize"]).toBe(4);
+    expect(merged["[typescript]"]).toEqual({
+      "editor.formatOnSave": false,
+      "editor.defaultFormatter": "esbenp.prettier-vscode"
+    });
+    expect(Object.keys(merged["files.readonlyInclude"])).toEqual([
+      "cdk8s-dist/**",
+      "cdk8s/src/imports/**",
+      "cdk8s/vendor/**",
+      "cdk8s-secrets/**",
+      "cdk8s/secrets/**"
+    ]);
+    expect(merged["eslint.workingDirectories"]).toEqual(["cdk8s"]);
+  });
+
+  test("the recommendations missing appended, not the unwanted ones", () => {
+    const own = JSON.stringify({
+      recommendations: ["ms-kubernetes-tools.vscode-kubernetes-tools", "esbenp.prettier-vscode"],
+      unwantedRecommendations: ["redhat.vscode-yaml"]
+    });
+    expect(JSON.parse(upgradeVscodeFile(own, EXTENSIONS)!).recommendations).toEqual([
+      "ms-kubernetes-tools.vscode-kubernetes-tools",
+      "esbenp.prettier-vscode",
+      "dbaeumer.vscode-eslint"
+    ]);
+  });
+
+  test("not plain JSON: an error", () => {
+    expect(() => upgradeVscodeFile('{\n  // mine\n  "a": 1\n}\n', SETTINGS)).toThrow();
+  });
+
+  test("upgrade: .vscode/ created with --vscode only, then completed; comments kept as is", () => {
+    const root = tmpDir("upgrade-vscode-");
+    writeFiles(root, { ".sops.yaml": "" });
+    expect(upgrade(true, root).ok).toBe(true);
+    expect(fs.existsSync(path.join(root, ".vscode"))).toBe(false);
+
+    const check = upgrade(true, root, undefined, true);
+    expect(check.ok).toBe(false);
+    expect(check.lines).toContain("  .vscode/settings.json: created");
+    expect(upgrade(false, root, undefined, true).ok).toBe(true);
+    expect(fs.readFileSync(path.join(root, ".vscode/settings.json"), "utf8")).toBe(SETTINGS);
+    // up to date, also without --vscode
+    expect(upgrade(true, root).ok).toBe(true);
+
+    writeFile(path.join(root, ".vscode/extensions.json"), '{ "recommendations": [] }\n');
+    writeFile(path.join(root, ".vscode/settings.json"), "{\n  // mine\n}\n");
+    const upgraded = upgrade(false, root);
+    expect(upgraded.ok).toBe(true);
+    expect(upgraded.lines).toEqual([
+      "Upgraded:",
+      "  .vscode/extensions.json: what it lacked added",
+      "Kept:",
+      "  .vscode/settings.json: not plain JSON (comments?), left as is: compare it with init's",
+      "Check the diff, then commit it."
+    ]);
+    expect(fs.readFileSync(path.join(root, ".vscode/extensions.json"), "utf8")).toBe(EXTENSIONS);
+    expect(fs.readFileSync(path.join(root, ".vscode/settings.json"), "utf8")).toBe(
+      "{\n  // mine\n}\n"
+    );
   });
 });

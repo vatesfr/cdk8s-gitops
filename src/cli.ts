@@ -220,16 +220,22 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     name: "upgrade",
-    args: "[--check]",
+    args: "[--check] [--vscode]",
     help:
       "bring the tasks of mise.toml up to date with this version (the tasks init writes; the " +
       "other tasks, the tools and the comments kept), the tag of the Renovate preset of " +
-      "renovate.json, and the checkout of the automerge job of the CI workflow; --check: fail " +
-      "if they are not, write nothing",
-    options: { check: flag },
+      "renovate.json, the checkout of the automerge job of the CI workflow, and .vscode/ (what " +
+      "it lacks added); --vscode: create .vscode/ if missing; --check: fail if they are not, " +
+      "write nothing",
+    options: { check: flag, vscode: flag },
     // mise.toml, at the root of the repository: no project needed
     run: ({ values }) => {
-      const { ok, lines } = upgrade(values.check === true);
+      const { ok, lines } = upgrade(
+        values.check === true,
+        undefined,
+        undefined,
+        values.vscode === true
+      );
       lines.forEach((line) => (ok ? console.log : console.error)(line));
       return ok ? 0 : 1;
     }

@@ -5,6 +5,7 @@ import { PLATFORMS } from "./forge";
 import { repositoryRoot } from "./git";
 import { MiseTask, miseTasks } from "./init/mise";
 import { HOOKS_DIR, SOPS_FILE } from "./init/repository";
+import { upgradeVscodeFile, vscodeFiles, VSCODE_DIR } from "./init/vscode";
 import { ciWorkflowFile } from "./init/workflows";
 import { packageVersion, presetReference } from "./renovate-preset";
 import { errorMessage } from "./util";
@@ -177,22 +178,27 @@ export function upgradeAutomergeCheckout(content: string): string | undefined {
   ]);
 }
 
-// Brings mise.toml, the preset of renovate.json and the automerge job of the CI workflow up to
-// date (check: only says what is not), the options of mise.toml read from the repository as
-// init wrote it: sops with a .sops.yaml, the hooks with .githooks/pre-commit. Returns the lines
-// to print and whether it is (or now is) up to date.
+// Brings mise.toml, the preset of renovate.json, the automerge job of the CI workflow and
+// .vscode/ up to date (check: only says what is not), the options read from the repository as
+// init wrote it: sops with a .sops.yaml, the hooks with .githooks/pre-commit, VS Code with
+// .vscode/ (`vscode`: created when missing, the way to add it to a project of an older init).
+// Returns the lines to print and whether it is (or now is) up to date.
 export function upgrade(
   check: boolean,
   root = repositoryRoot(),
-  version = packageVersion()
+  version = packageVersion(),
+  vscode = false
 ): { ok: boolean; lines: string[] } {
   const writes: { file: string; content: string }[] = [];
   const changes: string[] = [];
+  // said, but not failing: what the project keeps as it is
+  const notes: string[] = [];
+  const sops = fs.existsSync(path.join(root, SOPS_FILE));
 
   const miseFile = path.join(root, "mise.toml");
   if (fs.existsSync(miseFile)) {
     const tasks = miseTasks({
-      sops: fs.existsSync(path.join(root, SOPS_FILE)),
+      sops,
       hooks: fs.existsSync(path.join(root, HOOKS_DIR, "pre-commit"))
     });
     const { content, updated, added } = upgradeMiseToml(fs.readFileSync(miseFile, "utf8"), tasks);
@@ -211,6 +217,27 @@ export function upgrade(
     if (content !== undefined) {
       writes.push({ file: renovateFile, content });
       changes.push(`  renovate.json: the preset at v${version}`);
+    }
+  }
+
+  // a repository without .vscode/ chose so (init --no-vscode), unless `vscode`
+  if (vscode || fs.existsSync(path.join(root, VSCODE_DIR))) {
+    for (const [name, wanted] of vscodeFiles({ sops })) {
+      const file = path.join(root, name);
+      if (!fs.existsSync(file)) {
+        writes.push({ file, content: wanted });
+        changes.push(`  ${name}: created`);
+        continue;
+      }
+      try {
+        const content = upgradeVscodeFile(fs.readFileSync(file, "utf8"), wanted);
+        if (content !== undefined) {
+          writes.push({ file, content });
+          changes.push(`  ${name}: what it lacked added`);
+        }
+      } catch {
+        notes.push(`  ${name}: not plain JSON (comments?), left as is: compare it with init's`);
+      }
     }
   }
 
@@ -233,20 +260,28 @@ export function upgrade(
   }
   const byHand = problems.length > 0 ? ["To fix by hand:", ...problems] : [];
 
+  const kept = notes.length > 0 ? ["Kept:", ...notes] : [];
+
   if (changes.length === 0) {
     return byHand.length > 0
-      ? { ok: false, lines: byHand }
-      : { ok: true, lines: ["mise.toml, renovate.json and the CI workflow are up to date"] };
+      ? { ok: false, lines: [...byHand, ...kept] }
+      : {
+          ok: true,
+          lines: ["mise.toml, renovate.json, the CI workflow and .vscode/ are up to date", ...kept]
+        };
   }
   if (check) {
     return {
       ok: false,
-      lines: ["Not up to date (run `cdk8s-gitops upgrade`):", ...changes, ...byHand]
+      lines: ["Not up to date (run `cdk8s-gitops upgrade`):", ...changes, ...byHand, ...kept]
     };
   }
-  writes.forEach((w) => fs.writeFileSync(w.file, w.content));
+  for (const w of writes) {
+    fs.mkdirSync(path.dirname(w.file), { recursive: true });
+    fs.writeFileSync(w.file, w.content);
+  }
   return {
     ok: byHand.length === 0,
-    lines: ["Upgraded:", ...changes, ...byHand, "Check the diff, then commit it."]
+    lines: ["Upgraded:", ...changes, ...byHand, ...kept, "Check the diff, then commit it."]
   };
 }
