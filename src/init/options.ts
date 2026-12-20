@@ -2,8 +2,8 @@ import * as path from "path";
 import { ParseArgsOptionsConfig } from "util";
 import { isPlatform, Platform, PLATFORMS } from "../forge";
 import { gitLine } from "../git";
-import { parseNamedKey, validatePersonName } from "../sops-config";
-import { CommandArgs, parseCommandArgs } from "../util";
+import { parseNamedKey, validateKey, validatePersonName } from "../sops-config";
+import { CommandArgs, errorMessage, parseCommandArgs } from "../util";
 
 // The options of `init` (InitOptions): its arguments, their defaults (from the repository it
 // runs in), their checks.
@@ -35,6 +35,9 @@ export interface InitOptions {
   // The recipients of .sops.yaml (age1... or ssh-ed25519 ...), with sops, each <name>=<key>
   // or the key only (recipient_<n>)
   readonly ageRecipients: readonly string[];
+  // A classic age or ssh key accepted among them, as `secrets age add --allow-classic`: a
+  // post-quantum one only otherwise
+  readonly allowClassic?: boolean;
   readonly mise: boolean;
   // The workflows of the CI (and of Renovate, with it), for the Actions of `platform`
   readonly ci: boolean;
@@ -74,7 +77,8 @@ export const INIT_ARGS: ParseArgsOptionsConfig = {
   "no-renovate": { type: "boolean" },
   "no-sops": { type: "boolean" },
   "no-hooks": { type: "boolean" },
-  "no-vscode": { type: "boolean" }
+  "no-vscode": { type: "boolean" },
+  "allow-classic": { type: "boolean" }
 };
 
 // The options of `init <args>`, run in `root`: the name of the directory and the origin of
@@ -106,6 +110,7 @@ export function initOptions(args: CommandArgs["values"], root: string): InitOpti
     clusters: clusters.length > 0 ? clusters : [DEFAULT_CLUSTER],
     k8sVersion: (values["k8s-version"] ?? DEFAULT_K8S_VERSION).replace(/^v/, ""),
     ageRecipients: (args["age-recipient"] as string[] | undefined) ?? [],
+    allowClassic: args["allow-classic"] === true,
     mise: !disabled("mise"),
     ci,
     platform,
@@ -222,20 +227,22 @@ export function validateInitOptions(options: InitOptions): void {
       throw new Error(`invalid bot email "${options.botEmail}" (--bot-email)`);
     }
   }
-  ageRecipientKeys(options.ageRecipients);
+  ageRecipientKeys(options.ageRecipients, options);
 }
 
 // The keys of .sops.yaml of --age-recipient, [<name>=]<key> each: its anchor <name>, else
-// recipient_<n>; an error if one is invalid
+// recipient_<n>; an error if one is invalid, or classic without `allowClassic` (the rules of
+// `secrets age add`)
 export function ageRecipientKeys(
-  recipients: readonly string[]
+  recipients: readonly string[],
+  { allowClassic = false }: { readonly allowClassic?: boolean } = {}
 ): Array<{ readonly name: string; readonly key: string }> {
   const keys = recipients.map((r, i) => parseNamedKey(r) ?? { name: `recipient_${i + 1}`, key: r });
   for (const { name, key } of keys) {
-    if (!/^(age1[0-9a-z]+|ssh-(ed25519|rsa) \S+)$/.test(key)) {
-      throw new Error(
-        `invalid age recipient "${key}": [<name>=]age1pq1..., age1... or ssh-ed25519 <key>`
-      );
+    try {
+      validateKey(key, { allowClassic });
+    } catch (err) {
+      throw new Error(`--age-recipient: ${errorMessage(err)}`, { cause: err });
     }
     validatePersonName(name);
   }

@@ -162,6 +162,7 @@ writes).
 | `--no-sops` | | no secrets |
 | `--no-hooks` | | no git hooks |
 | `--no-vscode` | | no `.vscode/` |
+| `--allow-classic` | | accept a classic age or ssh key in `--age-recipient` (a post-quantum one, `age-keygen -pq`, otherwise) |
 
 ### Several clusters
 
