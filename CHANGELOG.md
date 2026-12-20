@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A path of the configuration (the `cdk8s-gitops` field of `package.json`) with a trailing slash, `"distDir": "../cdk8s-dist/"`, protected nothing from the automerge: the protected path was `cdk8s-dist/`, which no file is under. The paths are read without their trailing slashes, and the automerge and the secrets check remove them too; an empty path fails
+- A manifest with a YAML syntax error fails the checks that read it (Pod Security, the Secrets the apps use, the namespaces, the schemas of the CRDs for kubeconform, the CRDs of a chart, the images of Cluster API), the file named: the YAML library only recorded the error, and the documents were read half, garbage in, the checks passing
 - `check-synth` fails on a `distDir` holding the project (`.`, `..`), instead of deleting it before the synth
 
 ## 0.34.0

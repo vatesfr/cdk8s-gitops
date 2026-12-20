@@ -1,6 +1,13 @@
 import * as fs from "fs";
 import * as path from "path";
-import { readJson, readYaml, readYamlObjects, walkFiles, withTempDir } from "../src/files";
+import {
+  parseYamlDocuments,
+  readJson,
+  readYaml,
+  readYamlObjects,
+  walkFiles,
+  withTempDir
+} from "../src/files";
 import { errorMessage, escapeRegExp, mapInBatches } from "../src/util";
 
 describe("withTempDir", () => {
@@ -114,7 +121,22 @@ describe("readYaml, readJson, readYamlObjects", () => {
       const file = path.join(dir, "m.yaml");
       fs.writeFileSync(file, "kind: A\n---\n---\nkind: B\n");
       expect(readYamlObjects(file)).toEqual([{ kind: "A" }, { kind: "B" }]);
+      // a document that is not an object: not a manifest
+      fs.writeFileSync(file, "kind: A\n---\n- a list\n---\ntext\n");
+      expect(readYamlObjects(file)).toEqual([{ kind: "A" }]);
     });
+  });
+
+  test("a syntax error fails, the file named: never half read", () => {
+    withTempDir("files-test-", (dir) => {
+      const file = path.join(dir, "m.yaml");
+      fs.writeFileSync(file, "kind: Secret\nmetadata: {name: a\n  bad: : :\n");
+      expect(() => readYamlObjects(file)).toThrow(new RegExp(`^${file}: not valid YAML: `));
+    });
+    expect(() => parseYamlDocuments("a: 1\n---\nb: [\n", "the CRDs")).toThrow(
+      /^the CRDs: not valid YAML: /
+    );
+    expect(parseYamlDocuments("", "empty")).toEqual([]);
   });
 });
 

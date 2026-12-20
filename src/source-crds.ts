@@ -1,10 +1,11 @@
 import * as fs from "fs";
 import * as path from "path";
-import { parseAllDocuments, stringify } from "yaml";
+import { stringify } from "yaml";
 import { kubeMinorVersion } from "./charts-yaml";
 import { HELM_API_VERSIONS } from "./helm";
 import { CrdSource, crdsDirOf } from "./vendor-layout";
 import { runProcess } from "./process";
+import { parseYamlDocuments } from "./files";
 
 // The CRDs of the vendored sources that deploy some (crdSources: the Helm charts, the files of
 // `manifests`), one file each in the directory next to the source (crdsDirOf), for
@@ -28,9 +29,8 @@ interface Crd {
   metadata?: { name?: unknown };
 }
 
-function crdFiles(content: string): Map<string, string> {
-  const crds = parseAllDocuments(content)
-    .map((doc) => doc.toJS() as Crd | null)
+function crdFiles(content: string, what: string): Map<string, string> {
+  const crds = (parseYamlDocuments(content, what) as (Crd | null)[])
     .filter((o): o is Crd => o?.kind === "CustomResourceDefinition")
     .filter((o) => typeof o.metadata?.name === "string");
   return new Map(
@@ -61,7 +61,7 @@ export function renderCrds(source: CrdSource, root: string, k8sApiVersion?: stri
     return { files: new Map() };
   }
   if (source.kind === "manifest") {
-    return { files: crdFiles(fs.readFileSync(file, "utf8")) };
+    return { files: crdFiles(fs.readFileSync(file, "utf8"), file) };
   }
   const helm = renderChart(file, source.values ?? {}, k8sApiVersion);
   if (helm.error) {
@@ -70,7 +70,7 @@ export function renderCrds(source: CrdSource, root: string, k8sApiVersion?: stri
   if (helm.status !== 0) {
     return { files: new Map(), error: helm.stderr.toString().trim() };
   }
-  return { files: crdFiles(helm.stdout.toString()) };
+  return { files: crdFiles(helm.stdout.toString(), `${source.what}: helm template`) };
 }
 
 // The CRDs written next to a source, as renderCrds returns them
