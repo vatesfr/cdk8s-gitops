@@ -4,6 +4,7 @@ import { ApiObject, ChartProps } from "cdk8s";
 import { Construct, IConstruct } from "constructs";
 import { Chart } from "./app";
 import { KubeObject, readYamlObjects, walkFiles } from "./files";
+import { groupOf, isObject } from "./util";
 
 // The Flux of a cluster deploying the synthesized manifests of an environment: a
 // GitRepository and one Kustomization per app directory, layered so that what a directory
@@ -204,8 +205,6 @@ export function fluxApps(
 }
 
 // "cert-manager.io/v1" -> "cert-manager.io", "v1" (the core group) -> ""
-const groupOf = (apiVersion: unknown): string =>
-  typeof apiVersion === "string" && apiVersion.includes("/") ? apiVersion.split("/")[0] : "";
 
 // The objects of the manifests of `dir`, none if it does not exist (an environment without
 // Secrets yet)
@@ -242,8 +241,7 @@ function createdSecrets(objects: readonly KubeObject[]): Set<string> {
 }
 
 type Fields = Record<string, unknown>;
-const isFields = (v: unknown): v is Fields =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
+const isFields = isObject;
 const list = (v: unknown): Fields[] => (Array.isArray(v) ? v.filter(isFields) : []);
 const at = (v: unknown, ...keys: string[]): unknown =>
   keys.reduce<unknown>((o, k) => (isFields(o) ? o[k] : undefined), v);
@@ -544,7 +542,7 @@ function annotate(
     .findAll()
     .filter(ApiObject.isApiObject)
     .filter((obj) => {
-      const group = obj.apiVersion.includes("/") ? obj.apiVersion.split("/")[0] : "";
+      const group = groupOf(obj.apiVersion);
       return kinds.some((k) => k.group === group && k.kind === obj.kind);
     });
   for (const obj of objects) {

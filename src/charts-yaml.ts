@@ -2,6 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { isCollection, isScalar, parse, parseDocument, visit } from "yaml";
 import { URL_SOURCE_KINDS } from "./vendor-layout";
+import { isObject } from "./util";
 
 // A Helm chart, from an HTTP repository or an OCI registry (oci://...)
 export interface HelmChart {
@@ -83,10 +84,6 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 // A path inside a repository: relative, without a ".." segment
 const REPOSITORY_PATH = /^(?!\/)(?!(.*\/)?\.\.(\/|$)).+$/;
 const HTTP = ["https:", "http:"];
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 // The number of single-character edits between a and b, ignoring case
 function editDistance(a: string, b: string): number {

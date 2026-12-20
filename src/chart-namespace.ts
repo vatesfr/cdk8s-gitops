@@ -6,6 +6,7 @@ import { projectPath } from "./config";
 import { readYamlObjects, walkFiles } from "./files";
 import { projectCharts, projectContext } from "./project";
 import { crdsDirOf, crdSources } from "./vendor-layout";
+import { groupOf } from "./util";
 
 // The namespace of the objects of a Helm chart, which `helm template` leaves out: on the
 // namespaced ones only.
@@ -55,10 +56,6 @@ export const CLUSTER_SCOPED_KINDS: ReadonlySet<string> = new Set([
   "StorageVersion",
   "ClusterPolicy"
 ]);
-
-// The API group of an apiVersion: "" for the core group (v1)
-export const groupOf = (apiVersion: string): string =>
-  apiVersion.includes("/") ? apiVersion.split("/")[0] : "";
 
 // The scope of each custom resource whose CRD the app renders, by "<group>/<kind>": true if
 // cluster-scoped
