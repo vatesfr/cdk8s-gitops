@@ -121,12 +121,6 @@ function mergeValues(base: unknown, override: unknown): unknown {
   return merged;
 }
 
-// Generates `<outDir>/<chart>.ts` from the chart's `values.schema.json`, or from its
-// `values.yaml` without one (chartValuesSchema), exporting a `<Chart>Values` interface to type
-// the `values` of the Helm wrapper. Charts with neither are skipped. outDir is emptied first:
-// a removed chart leaves no types behind.
-// `chartDirs` and `outDir` relative to `root` (the project), unless absolute: the paths of the
-// banners and of the messages
 export interface HelmValuesTypesOptions {
   // the project (default: the working directory)
   readonly root?: string;
@@ -134,6 +128,12 @@ export interface HelmValuesTypesOptions {
   readonly reporter?: Reporter;
 }
 
+// Generates `<outDir>/<chart>.ts` from the chart's `values.schema.json`, or from its
+// `values.yaml` without one (chartValuesSchema), exporting a `<Chart>Values` interface to type
+// the `values` of the Helm wrapper. Charts with neither are skipped. outDir is emptied first:
+// a removed chart leaves no types behind.
+// `chartDirs` and `outDir` relative to `root` (the project), unless absolute: the paths of the
+// banners and of the messages
 export async function generateHelmValuesTypes(
   chartDirs: string[],
   outDir: string,

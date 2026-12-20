@@ -27,12 +27,12 @@ import { CONSOLE, Reporter } from "./report";
 // the values of the Helm charts. What is already vendored at the declared revision or URL is
 // not downloaded again (--force does). Where each source goes: vendor-layout.ts.
 
-// True when a file vendored from a URL must be (re)downloaded: when forced, when the file is
-// missing, or when its recorded source URL differs from the one now declared in charts.yaml
-// (a revision bump: the file name stays the same, the .source marker tells the change).
 // a command, its output if it fails
 const execCmd = (...args: string[]) => runProcessAsync(args[0], args.slice(1));
 
+// True when a file vendored from a URL must be (re)downloaded: when forced, when the file is
+// missing, or when its recorded source URL differs from the one now declared in charts.yaml
+// (a revision bump: the file name stays the same, the .source marker tells the change).
 export function needsDownload(
   exists: boolean,
   recordedUrl: string | undefined,
