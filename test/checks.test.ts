@@ -88,6 +88,17 @@ describe("checkSynth", () => {
     synthCommand: `mkdir -p ../dist/prod && printf '${content}' > ../dist/prod/a.yaml`
   });
 
+  test("a distDir holding the project fails, nothing deleted", () => {
+    const proj = path.join(repo(true), "proj");
+    fs.writeFileSync(path.join(proj, "keep"), "");
+    for (const distDir of [".", ".."]) {
+      expect(() => checkSynth({ ...synth("a\\n"), distDir }, proj)).toThrow(
+        "the project is in it, it must be a directory of its own"
+      );
+    }
+    expect(fs.existsSync(path.join(proj, "keep"))).toBe(true);
+  });
+
   test("the committed manifests: up to date, or the changed files", () => {
     const proj = path.join(repo(true), "proj");
     expect(checkSynth(synth("a\\n"), proj)).toEqual([]);

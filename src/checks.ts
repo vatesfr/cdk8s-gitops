@@ -52,7 +52,14 @@ export function safeSynth(config: ProjectConfig, options: SafeSynthOptions = {})
 // staged counts (a new repository before its first commit, or a change checked before it is
 // committed); in a CI, the index is the commit.
 export function checkSynth(config: ProjectConfig, cwd = config.root): string[] {
-  fs.rmSync(path.resolve(cwd, config.distDir), { recursive: true, force: true });
+  // emptied first: never the project itself, nor a directory holding it
+  const distDir = path.resolve(cwd, config.distDir);
+  if (path.relative(distDir, path.resolve(cwd)).split(path.sep)[0] !== "..") {
+    throw new Error(
+      `distDir ${config.distDir}: the project is in it, it must be a directory of its own`
+    );
+  }
+  fs.rmSync(distDir, { recursive: true, force: true });
   const synth = runShell(config.synthCommand, { cwd, ...SHOWN });
   if (synth.status !== 0) {
     throw new Error(`${config.synthCommand} failed (exit ${synth.status})`);

@@ -25,6 +25,15 @@ describe("secretsLayout", () => {
     });
   });
 
+  test("a trailing slash in the configuration: the same layout", () => {
+    expect(
+      secretsLayout(
+        { ...DEFAULT_CONFIG, secretsDir: "src/secrets/", secretsDistDir: "../cdk8s-secrets/" },
+        "cdk8s"
+      )
+    ).toEqual(layout);
+  });
+
   test("a project at the root of the repository", () => {
     const root = secretsLayout({ ...DEFAULT_CONFIG, secretsDistDir: "secrets-dist" }, "");
     expect(root.plainSources).toBe("src/secrets/");

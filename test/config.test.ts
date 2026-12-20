@@ -28,6 +28,24 @@ describe("loadConfig", () => {
     );
   });
 
+  test("the paths without their trailing slashes, an empty one fails, the commands as written", () => {
+    const dir = project({
+      "cdk8s-gitops": {
+        distDir: "../dist/",
+        crdSourceDir: ["../dist/prod//", "../other"],
+        synthCommand: "npm run synth/"
+      }
+    });
+    expect(loadConfig(dir)).toMatchObject({
+      distDir: "../dist",
+      crdSourceDir: ["../dist/prod", "../other"],
+      synthCommand: "npm run synth/"
+    });
+    expect(() => loadConfig(project({ "cdk8s-gitops": { vendorDir: "" } }))).toThrow(
+      /"cdk8s-gitops.vendorDir" is empty/
+    );
+  });
+
   test("an unknown key fails", () => {
     expect(() => loadConfig(project({ "cdk8s-gitops": { distdir: "../dist" } }))).toThrow(
       /unknown key "cdk8s-gitops.distdir"/
