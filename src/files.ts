@@ -84,9 +84,23 @@ export interface KubeObject {
   readonly [key: string]: unknown;
 }
 
-// The objects of a YAML file of manifests, of several documents (the empty ones skipped)
+// The documents of a YAML text of several documents, as plain values (the empty ones skipped).
+// A syntax error fails, `what` (the file, the source) in its message: parseAllDocuments only
+// records it, and its documents would be read half, the checks on them passing.
+export function parseYamlDocuments(text: string, what: string): unknown[] {
+  const docs = parseAllDocuments(text);
+  for (const doc of docs) {
+    if (doc.errors.length > 0) {
+      throw new Error(`${what}: not valid YAML: ${doc.errors[0].message}`);
+    }
+  }
+  return docs.map((doc) => doc.toJS()).filter(Boolean);
+}
+
+// The objects of a YAML file of manifests, of several documents (the empty ones and those that
+// are not an object skipped); a syntax error fails
 export function readYamlObjects(file: string): KubeObject[] {
-  return parseAllDocuments(fs.readFileSync(file, "utf8"))
-    .map((doc) => doc.toJS())
-    .filter(Boolean);
+  return parseYamlDocuments(fs.readFileSync(file, "utf8"), file).filter(
+    (doc): doc is KubeObject => typeof doc === "object" && !Array.isArray(doc)
+  );
 }

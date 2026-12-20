@@ -1,9 +1,8 @@
 import * as fs from "fs";
 import * as path from "path";
-import { parseAllDocuments } from "yaml";
 import { loadChartsYaml } from "./charts-yaml";
 import { crdSourceDirs, ProjectConfig, projectPath } from "./config";
-import { walkFiles } from "./files";
+import { parseYamlDocuments, walkFiles } from "./files";
 import { errorMessage } from "./util";
 import { crdsDirOf, crdSources } from "./vendor-layout";
 
@@ -76,8 +75,8 @@ interface CrdDoc {
 // The schemas of the CustomResourceDefinitions of a YAML file (any other object is skipped)
 export function crdSchemas(yamlText: string): CrdSchema[] {
   const schemas: CrdSchema[] = [];
-  for (const doc of parseAllDocuments(yamlText)) {
-    const crd: CrdDoc | null = doc.toJS();
+  // the file named by the caller
+  for (const crd of parseYamlDocuments(yamlText, "CRDs") as (CrdDoc | null)[]) {
     if (crd?.kind !== "CustomResourceDefinition") {
       continue;
     }

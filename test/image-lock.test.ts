@@ -146,7 +146,7 @@ spec:
 
 describe("the components of Cluster API", () => {
   test("their images, CRDs and variables excepted", () => {
-    expect(yamlTextImages(COMPONENTS)).toEqual([
+    expect(yamlTextImages(COMPONENTS, "components")).toEqual([
       "ghcr.io/org/controller:v1",
       "registry.k8s.io/sidecar:v2"
     ]);

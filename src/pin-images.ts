@@ -1,5 +1,4 @@
 import * as fs from "fs";
-import { parseAllDocuments } from "yaml";
 import { loadChartsYaml } from "./charts-yaml";
 import { distImages, dockerAuths, findImages, tagOnlyImages } from "./check-images";
 import { ProjectConfig, projectPath } from "./config";
@@ -9,16 +8,16 @@ import { mapInBatches } from "./util";
 import { urlSourcePath } from "./vendor-layout";
 import { runShell } from "./process";
 import { CONSOLE, Reporter } from "./report";
+import { parseYamlDocuments } from "./files";
 
 // The commands of the lock of the images (image-lock.ts): `pin-images` writes it from the
 // registries, `check-images` checks the project against it.
 
 // The images of a YAML text of several documents (vendored manifests: the components of a
 // Cluster API provider), CRDs excepted. Variables of clusterctl (${...}) excepted.
-export function yamlTextImages(text: string): string[] {
+export function yamlTextImages(text: string, what: string): string[] {
   const found = new Set<string>();
-  for (const doc of parseAllDocuments(text)) {
-    const obj = doc.toJS();
+  for (const obj of parseYamlDocuments(text, what) as ({ kind?: unknown } | null)[]) {
     if (obj?.kind !== "CustomResourceDefinition") {
       findImages(obj, found);
     }
@@ -35,7 +34,7 @@ export function projectImages(config: ProjectConfig): string[] {
     for (const c of loadChartsYaml(at(config.chartsFile)).capiComponents ?? []) {
       const file = urlSourcePath(at(config.vendorDir), "capiComponents", c);
       if (fs.existsSync(file)) {
-        yamlTextImages(fs.readFileSync(file, "utf8")).forEach((i) => images.add(i));
+        yamlTextImages(fs.readFileSync(file, "utf8"), file).forEach((i) => images.add(i));
       }
     }
   }
