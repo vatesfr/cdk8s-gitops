@@ -11,13 +11,6 @@ import { CONSOLE, Reporter } from "./report";
 // the output of the commands shown as they run
 const SHOWN = { stdin: "inherit", stdout: "inherit", stderr: "inherit" } as const;
 
-// `cdk8s-gitops synth`: `cdk8s synth`, which empties its output directory before running
-// the app, and the app synthesizes its apps one by one: one that fails (a missing input, a
-// version check) leaves the apps before it only. Committed as is (a post-upgrade task of
-// Renovate goes on after a failure), that deletes the manifests of all the others. On a
-// failure, distDir is restored from git (the index): the change of the code alone stays,
-// and check-synth fails on it. The ignored files (an environment without a cluster yet)
-// are left as they are. Returns the exit code of the synth.
 export interface SafeSynthOptions {
   // the synth (default: npx cdk8s synth)
   readonly command?: readonly string[];
@@ -27,6 +20,13 @@ export interface SafeSynthOptions {
   readonly reporter?: Reporter;
 }
 
+// `cdk8s-gitops synth`: `cdk8s synth`, which empties its output directory before running
+// the app, and the app synthesizes its apps one by one: one that fails (a missing input, a
+// version check) leaves the apps before it only. Committed as is (a post-upgrade task of
+// Renovate goes on after a failure), that deletes the manifests of all the others. On a
+// failure, distDir is restored from git (the index): the change of the code alone stays,
+// and check-synth fails on it. The ignored files (an environment without a cluster yet)
+// are left as they are. Returns the exit code of the synth.
 export function safeSynth(config: ProjectConfig, options: SafeSynthOptions = {}): number {
   const { command = ["npx", "cdk8s", "synth"], dir = config.root, reporter = CONSOLE } = options;
   const [file, ...args] = command;
