@@ -66,3 +66,46 @@ test("forgeApi: the API of the platform", () => {
   expect(forgeApi("github", "u", "o/r", "t")).toBeInstanceOf(GitHubApi);
   expect(forgeApi("gitea", "u", "o/r", "t")).toBeInstanceOf(GiteaApi);
 });
+
+// A fetch answering every page of a list with `perPage` items until `total`, then empty pages;
+// with `total` Infinity, a server ignoring the page
+function pagesOf(total: number, perPage: number, item: (i: number) => unknown): typeof fetch {
+  return (async (url: string) => {
+    const page = Number(new URL(url).searchParams.get("page"));
+    const start = (page - 1) * perPage;
+    const count = Math.max(0, Math.min(perPage, total - start));
+    return new Response(JSON.stringify(Array.from({ length: count }, (_, i) => item(start + i))), {
+      status: 200
+    });
+  }) as unknown as typeof fetch;
+}
+
+test("GitHub: a list at the most it gives fails, the rest of the PR unknown", async () => {
+  const file = (i: number) => ({ filename: `f${i}` });
+  const commit = () => ({ commit: { author: { email: "bot@example.com" } } });
+  expect(await new GitHubApi(GITHUB, "o/r", "t", pagesOf(2999, 100, file)).files(7)).toHaveLength(
+    2999
+  );
+  await expect(
+    new GitHubApi(GITHUB, "o/r", "t", pagesOf(3000, 100, file)).files(7)
+  ).rejects.toThrow("PR #7: 3000 files, the most the API lists: the others are unknown");
+  await expect(
+    new GitHubApi(GITHUB, "o/r", "t", pagesOf(250, 100, commit)).commitEmails(7)
+  ).rejects.toThrow("PR #7: 250 commits, the most the API lists");
+  // Gitea lists them all
+  expect(await new GiteaApi(GITEA, "o/r", "t", pagesOf(3000, 50, file)).files(7)).toHaveLength(
+    3000
+  );
+});
+
+test("a server ignoring the page: a bounded number of requests, then an error", async () => {
+  let requests = 0;
+  const ignoring = (async () => {
+    requests++;
+    return new Response(JSON.stringify([{ filename: "a" }]), { status: 200 });
+  }) as unknown as typeof fetch;
+  await expect(new GiteaApi(GITEA, "o/r", "t", ignoring).files(7)).rejects.toThrow(
+    "more than 100 pages, the server ignores the page"
+  );
+  expect(requests).toBe(100);
+});
