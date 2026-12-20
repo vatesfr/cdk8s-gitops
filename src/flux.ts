@@ -424,16 +424,15 @@ export class FluxKustomizations extends Chart {
       }
       child(app.dir, {
         path: appPath,
+        // each once, the implicit ones first: an app may also declare them
         dependsOn: [
-          ...(hasNamespaces && app.dir !== namespacesDir ? [namespacesDir] : []),
-          ...(app.hasCrds ? [`${app.dir}-crds`] : []),
-          ...(app.dependsOn ?? []),
-          ...(app.usesCrdsOf ?? []).filter((dir) => !app.dependsOn?.includes(dir)),
-          ...(app.usesSecrets &&
-          props.secretsPath &&
-          !app.dependsOn?.includes(SECRETS_KUSTOMIZATION)
-            ? [SECRETS_KUSTOMIZATION]
-            : [])
+          ...new Set([
+            ...(hasNamespaces && app.dir !== namespacesDir ? [namespacesDir] : []),
+            ...(app.hasCrds ? [`${app.dir}-crds`] : []),
+            ...(app.dependsOn ?? []),
+            ...(app.usesCrdsOf ?? []),
+            ...(app.usesSecrets && props.secretsPath ? [SECRETS_KUSTOMIZATION] : [])
+          ])
         ],
         prune: app.prune ?? true,
         spec: app.healthCheckExprs?.length ? { healthCheckExprs: app.healthCheckExprs } : {},

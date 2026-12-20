@@ -303,6 +303,14 @@ describe("the apps whose CRDs an app uses", () => {
     expect(deps(k.get("b"))).toEqual(["cert-manager"]);
   });
 
+  test("an implicit dependency declared too: once", () => {
+    const k = kustomizations([
+      app("namespaces"),
+      app("a", { hasCrds: true, dependsOn: ["namespaces", "a-crds", "namespaces"] })
+    ]);
+    expect(deps(k.get("a"))).toEqual(["namespaces", "a-crds"]);
+  });
+
   test("Kustomizations depending on each other: an error naming the cycle", () => {
     expect(() =>
       synth([app("a", { usesCrdsOf: ["b"] }), app("b", { dependsOn: ["a"] })], {
