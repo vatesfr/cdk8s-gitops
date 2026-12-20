@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A path of the configuration (the `cdk8s-gitops` field of `package.json`) with a trailing slash, `"distDir": "../cdk8s-dist/"`, protected nothing from the automerge: the protected path was `cdk8s-dist/`, which no file is under. The paths are read without their trailing slashes, and the automerge and the secrets check remove them too; an empty path fails
+- `check-synth` fails on a `distDir` holding the project (`.`, `..`), instead of deleting it before the synth
+
 ## 0.34.0
 
 - The functions of `@vates/cdk8s-gitops/tooling` take their options in an object, no longer as positional booleans: `vendor(config, { force })`, `newApp(config, { name, chart, resource, format })`, `newSecret(config, { name, type, format })`, `decryptSecrets(project, { force, app })`, `listSecrets(project, { decrypt })`, `runCi(config, { skip, run })`, `generateHelmValuesTypes(chartDirs, outDir, { root })`. `encryptSecrets(project, true)` (prune as a boolean) is no longer accepted. The commands and the mise tasks are unchanged

@@ -34,6 +34,12 @@ const RULES_BUMP = [
   { filename: "cdk8s/vendor/rules/vmoperator.yaml.source" }
 ];
 
+test("protectedPaths: a trailing slash in the configuration still protects the directory", () => {
+  const paths = protectedPaths({ ...DEFAULT_CONFIG, distDir: "../cdk8s-dist/" }, "cdk8s");
+  expect(paths).toContain("cdk8s-dist");
+  expect(paths.some((p) => isUnder("cdk8s-dist/prod/a.yaml", p))).toBe(true);
+});
+
 describe("protectedPaths", () => {
   test("the deployed output, the secrets, Renovate, the CI, sops: relative to the root", () => {
     expect(PATHS).toEqual([

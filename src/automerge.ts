@@ -29,7 +29,8 @@ export function protectedPaths(config: ProjectConfig, projectDir: string): strin
     config.secretsDistDir,
     config.encryptedSecretsDir,
     config.renovateFile
-  ].map((p) => path.posix.normalize(path.posix.join(projectDir, p)));
+    // without a trailing slash: "dist/" would protect nothing (isUnder tests "dist//")
+  ].map((p) => path.posix.normalize(path.posix.join(projectDir, p)).replace(/(.)\/+$/, "$1"));
   return [...fromProject, ...REPOSITORY_PROTECTED_PATHS];
 }
 

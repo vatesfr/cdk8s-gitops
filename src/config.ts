@@ -184,6 +184,20 @@ const KEY_SHAPES: Record<
   clusterScopedKinds: [(v) => isArrayOf(v, isString), "an array of strings"]
 };
 
+// The keys that are commands, not paths
+const COMMAND_KEYS: ReadonlySet<string> = new Set(["synthCommand", "buildCommand"]);
+
+// A path of the configuration as the code compares it: without its trailing slashes, which
+// would make "dist/" a different directory than "dist" (the protected paths of the automerge).
+// An empty path fails: it would be the project itself.
+function normalizedPath(packageFile: string, key: string, value: string): string {
+  const trimmed = value.replace(/(.)\/+$/, "$1");
+  if (trimmed === "") {
+    throw new Error(`${packageFile}: "cdk8s-gitops.${key}" is empty`);
+  }
+  return trimmed;
+}
+
 // `root` is not one: the directory of loadConfig
 const isConfigKey = (key: string): key is keyof typeof KEY_SHAPES => Object.hasOwn(KEY_SHAPES, key);
 
@@ -199,6 +213,7 @@ export function loadConfig(dir = "."): ProjectConfig {
   if (!isObject(overrides)) {
     throw new Error(`${packageFile}: "cdk8s-gitops" is not an object`);
   }
+  const normalized: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(overrides)) {
     if (!isConfigKey(key)) {
       throw new Error(`${packageFile}: unknown key "cdk8s-gitops.${key}"`);
@@ -207,6 +222,14 @@ export function loadConfig(dir = "."): ProjectConfig {
     if (!check(value)) {
       throw new Error(`${packageFile}: "cdk8s-gitops.${key}" is not ${shape}`);
     }
+    const asPath = (v: string) => normalizedPath(packageFile, key, v);
+    // the strings are paths but the commands; crdSourceDir, a path or a list of paths
+    normalized[key] =
+      typeof value === "string" && !COMMAND_KEYS.has(key)
+        ? asPath(value)
+        : key === "crdSourceDir" && Array.isArray(value)
+          ? value.map((v: string) => asPath(v))
+          : value;
   }
-  return { ...DEFAULT_CONFIG, ...overrides, root: dir };
+  return { ...DEFAULT_CONFIG, ...normalized, root: dir };
 }

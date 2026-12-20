@@ -30,23 +30,27 @@ export interface SecretsLayout {
 // The layout of a project at `projectDir` (relative to the repository root, "" for the root)
 export function secretsLayout(config: ProjectConfig, projectDir: string): SecretsLayout {
   const fromRoot = (dir: string): string => {
-    const p = path.posix.normalize(path.posix.join(projectDir || ".", dir));
+    // without a trailing slash: the directories below end with one slash, not two
+    const p = path.posix
+      .normalize(path.posix.join(projectDir || ".", dir))
+      .replace(/(.)\/+$/, "$1");
     if (p === ".." || p.startsWith("../") || path.posix.isAbsolute(p)) {
       throw new Error(`${dir}: outside the git repository`);
     }
     return p === "." ? "" : `${p}/`;
   };
   // the code is the parent of secretsDir (src/), its imports the parent of the Helm values
-  // types (src/imports/)
+  // types (src/imports/); its examples next to it, its trailing slash removed first
+  const secretsDir = config.secretsDir.replace(/(.)\/+$/, "$1");
   return {
-    plainSources: fromRoot(config.secretsDir),
+    plainSources: fromRoot(secretsDir),
     encryptedSources: fromRoot(config.encryptedSecretsDir),
     encryptedManifests: fromRoot(config.secretsDistDir),
     vendor: fromRoot(config.vendorDir),
-    code: fromRoot(path.posix.dirname(config.secretsDir)),
+    code: fromRoot(path.posix.dirname(secretsDir)),
     codeExceptions: [
-      fromRoot(config.secretsDir),
-      fromRoot(`${config.secretsDir}.example`),
+      fromRoot(secretsDir),
+      fromRoot(`${secretsDir}.example`),
       fromRoot(path.posix.dirname(config.helmValuesTypesDir))
     ]
   };
