@@ -61,6 +61,9 @@ export interface ForgeApi {
 // does not answer fails the job instead of hanging it until the timeout of the runner
 export const API_TIMEOUT_MS = 30_000;
 
+// The pages of a list read at most: 100 of 50 to 100 items, beyond what a PR of Renovate has
+const MAX_PAGES = 100;
+
 // An HTTP error of the API: its status, and the start of the body in the message
 export class ApiError extends Error {
   constructor(
@@ -91,6 +94,10 @@ abstract class RepositoryApi implements ForgeApi {
   protected abstract page(page: number): string;
   // the query of the commits of a PR, without what is not read
   protected abstract readonly commitsQuery: string;
+  // the most files and commits of a PR the API lists (GitHub: 3000 and 250, then empty pages):
+  // a list that long may miss some, a protected file or a commit of another author among them
+  protected readonly maxFiles?: number;
+  protected readonly maxCommits?: number;
   abstract merge(pr: PullRequest, sha: string, style: MergeStyle): Promise<void>;
   abstract mergeBase(pr: PullRequest): Promise<string>;
   abstract fileAt(file: string, sha: string): Promise<string | undefined>;
@@ -110,11 +117,13 @@ abstract class RepositoryApi implements ForgeApi {
 
   async commitEmails(pr: number): Promise<string[]> {
     const commits = await this.getAll<RawCommit>(`/pulls/${pr}/commits${this.commitsQuery}`);
+    capped(pr, "commits", commits.length, this.maxCommits);
     return commits.map((c) => c.commit.author.email);
   }
 
   async files(pr: number): Promise<ChangedFile[]> {
     const files = await this.getAll<ChangedFile>(`/pulls/${pr}/files`);
+    capped(pr, "files", files.length, this.maxFiles);
     return files.map(({ filename, previous_filename }) =>
       previous_filename ? { filename, previous_filename } : { filename }
     );
@@ -160,6 +169,10 @@ abstract class RepositoryApi implements ForgeApi {
   protected async getAll<T>(route: string): Promise<T[]> {
     const items: T[] = [];
     for (let page = 1; ; page++) {
+      // a server ignoring the page answers the first one again and again: not until the timeout
+      if (page > MAX_PAGES) {
+        throw new Error(`${route}: more than ${MAX_PAGES} pages, the server ignores the page`);
+      }
       const sep = route.includes("?") ? "&" : "?";
       const batch = await this.get<T[]>(`${route}${sep}${this.page(page)}`);
       if (batch.length === 0) {
@@ -179,6 +192,17 @@ abstract class RepositoryApi implements ForgeApi {
       }
       throw err;
     }
+  }
+}
+
+// Fails when a list of the PR reached the most the API gives: the rest of it unknown, the PR is
+// not judged on part of it
+function capped(pr: number, what: string, count: number, max: number | undefined): void {
+  if (max !== undefined && count >= max) {
+    throw new Error(
+      `PR #${pr}: ${count} ${what}, the most the API lists: the others are unknown, it is not ` +
+        "merged automatically"
+    );
   }
 }
 
@@ -233,6 +257,9 @@ export class GiteaApi extends RepositoryApi {
 // Enterprise Server: github.api_url in GitHub Actions), `repository` (owner/name)
 export class GitHubApi extends RepositoryApi {
   protected readonly commitsQuery = "";
+  // https://docs.github.com/en/rest/pulls/pulls: "a maximum of 3000 files", "250 commits"
+  protected readonly maxFiles = 3000;
+  protected readonly maxCommits = 250;
 
   constructor(
     apiUrl: string,
