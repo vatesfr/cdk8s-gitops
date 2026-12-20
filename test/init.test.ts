@@ -19,7 +19,7 @@ import { packageVersion, RENOVATE_PRESET } from "../src/renovate-preset";
 import { SopsConfig } from "../src/sops-config";
 import { tmpDir, writeFile } from "./helpers";
 
-const RECIPIENT = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p";
+const RECIPIENT = "age1pq1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p";
 
 const OPTIONS: InitOptions = {
   name: "kubernetes-mgmt",
@@ -27,6 +27,7 @@ const OPTIONS: InitOptions = {
   clusters: ["prod"],
   k8sVersion: "1.37.3",
   ageRecipients: [RECIPIENT],
+  allowClassic: false,
   mise: true,
   ci: true,
   platform: "gitea",
@@ -311,8 +312,14 @@ describe("initFiles", () => {
     expect(() => initFiles({ ...OPTIONS, mise: false })).toThrow("add --no-ci --no-renovate");
     expect(() => initFiles({ ...OPTIONS, ageRecipients: [] })).toThrow("--age-recipient");
     expect(() => initFiles({ ...OPTIONS, ageRecipients: ["AGE-SECRET-KEY-1X"] })).toThrow(
-      "invalid age recipient"
+      "--age-recipient: invalid age public key"
     );
+    // a classic key, as secrets age add: with --allow-classic only
+    const classic = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p";
+    expect(() => initFiles({ ...OPTIONS, ageRecipients: [classic] })).toThrow("--allow-classic");
+    expect(
+      initFiles({ ...OPTIONS, ageRecipients: [classic], allowClassic: true }).get(".sops.yaml")
+    ).toContain(classic);
     expect(() => initFiles({ ...OPTIONS, k8sVersion: "latest" })).toThrow("x.y or x.y.z");
     expect(() => initFiles({ ...OPTIONS, name: "My Cluster" })).toThrow("invalid name");
   });
@@ -321,7 +328,8 @@ describe("initFiles", () => {
     const text = initFiles({
       ...OPTIONS,
       clusters: ["kubernetes-1", "kubernetes-2"],
-      ageRecipients: [`joseph=${RECIPIENT}`, "ssh-ed25519 AAAAC3Nza"]
+      ageRecipients: [`joseph=${RECIPIENT}`, "ssh-ed25519 AAAAC3Nza"],
+      allowClassic: true
     }).get(".sops.yaml")!;
     expect(text).toContain(`  - &joseph ${RECIPIENT}\n  - &recipient_2 ssh-ed25519 AAAAC3Nza\n`);
     const config = SopsConfig.parse(text, {

@@ -57,7 +57,7 @@ export function readme(o: InitOptions): string {
 }
 
 export function sopsYaml(o: InitOptions): string {
-  const keys = ageRecipientKeys(o.ageRecipients);
+  const keys = ageRecipientKeys(o.ageRecipients, o);
   const recipients = keys.map((k) => `*${k.name}`).join(", ");
   return fillTemplate(readTemplate("init/sops.yaml"), {
     keys: keys.map((k) => `  - &${k.name} ${k.key}\n`).join(""),

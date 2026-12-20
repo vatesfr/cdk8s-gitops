@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A path of the configuration (the `cdk8s-gitops` field of `package.json`) with a trailing slash, `"distDir": "../cdk8s-dist/"`, protected nothing from the automerge: the protected path was `cdk8s-dist/`, which no file is under. The paths are read without their trailing slashes, and the automerge and the secrets check remove them too; an empty path fails
+- `init` refuses a classic age or ssh key in `--age-recipient`, as `secrets age add` does, unless `--allow-classic`: it accepted them, and the `.sops.yaml` it wrote said "post-quantum keys only" and failed the warning of `secrets check` at once
 - The automerge refuses a pull request of GitHub with 3000 files or 250 commits: the API lists no more, and the rest of the PR, a protected file or a commit of another author, was not seen. A server ignoring the page of a list fails after 100 pages, instead of the timeout of the job
 - A manifest with a YAML syntax error fails the checks that read it (Pod Security, the Secrets the apps use, the namespaces, the schemas of the CRDs for kubeconform, the CRDs of a chart, the images of Cluster API), the file named: the YAML library only recorded the error, and the documents were read half, garbage in, the checks passing
 - `check-synth` fails on a `distDir` holding the project (`.`, `..`), instead of deleting it before the synth
