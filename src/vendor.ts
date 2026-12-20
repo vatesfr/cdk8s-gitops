@@ -42,6 +42,16 @@ export function needsDownload(
   return force || !exists || recordedUrl !== url;
 }
 
+// Where a source is written before it replaces `dest`: an interrupted download leaves it, not a
+// partial `dest` the next run would skip (and that vendor removes then, being undeclared)
+const partial = (dest: string): string => `${dest}.partial`;
+
+// `staged` (written whole) in place of `dest`
+function replaceWith(staged: string, dest: string): void {
+  fs.rmSync(dest, { recursive: true, force: true });
+  fs.renameSync(staged, dest);
+}
+
 async function vendorHelm(chart: HelmChart, dest: string, { force, reporter }: Run): Promise<void> {
   if (!force && fs.existsSync(dest)) {
     reporter.info(`Skipping Helm ${dest}`);
@@ -56,9 +66,10 @@ async function vendorHelm(chart: HelmChart, dest: string, { force, reporter }: R
     cmd.push("--version", chart.revision, "--untar", "--untardir", tmp);
     await execCmd(...cmd);
 
-    fs.rmSync(dest, { recursive: true, force: true });
     fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.cpSync(path.join(tmp, chart.name), dest, { recursive: true });
+    fs.rmSync(partial(dest), { recursive: true, force: true });
+    fs.cpSync(path.join(tmp, chart.name), partial(dest), { recursive: true });
+    replaceWith(partial(dest), dest);
     reporter.info(`Done Helm ${dest}`);
   });
 }
@@ -99,14 +110,16 @@ async function vendorGit(
     if (missing.length > 0) {
       throw new Error(`${repo.url}@${repo.revision}: not in the repository: ${missing.join(", ")}`);
     }
-    fs.rmSync(dest, { recursive: true, force: true });
-    fs.mkdirSync(dest, { recursive: true });
+    const staged = partial(dest);
+    fs.rmSync(staged, { recursive: true, force: true });
+    fs.mkdirSync(staged, { recursive: true });
     for (const p of repo.paths ?? []) {
-      fs.cpSync(path.join(tmp, p), path.join(dest, path.basename(p)), { recursive: true });
+      fs.cpSync(path.join(tmp, p), path.join(staged, path.basename(p)), { recursive: true });
     }
     for (const [srcPath, chartName] of Object.entries(repo.charts ?? {})) {
-      fs.cpSync(path.join(tmp, srcPath), path.join(dest, chartName), { recursive: true });
+      fs.cpSync(path.join(tmp, srcPath), path.join(staged, chartName), { recursive: true });
     }
+    replaceWith(staged, dest);
     reporter.info(`Done Git ${dest}`);
   });
 }
@@ -119,7 +132,8 @@ async function vendorUrl(url: string, dest: string, { force, reporter }: Run): P
   }
   reporter.info(`Vendoring ${url} -> ${dest}`);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
-  await execCmd("curl", "-L", "--fail", "--silent", "--show-error", url, "-o", dest);
+  await execCmd("curl", "-L", "--fail", "--silent", "--show-error", url, "-o", partial(dest));
+  replaceWith(partial(dest), dest);
   fs.writeFileSync(urlRecordFile(dest), url + "\n");
 }
 
@@ -130,7 +144,8 @@ async function vendorHttp(rawUrl: string, dest: string, { force, reporter }: Run
   }
   reporter.info(`Vendoring HTTP ${rawUrl}`);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
-  await execCmd("curl", "-L", "--fail", "--silent", "--show-error", rawUrl, "-o", dest);
+  await execCmd("curl", "-L", "--fail", "--silent", "--show-error", rawUrl, "-o", partial(dest));
+  replaceWith(partial(dest), dest);
 }
 
 // Deletes `file`, then its parents left empty, up to the vendor directory
@@ -172,15 +187,40 @@ export async function vendor(config: ProjectConfig, options: VendorOptions = {})
   const cfg = loadChartsYaml(at(config.chartsFile));
   const paths = vendorPaths(at(config.vendorDir));
 
+  // each source and where it goes: two going to the same place would download in parallel there,
+  // each deleting what the other wrote
+  const toVendor: { dest: string; download: () => Promise<void> }[] = [
+    ...(cfg.helmCharts ?? []).map((c) => {
+      const dest = paths.helmChart(c);
+      return { dest, download: () => vendorHelm(c, dest, run) };
+    }),
+    ...(cfg.gitRepositories ?? []).map((r) => {
+      const dest = paths.gitRepository(r);
+      return { dest, download: () => vendorGit(r, dest, run) };
+    }),
+    ...(cfg.httpURLs ?? []).map((u) => {
+      const dest = paths.httpUrl(u);
+      return { dest, download: () => vendorHttp(u, dest, run) };
+    }),
+    ...urlFiles(cfg, at(config.vendorDir)).map((f) => ({
+      dest: f.path,
+      download: () => vendorUrl(f.url, f.path, run)
+    }))
+  ];
+  const dests = toVendor.map((s) => s.dest);
+  const twice = [...new Set(dests.filter((d, i) => dests.indexOf(d) !== i))];
+  if (twice.length > 0) {
+    throw new Error(
+      `${config.chartsFile}: sources vendored to the same place (one entry each, a repository ` +
+        `with all its paths): ${twice.join(", ")}`
+    );
+  }
+
   // every download to its end, even after a failure: none left writing once this has thrown
-  const downloads = await Promise.allSettled([
-    ...(cfg.helmCharts ?? []).map((c) => vendorHelm(c, paths.helmChart(c), run)),
-    ...(cfg.gitRepositories ?? []).map((r) => vendorGit(r, paths.gitRepository(r), run)),
-    ...(cfg.httpURLs ?? []).map((u) => vendorHttp(u, paths.httpUrl(u), run)),
-    ...urlFiles(cfg, at(config.vendorDir)).map((f) => vendorUrl(f.url, f.path, run))
-  ]);
-  const failures = downloads.flatMap((d) =>
-    d.status === "rejected" ? [errorMessage(d.reason).trim()] : []
+  const downloads = await Promise.allSettled(toVendor.map((s) => s.download()));
+  // each failure named by its source: the output of curl or helm alone does not say which
+  const failures = downloads.flatMap((d, i) =>
+    d.status === "rejected" ? [`${toVendor[i].dest}: ${errorMessage(d.reason).trim()}`] : []
   );
   if (failures.length > 0) {
     // the module of the paths and the undeclared files left as they were: run it again

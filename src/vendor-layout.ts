@@ -106,7 +106,9 @@ export function toKey(name: string): string {
     .replace(/[^a-zA-Z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "")
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2");
-  return (key.startsWith("_") ? "" : key.toUpperCase()) || "ITEM";
+  const upper = key.toUpperCase() || "ITEM";
+  // the name of a constant: never a leading digit ("1password" -> _1PASSWORD)
+  return /^[0-9]/.test(upper) ? `_${upper}` : upper;
 }
 
 // The directories of the vendor directory of the sources that are not files of a URL section
@@ -295,7 +297,8 @@ export function vendoredSources(cfg: ChartsConfig, vendorDir: string): VendoredS
     }
   }
   for (const rawUrl of cfg.httpURLs ?? []) {
-    const pathname = new URL(rawUrl).pathname.replace(/^\//, "").replace(/\.[^.]+$/, "");
+    // the extension of the file only, not a dot of a directory (v1.2/LICENSE)
+    const pathname = new URL(rawUrl).pathname.replace(/^\//, "").replace(/\.[^./]+$/, "");
     sources.push({ key: toKey(pathname), path: paths.httpUrl(rawUrl) });
   }
   for (const file of urlFiles(cfg, vendorDir)) {

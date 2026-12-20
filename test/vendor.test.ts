@@ -28,11 +28,18 @@ describe("needsDownload", () => {
   });
 });
 
+test("vendoredSources: the extension of a URL removed, not a dot of a directory", () => {
+  const [source] = vendoredSources({ httpURLs: ["https://h/v1.2/LICENSE"] }, "vendor");
+  expect(source.key).toBe("V1_2_LICENSE");
+});
+
 test.each([
   ["cert-manager", "CERT_MANAGER"],
   ["victoria-metrics-k8s-stack", "VICTORIA_METRICS_K8S_STACK"],
   ["gatewayApi", "GATEWAY_API"],
-  ["--", "ITEM"]
+  ["--", "ITEM"],
+  // the name of a constant: no leading digit
+  ["1password", "_1PASSWORD"]
 ])("toKey(%s)", (name, key) => {
   expect(toKey(name)).toBe(key);
 });
@@ -240,9 +247,25 @@ describe("a source removed from charts.yaml", () => {
     const { dir, config } = project();
     jest.spyOn(console, "log").mockImplementation(() => {});
     fs.appendFileSync(config.chartsFile, "httpURLs:\n  - http://127.0.0.1:1/a.yaml\n");
-    await expect(vendor(config)).rejects.toThrow(/^vendor failed:\n {2}curl: \(7\)/);
+    // the failure named by its source
+    await expect(vendor(config)).rejects.toThrow(/^vendor failed:\n {2}\S+a\.yaml: curl: \(7\)/);
     expect(fs.existsSync(config.vendorConfigFile)).toBe(false);
     expect(fs.existsSync(path.join(dir, "vendor", "manifests", "old.yaml"))).toBe(true);
+    // nothing written where the file goes: the next run downloads it again
+    const written = (d: string): string[] =>
+      fs
+        .readdirSync(d, { withFileTypes: true })
+        .flatMap((e) => (e.isDirectory() ? written(path.join(d, e.name)) : [e.name]));
+    expect(written(path.join(dir, "vendor"))).not.toContain("a.yaml");
+  });
+
+  test("two sources going to the same place: refused before any download", async () => {
+    const { config } = project();
+    fs.appendFileSync(
+      config.chartsFile,
+      "httpURLs:\n  - http://127.0.0.1:1/a.yaml\n  - http://127.0.0.1:1/a.yaml?v=2\n"
+    );
+    await expect(vendor(config)).rejects.toThrow(/sources vendored to the same place .*a\.yaml/);
   });
 
   test("a vendorDir holding the project: refused, nothing deleted", async () => {
@@ -311,9 +334,7 @@ describe("gitRepositories", () => {
 
   test("a path not in the repository: vendor fails, nothing vendored", async () => {
     const { dest, config } = project(["deploy/crds", "deploy/typo"]);
-    await expect(vendor(config)).rejects.toThrow(
-      `vendor failed:\n  ${URL}@v1: not in the repository: deploy/typo`
-    );
+    await expect(vendor(config)).rejects.toThrow(`: ${URL}@v1: not in the repository: deploy/typo`);
     expect(fs.existsSync(dest)).toBe(false);
     expect(fs.existsSync(config.vendorConfigFile)).toBe(false);
   });
