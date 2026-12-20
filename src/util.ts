@@ -7,6 +7,17 @@ export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+// A mapping of YAML or JSON (an object, not an array nor null), its keys readable
+export function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// The API group of an apiVersion ("cert-manager.io/v1" -> "cert-manager.io", "v1" -> "", the
+// core group); "" for anything that is not a string
+export function groupOf(apiVersion: unknown): string {
+  return typeof apiVersion === "string" && apiVersion.includes("/") ? apiVersion.split("/")[0] : "";
+}
+
 // The name of an app, a namespace, an environment: kebab-case
 export const KEBAB = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 

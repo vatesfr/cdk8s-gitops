@@ -1,6 +1,7 @@
 import * as path from "path";
 import { DEFAULT_CONFIG } from "../config";
 import { PROJECT_DIR } from "./options";
+import { isObject } from "../util";
 
 // The settings of VS Code for the repository (.vscode/), opened at its root: the extensions it
 // proposes, and their settings for the project in PROJECT_DIR. TypeScript needs none: the
@@ -48,10 +49,6 @@ export function vscodeFiles(options: { readonly sops: boolean }): Map<string, st
     ],
     [`${VSCODE_DIR}/settings.json`, JSON.stringify(settings, null, 2) + "\n"]
   ]);
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 // `value` with what `wanted` has that it has not: the keys missing added, at every level of an

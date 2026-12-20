@@ -1,9 +1,10 @@
 import * as fs from "fs";
 import * as path from "path";
-import { CLUSTER_SCOPED_KINDS, groupOf } from "./chart-namespace";
+import { CLUSTER_SCOPED_KINDS } from "./chart-namespace";
 import { ProjectConfig, projectPath } from "./config";
 import { crdFiles } from "./crd-schemas";
 import { KubeObject, readYamlObjects, walkFiles } from "./files";
+import { groupOf } from "./util";
 
 // The namespaced objects of the synthesized manifests without a metadata.namespace: `helm
 // template` leaves it out of the templates of a chart that forget it (the ServiceAccount of

@@ -6,6 +6,7 @@ import { kubeMinorVersion } from "./charts-yaml";
 import { projectPath } from "./config";
 import { projectCharts, projectContext } from "./project";
 import { vendorPaths } from "./vendor-layout";
+import { isObject } from "./util";
 
 // The Helm charts of an app: `helm template` with what it cannot ask a cluster (its APIs, its
 // version), the types of the values, the objects it renders.
@@ -41,10 +42,6 @@ function crdValuesOf(scope: Construct, chart: string): Record<string, unknown> |
   )?.crdValues;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 // `values` over `defaults`, mappings merged key by key
 export function mergeValues(
   defaults: Record<string, unknown>,
@@ -53,7 +50,7 @@ export function mergeValues(
   const merged = { ...defaults };
   for (const [key, value] of Object.entries(values)) {
     const base = merged[key];
-    merged[key] = isPlainObject(base) && isPlainObject(value) ? mergeValues(base, value) : value;
+    merged[key] = isObject(base) && isObject(value) ? mergeValues(base, value) : value;
   }
   return merged;
 }

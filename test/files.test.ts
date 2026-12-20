@@ -8,7 +8,7 @@ import {
   walkFiles,
   withTempDir
 } from "../src/files";
-import { errorMessage, escapeRegExp, mapInBatches } from "../src/util";
+import { errorMessage, escapeRegExp, groupOf, isObject, mapInBatches } from "../src/util";
 
 describe("withTempDir", () => {
   test("deleted once fn returns, its result returned", () => {
@@ -166,4 +166,21 @@ describe("util", () => {
     expect(results).toEqual([10, 20, 30, 40, 50]);
     expect(most).toBe(2);
   });
+});
+
+test("isObject, groupOf: a mapping, the API group of an apiVersion", () => {
+  expect([{}, { a: 1 }, [], null, "x", 1].map(isObject)).toEqual([
+    true,
+    true,
+    false,
+    false,
+    false,
+    false
+  ]);
+  expect(["cert-manager.io/v1", "v1", undefined, 3].map(groupOf)).toEqual([
+    "cert-manager.io",
+    "",
+    "",
+    ""
+  ]);
 });

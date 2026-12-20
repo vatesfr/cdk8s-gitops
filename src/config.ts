@@ -138,6 +138,8 @@ export function projectPath(config: ProjectConfig, file: string): string {
 }
 
 const isString = (value: unknown): value is string => typeof value === "string";
+// not the one of util.ts: config.ts is a module of cdk8s-gitops-automerge, which holds the token
+// and imports node and its own modules only (test/automerge.test.ts)
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const isArrayOf = (value: unknown, item: (v: unknown) => boolean): boolean =>
