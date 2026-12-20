@@ -246,10 +246,13 @@ describe("checkSopsConfig", () => {
     });
   });
 
-  test("a .sops.yaml it does not manage: nothing", () => {
+  test("a .sops.yaml it does not manage: nothing; not valid YAML: an error", () => {
     expect(checkSopsConfig(`creation_rules:\n  - age: ${JOSEPH}\n`, PATHS)).toEqual({
       errors: [],
       warnings: []
     });
+    expect(checkSopsConfig("creation_rules: [\n", PATHS).errors).toEqual([
+      expect.stringMatching(/^\.sops\.yaml: /)
+    ]);
   });
 });

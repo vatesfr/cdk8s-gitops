@@ -128,8 +128,12 @@ export function moveCrds(outdir: string): void {
   let files: string[];
   try {
     files = fs.readdirSync(outdir);
-  } catch {
-    return;
+  } catch (err) {
+    // no directory: the app synthesized nothing; any other error (a permission) is one
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      return;
+    }
+    throw err;
   }
 
   const crds = files.filter((f) => f.startsWith("CustomResourceDefinition."));
@@ -142,8 +146,7 @@ export function moveCrds(outdir: string): void {
   fs.mkdirSync(crdsDir, { recursive: true });
 
   for (const f of crds) {
-    fs.cpSync(path.join(outdir, f), path.join(crdsDir, f));
-    fs.rmSync(path.join(outdir, f));
+    fs.renameSync(path.join(outdir, f), path.join(crdsDir, f));
   }
 }
 

@@ -1,6 +1,6 @@
 import { Alias, isAlias, isMap, isScalar, isSeq, parseDocument, Scalar, visit } from "yaml";
 import type { Node, YAMLMap, YAMLSeq } from "yaml";
-import { escapeRegExp } from "./util";
+import { errorMessage, escapeRegExp } from "./util";
 
 // The age keys of .sops.yaml, as `secrets age` manages them: one anchor per key in `keys`, the
 // name of a person or `fluxcd_<env>` for the cluster of an environment, and one creation rule
@@ -511,8 +511,11 @@ export function checkSopsConfig(
   let config: SopsConfig;
   try {
     config = SopsConfig.parse(text, paths);
-  } catch {
-    return { errors: [], warnings: [] };
+  } catch (err) {
+    // not as `secrets age` writes it: its rules are not checked; any other error (YAML) is one
+    return err instanceof UnmanagedSopsConfig
+      ? { errors: [], warnings: [] }
+      : { errors: [errorMessage(err)], warnings: [] };
   }
   const errors: string[] = [];
   const warnings: string[] = [];

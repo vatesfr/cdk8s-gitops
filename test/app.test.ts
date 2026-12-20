@@ -75,6 +75,12 @@ describe("moveCrds", () => {
     moveCrds(dir);
     expect(fs.existsSync(`${dir}-crds`)).toBe(false);
   });
+
+  test("no directory: nothing; a file where it should be: an error, not hidden", () => {
+    expect(() => moveCrds(path.join(dir, "none"))).not.toThrow();
+    fs.writeFileSync(path.join(dir, "file"), "");
+    expect(() => moveCrds(path.join(dir, "file"))).toThrow(/ENOTDIR/);
+  });
 });
 
 describe("splitCollidingFiles", () => {
