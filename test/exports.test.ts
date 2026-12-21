@@ -28,6 +28,7 @@ test("the exports of @vates/cdk8s-gitops", () => {
     "PinnedImagesExporter",
     "RegistryPullSecret",
     "SharedSecret",
+    "XoTokensExporter",
     "applyChartNamespace",
     "chartsConfigErrors",
     "ciliumPreflightMain",

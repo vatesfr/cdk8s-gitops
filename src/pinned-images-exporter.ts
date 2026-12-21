@@ -37,8 +37,8 @@ export interface PinnedImagesExporterProps {
 }
 
 // The compiled file of `name` (lib/), or, in the tests of this package (src/), its TypeScript
-// compiled as the build does
-function programFile(name: string): string {
+// compiled as the build does (also the programs of src/xo/: `xo/<name>`)
+export function programFile(name: string): string {
   const js = path.join(__dirname, `${name}.js`);
   if (fs.existsSync(js)) {
     return fs.readFileSync(js, "utf8");
