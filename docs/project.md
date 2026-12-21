@@ -229,3 +229,49 @@ One ConfigMap per provider matches its selector (the operator refuses more). A b
 in `charts.yaml` (Renovate) vendors the new files: the pull request shows what will be
 installed. With the lock of [`pin-images`](commands.md#pin-images), the images of the
 components are pinned in the ConfigMap.
+
+## Watching the Xen Orchestra tokens
+
+The Cluster API provider vates, the cloud controller manager and the CSI driver of Xen
+Orchestra call it with a token, in a Secret kept out of git. A token expires (6 months by
+default) or is revoked, and nothing says it before a consumer fails: the nodes of a rollout
+stay tainted `node.cloudprovider.kubernetes.io/uninitialized` (the CCM cannot find their VM),
+Cluster API waits for them, a volume is never attached. `XoTokensExporter` asks Xen Orchestra,
+every hour, with each token of the Secrets it is given, whether it accepts it and when it
+expires:
+
+```ts
+import { XoTokensExporter } from "@vates/cdk8s-gitops";
+
+new XoTokensExporter(this, "xo-tokens", {
+  namespace: "monitoring",
+  secrets: [
+    // config.yaml: url, token, insecure (the CCM, and the CSI driver reading the same Secret)
+    { namespace: "kube-system", name: "xenorchestra-cloud-controller-manager", format: "config-yaml" },
+    // the keys url, token, insecure (the provider vates)
+    { namespace: "caipv-system", name: "xo-credentials", format: "keys" }
+  ]
+});
+```
+
+Its metrics, by `namespace` and `secret`, scraped by a `VMServiceScrape` (`vmServiceScrape:
+false` for another scraper):
+
+| Metric | |
+| --- | --- |
+| `xo_token_valid` | 1 if Xen Orchestra accepts the token, 0 if it refuses it (HTTP 401: expired or revoked) |
+| `xo_token_expiration_timestamp_seconds` | its expiration, from the tokens of its user |
+| `xo_token_check_success` | 1 if the last check got its answers (the Secret read, Xen Orchestra reached, the token found among those of its user) |
+| `xo_tokens_last_check_timestamp_seconds` | the end of the last check: an alert on its age sees an exporter that no longer checks |
+
+A check that fails keeps the last answers (Xen Orchestra down for a while does not clear the
+expiration); its log says why, never with a token. The expiration comes from
+`/rest/v0/users/<id>/authentication_tokens`, the tokens of the user of the token: the token whose
+id is the one of the Secret (the id of a token of Xen Orchestra is the token itself: the
+exporter compares them in memory, and exposes nothing of the listing).
+
+Each token stays in its cluster: the exporter gets only the Secrets named (a Role per
+namespace, `get` with their `resourceNames`), and reaches Xen Orchestra as their consumers do,
+its certificate checked unless the Secret says `insecure: true`. Node runs its program (the
+compiled modules of `lib/xo/` of this package, in a ConfigMap) on the image of
+`PinnedImagesExporter` (`PINNED_IMAGES_EXPORTER_IMAGE`), `image` for another one.

@@ -37,7 +37,7 @@ helpers of its tests), and `@vates/cdk8s-gitops/tooling`, the commands as functi
 The constructs expose the objects they create as readonly properties, to patch them
 (`addJsonPatch`): `SharedSecret.secrets`, `FluxKustomizations.gitRepository`, `.rootKustomization`
 and `.kustomizations` (a map by name), `PinnedImagesExporter.deployment` (and its other objects),
-`CapiComponents.configMap`.
+`CapiComponents.configMap`, `XoTokensExporter.deployment` (its Roles by namespace in `.roles`).
 
 ### Flux
 
@@ -57,6 +57,7 @@ and `.kustomizations` (a map by name), `PinnedImagesExporter.deployment` (and it
 | `CapiComponents`, `CAPI_VERSION_LABEL`, `CAPI_COMPRESSED_ANNOTATION`, `CAPI_COMPRESS_ABOVE` | a Cluster API provider installed by cluster-api-operator from the vendored files ([Cluster API providers](project.md#cluster-api-providers-from-git)) |
 | `podSecurityLabels`, `podSecurityProblems`, `readManifests` | the Pod Security levels of the namespaces ([Pod Security](pod-security.md)) |
 | `KubeObject` | a Kubernetes object of the manifests (`apiVersion`, `kind`, `metadata`, the rest `unknown`), what `podSecurityProblems`, `fluxResourceProblems` and the Cilium pre-flight check take |
+| `XoTokensExporter`, `XoTokenSecret`, `XoTokenSecretFormat` | whether Xen Orchestra accepts the tokens of the cluster, and when they expire, as metrics ([Xen Orchestra tokens](project.md#watching-the-xen-orchestra-tokens)) |
 | `ciliumPreflightMain`, `CILIUM_PREFLIGHT_VALUES` | the pre-flight check of a Cilium upgrade ([Cilium upgrades](cilium.md)) |
 
 ### Tooling

@@ -70,6 +70,7 @@ module.exports = tseslint.config(
       "src/cli.ts",
       "src/automerge-cli.ts",
       "src/pinned-images-exporter-main.ts",
+      "src/xo/tokens-exporter-main.ts",
       "src/report.ts",
       "src/cilium-preflight.ts"
     ],

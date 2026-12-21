@@ -31,6 +31,10 @@ export {
   PinnedImagesExporter,
   PinnedImagesExporterProps
 } from "./pinned-images-exporter";
+// Xen Orchestra
+export { XoTokenSecret } from "./xo/common";
+export { XoTokenSecretFormat } from "./xo/credentials";
+export { XoTokensExporter, XoTokensExporterProps } from "./xo/tokens-exporter";
 export {
   ImageLock,
   imageLockOf,
