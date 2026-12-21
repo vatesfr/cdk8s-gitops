@@ -181,7 +181,7 @@ at the installed version (`check-versions` checks it). The one of `init` also ha
 ```json
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", "github>vatesfr/cdk8s-gitops:renovate-preset#v0.33.1"],
+  "extends": ["config:recommended", "github>vatesfr/cdk8s-gitops:renovate-preset#v0.34.1"],
   "labels": ["dependencies"],
   "customManagers": [],
   "packageRules": []
