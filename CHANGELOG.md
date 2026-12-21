@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.34.1
 
 - A path of the configuration (the `cdk8s-gitops` field of `package.json`) with a trailing slash, `"distDir": "../cdk8s-dist/"`, protected nothing from the automerge: the protected path was `cdk8s-dist/`, which no file is under. The paths are read without their trailing slashes, and the automerge and the secrets check remove them too; an empty path fails
 - The description of the task `upgrade` of `mise.toml` says all it brings up to date (the automerge job, `.vscode/`) and `--vscode`: `mise run upgrade` updates it
