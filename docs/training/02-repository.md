@@ -12,7 +12,7 @@ git remote add origin http://training:training@localhost:3000/training/demo.git
 ## `init`
 
 ```bash
-npx --yes @vates/cdk8s-gitops@0.33.1 init \
+npx --yes @vates/cdk8s-gitops@0.34.1 init \
   --age-recipient "me=$(grep -o 'age1pq1[0-9a-z]*' ~/.config/sops/age/keys.txt | head -n 1)" \
   --k8s-version 1.37.0 \
   --git-url http://gitea-http.gitea.svc.cluster.local:3000/training/demo.git \
