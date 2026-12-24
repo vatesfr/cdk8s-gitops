@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `XoTokensExporter` checks the tokens again: Xen Orchestra answers HTTP 404 to `/rest/v0/users/me` since its ACL v2 (it resolves `me` only on the routes requiring an authentication), and every check failed, `xo_token_valid` and `xo_token_expiration_timestamp_seconds` never exposed, `xo_token_check_success` 0. One request instead, `/rest/v0/users/me/authentication_tokens`: refused (HTTP 401), or the tokens of its user, with the expiration of the token. Its ConfigMap changes (its program): the exporter restarts once
+- `XoTokensExporter`: the label `namespace` of its metrics is the namespace of the Secret again: its `VMServiceScrape` replaced it with the one of the pod of the exporter, the namespace of the Secret in `exported_namespace`, so that an alert said `victoria-metrics/<secret>`. Its endpoint has `honorLabels: true`. Upgrading: nothing to change (the series of the tokens get their `namespace` back, without `exported_namespace`)
 
 ## 0.35.0
 
