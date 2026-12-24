@@ -117,7 +117,15 @@ const SOURCE_INTERVAL = "1m0s";
 const INTERVAL = "30m0s";
 const RETRY_INTERVAL = "1m0s";
 
-const KUSTOMIZATION = { apiVersion: "kustomize.toolkit.fluxcd.io/v1", kind: "Kustomization" };
+// The Flux kinds generated here: kubeconform has their schemas (flux-schemas.ts)
+export const FLUX_KUSTOMIZATION = {
+  apiVersion: "kustomize.toolkit.fluxcd.io/v1",
+  kind: "Kustomization"
+};
+export const FLUX_GIT_REPOSITORY = {
+  apiVersion: "source.toolkit.fluxcd.io/v1",
+  kind: "GitRepository"
+};
 
 // The Secrets of an environment, for fluxApps
 export interface FluxSecrets {
@@ -340,8 +348,7 @@ export class FluxKustomizations extends Chart {
 
     if (!("existingSource" in props)) {
       this.gitRepository = new ApiObject(this, `${id}-gitrepo`, {
-        apiVersion: "source.toolkit.fluxcd.io/v1",
-        kind: "GitRepository",
+        ...FLUX_GIT_REPOSITORY,
         metadata: {
           name: sourceName,
           namespace,
@@ -365,7 +372,7 @@ export class FluxKustomizations extends Chart {
       // orphans its inventory (deletionPolicy Orphan): the apps stay and keep reconciling,
       // applying the root again takes them back. Deleting them is done by hand.
       this.rootKustomization = new ApiObject(this, `${id}-kustomize`, {
-        ...KUSTOMIZATION,
+        ...FLUX_KUSTOMIZATION,
         metadata: {
           name: sourceName,
           namespace,
@@ -397,7 +404,7 @@ export class FluxKustomizations extends Chart {
         }
       }
       const kustomization = new ApiObject(this, `${id}-${name}`, {
-        ...KUSTOMIZATION,
+        ...FLUX_KUSTOMIZATION,
         metadata: { name, namespace },
         spec: {
           interval: INTERVAL,

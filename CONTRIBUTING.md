@@ -15,7 +15,10 @@ mise run ci        # format, lint, build, test: what the CI runs
 
 `charts.schema.json`, the JSON Schema of `charts.yaml`, comes from its spec in
 `src/charts-yaml.ts`: after a change of it, `mise run charts-schema` writes it again (a test
-compares them).
+compares them). `flux-schemas.json`, the JSON schemas of the Flux kinds the package generates
+for `kubeconform`, comes from the CRDs of `FLUX_VERSION` (`src/flux-schemas.ts`): after a bump of
+it (a pull request of Renovate), `mise run flux-schemas` writes it again (a test compares its
+version).
 
 The tests need no network nor cluster: they render a local chart, encrypt with a throwaway age
 key and fake the APIs (registries, Gitea).

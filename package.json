@@ -51,6 +51,7 @@
     "templates/",
     "renovate-preset.json",
     "charts.schema.json",
+    "flux-schemas.json",
     "LICENSE"
   ],
   "publishConfig": {

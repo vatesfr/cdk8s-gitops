@@ -3,6 +3,7 @@ import * as path from "path";
 import { kubeMinorVersion, loadChartsYaml } from "./charts-yaml";
 import { ProjectConfig, projectPath } from "./config";
 import { CRD_SCHEMA_LOCATION, writeCrdSchemas } from "./crd-schemas";
+import { writeFluxSchemas } from "./flux-schemas";
 import { withTempDir } from "./files";
 import { git } from "./git";
 import { runProcess, runShell } from "./process";
@@ -71,7 +72,8 @@ export function checkSynth(config: ProjectConfig, cwd = config.root): string[] {
 
 // The arguments of kubeconform: every manifest of distDir against the schemas of the
 // target Kubernetes version (k8sApiVersion) and, for custom resources, the schemas of the
-// CRDs of the project (crdSchemaDir, see crd-schemas.ts), else the CRDs-catalog. CRD objects
+// CRDs of the project (crdSchemaDir, see crd-schemas.ts; the Flux kinds of the package too,
+// see flux-schemas.ts), else the CRDs-catalog. CRD objects
 // themselves have no schema: skipped.
 export function kubeconformArgs(config: ProjectConfig, crdSchemaDir?: string): string[] {
   const version = loadChartsYaml(projectPath(config, config.chartsFile)).k8sApiVersion;
@@ -99,6 +101,10 @@ export function kubeconform(
   return withTempDir("crd-schemas-", (crdSchemaDir) => {
     const count = writeCrdSchemas(config, crdSchemaDir);
     reporter.info(`${count} schemas from the CRDs of the project`);
+    const flux = writeFluxSchemas(crdSchemaDir);
+    if (flux > 0) {
+      reporter.info(`${flux} schemas of the Flux kinds of cdk8s-gitops`);
+    }
     const run = runProcess("kubeconform", kubeconformArgs(config, crdSchemaDir), {
       cwd: config.root,
       ...SHOWN

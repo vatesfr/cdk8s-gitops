@@ -15,9 +15,13 @@
   },
   "customManagers": [
     {
-      "description": "Versions in code (the files of a new project in src/init/versions.ts, the image of the exporter): a string after a `// renovate: datasource=... depName=... [versioning=...] [extractVersion=...]` comment at the start of its line",
+      "description": "Versions in code (the files of a new project in src/init/versions.ts, the image of the exporter, the version of Flux of flux-schemas.json): a string after a `// renovate: datasource=... depName=... [versioning=...] [extractVersion=...]` comment at the start of its line",
       "customType": "regex",
-      "managerFilePatterns": ["src/init/versions.ts", "src/pinned-images-exporter.ts"],
+      "managerFilePatterns": [
+        "src/init/versions.ts",
+        "src/pinned-images-exporter.ts",
+        "src/flux-schemas.ts"
+      ],
       "matchStrings": [
         "\\n *// renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)( versioning=(?<versioning>\\S+))?( extractVersion=(?<extractVersion>\\S+))?\\n[^\\n\"]*\"(?:\\^|[^\"]*:)?(?<currentValue>[^\"]+)\""
       ]

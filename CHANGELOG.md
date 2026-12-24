@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `kubeconform` checks the `GitRepository` and the `Kustomization` of `FluxApps` without the network: their schemas (Flux 2.10.2) are shipped with the package, written beside the ones of the CRDs of the project (`2 schemas of the Flux kinds of cdk8s-gitops`). A project without the CRDs of Flux vendored downloaded them from the CRDs-catalog at every check, and a failed download (GitHub answering an error at times) failed its CI. A project vendoring the CRDs of Flux keeps its own (the versions of its cluster). Upgrading: nothing to change
+
 ## 0.35.1
 
 - `XoTokensExporter` checks the tokens again: Xen Orchestra answers HTTP 404 to `/rest/v0/users/me` since its ACL v2 (it resolves `me` only on the routes requiring an authentication), and every check failed, `xo_token_valid` and `xo_token_expiration_timestamp_seconds` never exposed, `xo_token_check_success` 0. One request instead, `/rest/v0/users/me/authentication_tokens`: refused (HTTP 401), or the tokens of its user, with the expiration of the token. Its ConfigMap changes (its program): the exporter restarts once
