@@ -265,8 +265,9 @@ false` for another scraper):
 | `xo_tokens_last_check_timestamp_seconds` | the end of the last check: an alert on its age sees an exporter that no longer checks |
 
 A check that fails keeps the last answers (Xen Orchestra down for a while does not clear the
-expiration); its log says why, never with a token. The expiration comes from
-`/rest/v0/users/<id>/authentication_tokens`, the tokens of the user of the token: the token whose
+expiration); its log says why, never with a token. One request answers both:
+`/rest/v0/users/me/authentication_tokens`, the tokens of the user of the token (HTTP 401: refused),
+among which the token whose
 id is the one of the Secret (the id of a token of Xen Orchestra is the token itself: the
 exporter compares them in memory, and exposes nothing of the listing).
 

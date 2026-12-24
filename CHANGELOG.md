@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `XoTokensExporter` checks the tokens again: Xen Orchestra answers HTTP 404 to `/rest/v0/users/me` since its ACL v2 (it resolves `me` only on the routes requiring an authentication), and every check failed, `xo_token_valid` and `xo_token_expiration_timestamp_seconds` never exposed, `xo_token_check_success` 0. One request instead, `/rest/v0/users/me/authentication_tokens`: refused (HTTP 401), or the tokens of its user, with the expiration of the token. Its ConfigMap changes (its program): the exporter restarts once
+
 ## 0.35.0
 
 - `XoTokensExporter`: whether Xen Orchestra accepts the tokens of the cluster (the Secrets of the provider vates, of the cloud controller manager and of the CSI driver), and when they expire, as metrics (`xo_token_valid`, `xo_token_expiration_timestamp_seconds`, `xo_token_check_success` by `namespace` and `secret`; `xo_tokens_last_check_timestamp_seconds`), for alerts before a token expires, and when one is refused: a token expired or revoked showed only when its consumer failed (the nodes of a rollout never initialized). Every hour, from the cluster, `get` on the Secrets named only; no credential exposed nor logged. Node runs its program from a ConfigMap, on the image of `PinnedImagesExporter`, with a `VMServiceScrape`

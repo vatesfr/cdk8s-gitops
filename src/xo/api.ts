@@ -2,7 +2,7 @@ import * as http from "http";
 import * as https from "https";
 import { XoCredentials } from "./credentials";
 
-// A client of the REST API of Xen Orchestra (/rest/v0), with a token: its user, its tokens. A
+// A client of the REST API of Xen Orchestra (/rest/v0), with a token: the tokens of its user. A
 // module of the programs of src/xo/ (only the modules of Node and of this directory). A token is
 // a credential: never in an error nor a log; the id of a listed token is the token itself,
 // compared and never kept.
@@ -47,7 +47,7 @@ function getOnce(
 
 // The token in its cookie, as the clients of Xen Orchestra send it; the certificate checked
 // unless the Secret says insecure, as its consumers do. The redirections of the same origin
-// followed (/rest/v0/users/me answers 307 to /rest/v0/users/<id>), never another one: the
+// followed (/rest/v0/users/me/... answers 307 to /rest/v0/users/<id>/...), never another one: the
 // token would go with it
 export const xoGet: XoGet = async (url, token, insecure) => {
   let current = new URL(url);
@@ -65,79 +65,6 @@ export const xoGet: XoGet = async (url, token, insecure) => {
   throw new Error(`${url}: too many redirections`);
 };
 
-// The user of a token (/rest/v0/users/me): refused (HTTP 401: expired or revoked), or why it
-// is not known; never the body of an answer (an unexpected one could hold anything)
-export type XoUserAnswer =
-  | { readonly user: { readonly id: string } }
-  | { readonly refused: true }
-  | { readonly error: string };
-
-export async function xoUser(creds: XoCredentials, get: XoGet = xoGet): Promise<XoUserAnswer> {
-  const url = `${creds.url}/rest/v0/users/me`;
-  let me;
-  try {
-    me = await get(`${url}?fields=id`, creds.token, creds.insecure);
-  } catch (err) {
-    return { error: `${creds.url}: ${(err as Error).message}` };
-  }
-  if (me.status === 401) {
-    return { refused: true };
-  }
-  if (me.status !== 200) {
-    return { error: `${url} answered HTTP ${me.status}` };
-  }
-  let body: { id?: unknown } = {};
-  try {
-    body = JSON.parse(me.body) as typeof body;
-  } catch {
-    // not JSON: the id is missing below
-  }
-  if (typeof body.id !== "string" || !/^[\w-]+$/.test(body.id)) {
-    return { error: `${url}: no id of the user in its answer` };
-  }
-  return { user: { id: body.id } };
-}
-
-// A token of a user, as Xen Orchestra lists them: its id is the token itself, compared here
-// and never kept
-export interface ListedToken {
-  readonly expiration?: number;
-}
-
-// The token `wanted` among the tokens of `userId`, listed with the token of `creds`: what is
-// known of it, without its id
-export async function findToken(
-  creds: XoCredentials,
-  userId: string,
-  wanted: string,
-  get: XoGet = xoGet
-): Promise<{ readonly token: ListedToken } | { readonly error: string }> {
-  const url = `${creds.url}/rest/v0/users/${userId}/authentication_tokens`;
-  let res;
-  try {
-    res = await get(url, creds.token, creds.insecure);
-  } catch (err) {
-    return { error: `${url}: ${(err as Error).message}` };
-  }
-  if (res.status !== 200) {
-    return { error: `${url} answered HTTP ${res.status}` };
-  }
-  let list: unknown;
-  try {
-    list = JSON.parse(res.body);
-  } catch {
-    return { error: `${url}: not JSON` };
-  }
-  const found = Array.isArray(list)
-    ? (list as (ListedToken & { id?: unknown })[]).find((t) => t?.id === wanted)
-    : undefined;
-  if (found === undefined) {
-    return { error: `${url}: the token is not among those of its user` };
-  }
-  const number = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
-  return { token: { expiration: number(found.expiration) } };
-}
-
 export interface TokenCheck {
   // undefined when Xen Orchestra could not tell (unreachable, an unexpected answer)
   readonly valid?: boolean;
@@ -147,22 +74,40 @@ export interface TokenCheck {
   readonly error?: string;
 }
 
-// Whether Xen Orchestra accepts the token of `creds`, and its expiration: its user, then the
-// tokens of that user, among which the one whose id is the token
+// Whether Xen Orchestra accepts the token of `creds`, and its expiration: the tokens of its user
+// (/rest/v0/users/me/authentication_tokens, a redirection to /users/<id>/...), among which the
+// one whose id is the token. Refused: HTTP 401 (expired or revoked). Not /rest/v0/users/me:
+// Xen Orchestra resolves `me` only on the routes requiring an authentication, which GET
+// /users/<id> no longer does (HTTP 404 since its ACL v2). Never the body of an answer in an
+// error (an unexpected one could hold anything)
 export async function checkToken(creds: XoCredentials, get: XoGet = xoGet): Promise<TokenCheck> {
-  const me = await xoUser(creds, get);
-  if ("refused" in me) {
+  const url = `${creds.url}/rest/v0/users/me/authentication_tokens`;
+  let res;
+  try {
+    res = await get(url, creds.token, creds.insecure);
+  } catch (err) {
+    return { error: `${creds.url}: ${(err as Error).message}` };
+  }
+  if (res.status === 401) {
     return { valid: false };
   }
-  if ("error" in me) {
-    return { error: me.error };
+  if (res.status !== 200) {
+    return { error: `${url} answered HTTP ${res.status}` };
   }
-  const found = await findToken(creds, me.user.id, creds.token, get);
-  if ("error" in found) {
-    return { valid: true, error: found.error };
+  let list: unknown;
+  try {
+    list = JSON.parse(res.body);
+  } catch {
+    return { valid: true, error: `${url}: not JSON` };
   }
-  if (found.token.expiration === undefined) {
+  const found = Array.isArray(list)
+    ? (list as { id?: unknown; expiration?: unknown }[]).find((t) => t?.id === creds.token)
+    : undefined;
+  if (found === undefined) {
+    return { valid: true, error: `${url}: the token is not among those of its user` };
+  }
+  if (typeof found.expiration !== "number" || !Number.isFinite(found.expiration)) {
     return { valid: true, error: "the token has no expiration" };
   }
-  return { valid: true, expiration: found.token.expiration };
+  return { valid: true, expiration: found.expiration };
 }
