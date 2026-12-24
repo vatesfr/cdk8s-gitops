@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.35.0
 
 - `XoTokensExporter`: whether Xen Orchestra accepts the tokens of the cluster (the Secrets of the provider vates, of the cloud controller manager and of the CSI driver), and when they expire, as metrics (`xo_token_valid`, `xo_token_expiration_timestamp_seconds`, `xo_token_check_success` by `namespace` and `secret`; `xo_tokens_last_check_timestamp_seconds`), for alerts before a token expires, and when one is refused: a token expired or revoked showed only when its consumer failed (the nodes of a rollout never initialized). Every hour, from the cluster, `get` on the Secrets named only; no credential exposed nor logged. Node runs its program from a ConfigMap, on the image of `PinnedImagesExporter`, with a `VMServiceScrape`
 
