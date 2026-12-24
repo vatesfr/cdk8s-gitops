@@ -165,7 +165,12 @@ export class XoTokensExporter extends Construct {
         apiVersion: "operator.victoriametrics.com/v1beta1",
         kind: "VMServiceScrape",
         metadata: { name, namespace, labels },
-        spec: { selector: { matchLabels: labels }, endpoints: [{ port: "metrics" }] }
+        // honorLabels: the label namespace of the metrics is the one of the Secret, not
+        // replaced by the one of the pod (then exported_namespace)
+        spec: {
+          selector: { matchLabels: labels },
+          endpoints: [{ port: "metrics", honorLabels: true }]
+        }
       });
     }
   }

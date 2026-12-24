@@ -278,6 +278,10 @@ describe("XoTokensExporter", () => {
     ]);
     expect(configMap.data["api.js"]).toContain("authentication_tokens");
     expect(container.command).toEqual(["node", "/app/tokens-exporter-main.js"]);
+    // the label namespace of the metrics (the one of the Secret) kept by the scraper
+    expect(objects.find((o) => o.kind === "VMServiceScrape").spec.endpoints).toEqual([
+      { port: "metrics", honorLabels: true }
+    ]);
   });
 
   test.each([
