@@ -51,8 +51,10 @@ that the diff of a pull request is what will be deployed.
 It validates the manifests offline with [kubeconform](https://github.com/yannh/kubeconform): the
 Kubernetes schemas at `k8sApiVersion`, and for custom resources the schemas of the CRDs of the
 project (the synthesized `<app>-crds/`, the vendored `capi/` and `crds/`: the versions the
-cluster runs). A custom resource whose CRD is not in the project is checked against the
-[CRDs-catalog](https://github.com/datreeio/CRDs-catalog).
+cluster runs). The `GitRepository` and the `Kustomization` of `FluxApps` have their schemas
+shipped with the package, used when the project does not vendor the CRDs of Flux. Any other
+custom resource whose CRD is not in the project is checked against the
+[CRDs-catalog](https://github.com/datreeio/CRDs-catalog), downloaded.
 
 ### check-images
 

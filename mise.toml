@@ -30,6 +30,10 @@ run = "npx prettier --check \"src/**/*.ts\" \"test/**/*.ts\""
 description = "Write charts.schema.json from the spec of charts.yaml (src/charts-yaml.ts), which a test compares it to"
 run = "npm run build && node -e 'require(\"./lib/charts-yaml\").writeChartsSchema()'"
 
+[tasks.flux-schemas]
+description = "Write flux-schemas.json from the CRDs of FLUX_VERSION (src/flux-schemas.ts), which a test compares it to (needs the network)"
+run = "npm run build && node -e 'require(\"./lib/flux-schemas\").writeFluxSchemasFile()'"
+
 [tasks.test]
 description = "Run the Jest tests (needs helm, sops, age)"
 run = "npm test"
