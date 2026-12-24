@@ -10,7 +10,6 @@ import { PINNED_IMAGES_EXPORTER_IMAGE } from "../../src/pinned-images-exporter";
 const b64 = (s: string) => Buffer.from(s).toString("base64");
 const TOKEN = "fake-token-of-the-secret";
 const CREDS = { url: "https://xo.example", token: TOKEN, insecure: false };
-const USER = "00000000-user";
 
 describe("parseSecretRefs", () => {
   test("namespace/name:format, comma separated", () => {
@@ -74,24 +73,20 @@ describe("credentialsOf", () => {
 });
 
 describe("checkToken", () => {
-  // Xen Orchestra: its user for the token, then the tokens of that user
-  function xo(
-    me: { status: number; body?: string },
-    tokens: { status: number; body?: string } = { status: 200, body: "[]" }
-  ): { get: XoGet; urls: string[] } {
+  const TOKENS_URL = "https://xo.example/rest/v0/users/me/authentication_tokens";
+  // Xen Orchestra: the tokens of the user of the token
+  function xo(res: { status: number; body?: string }): { get: XoGet; urls: string[] } {
     const urls: string[] = [];
     const get: XoGet = async (url, token) => {
       urls.push(url);
       expect(token).toBe(TOKEN);
-      const r = url.includes("/users/me") ? me : tokens;
-      return { status: r.status, body: r.body ?? "" };
+      return { status: res.status, body: res.body ?? "" };
     };
     return { get, urls };
   }
-  const ME = { status: 200, body: JSON.stringify({ id: USER }) };
 
   test("accepted: its expiration, from the token of its user whose id is the token", async () => {
-    const { get, urls } = xo(ME, {
+    const { get, urls } = xo({
       status: 200,
       body: JSON.stringify([
         { id: "fake-browser-session", expiration: 1797892042314 },
@@ -99,10 +94,8 @@ describe("checkToken", () => {
       ])
     });
     expect(await checkToken(CREDS, get)).toEqual({ valid: true, expiration: 1806530399015 });
-    expect(urls).toEqual([
-      "https://xo.example/rest/v0/users/me?fields=id",
-      `https://xo.example/rest/v0/users/${USER}/authentication_tokens`
-    ]);
+    // one request: not /users/me, which Xen Orchestra answers 404 since its ACL v2
+    expect(urls).toEqual([TOKENS_URL]);
   });
 
   test("refused (HTTP 401): not valid, a complete answer", async () => {
@@ -119,8 +112,8 @@ describe("checkToken", () => {
   });
 
   test("an unexpected status: nothing known", async () => {
-    expect(await checkToken(CREDS, xo({ status: 502 }).get)).toEqual({
-      error: "https://xo.example/rest/v0/users/me answered HTTP 502"
+    expect(await checkToken(CREDS, xo({ status: 404 }).get)).toEqual({
+      error: `${TOKENS_URL} answered HTTP 404`
     });
   });
 
@@ -128,21 +121,20 @@ describe("checkToken", () => {
     const other = "fake-other-token-of-the-user";
     const check = await checkToken(
       CREDS,
-      xo(ME, { status: 200, body: JSON.stringify([{ id: other, expiration: 1 }]) }).get
+      xo({ status: 200, body: JSON.stringify([{ id: other, expiration: 1 }]) }).get
     );
     expect(check).toEqual({
       valid: true,
-      error: `https://xo.example/rest/v0/users/${USER}/authentication_tokens: the token is not among those of its user`
+      error: `${TOKENS_URL}: the token is not among those of its user`
     });
     expect(JSON.stringify(check)).not.toContain(other);
     expect(JSON.stringify(check)).not.toContain(TOKEN);
   });
 
-  test("the listing refused: valid, its expiration unknown", async () => {
-    expect(await checkToken(CREDS, xo(ME, { status: 403 }).get)).toEqual({
-      valid: true,
-      error: `https://xo.example/rest/v0/users/${USER}/authentication_tokens answered HTTP 403`
-    });
+  test("valid, without an expiration", async () => {
+    expect(
+      await checkToken(CREDS, xo({ status: 200, body: JSON.stringify([{ id: TOKEN }]) }).get)
+    ).toEqual({ valid: true, error: "the token has no expiration" });
   });
 });
 
@@ -151,19 +143,18 @@ describe("xoGet", () => {
     const cookies: (string | undefined)[] = [];
     const server = http.createServer((req, res) => {
       cookies.push(req.headers.cookie);
-      if (req.url?.startsWith("/rest/v0/users/me")) {
-        res.writeHead(307, { Location: "/rest/v0/users/u1?fields=id" }).end();
+      if (req.url?.startsWith("/rest/v0/users/me/")) {
+        res.writeHead(307, { Location: "/rest/v0/users/u1/authentication_tokens" }).end();
       } else {
-        res.writeHead(200, { "Content-Type": "application/json" }).end('{"id":"u1"}');
+        res.writeHead(200, { "Content-Type": "application/json" }).end("[]");
       }
     });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     const port = (server.address() as AddressInfo).port;
     try {
-      expect(await xoGet(`http://127.0.0.1:${port}/rest/v0/users/me`, TOKEN, false)).toEqual({
-        status: 200,
-        body: '{"id":"u1"}'
-      });
+      expect(
+        await xoGet(`http://127.0.0.1:${port}/rest/v0/users/me/authentication_tokens`, TOKEN, false)
+      ).toEqual({ status: 200, body: "[]" });
       expect(cookies).toEqual([`authenticationToken=${TOKEN}`, `authenticationToken=${TOKEN}`]);
     } finally {
       server.close();
